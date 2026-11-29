@@ -469,3 +469,40 @@ export function fcLine(f, en) {
   return en ? `${w.risk >= 70 ? 'High' : 'Some'} risk of disruption ${String(w.from).padStart(2, '0')}:00–${String(w.to).padStart(2, '0')}:00 (${when}; bad on ${w.bad} of the last ${w.of} days)`
     : `احتمال ${w.risk >= 70 ? 'بالای' : ''} اختلال ساعت ${fa(w.from)} تا ${fa(w.to)} (${when}؛ ${fa(w.bad)} روز از ${fa(w.of)} روز گذشته همین ساعت بد بوده)`.replace('احتمال  ', 'احتمال ');
 }
+
+// ---- what the network lets through, per operator (from the app's «internet passport» check) ----
+// features: intl (international works), filt (YouTube filtered while Google works), udp, quic, v6, ssh (port 22 abroad),
+// http (plain-HTTP block page), cfN (Cloudflare reach band 0..3 as cf0..cf3), and pNNNN for each Cloudflare port tried
+export const NET_PORTS = [443, 8443, 2053, 2083, 2087, 2096, 80, 8080, 8880, 2052, 2082, 2086];
+let netReady = false;
+async function netInit(db) {
+  if (netReady) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS radar_net (d INTEGER NOT NULL, a INTEGER NOT NULL, f TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (d, a, f))').run();
+  netReady = true;
+}
+export function netRows(d) {
+  let j; try { j = JSON.parse(atob(String(d).replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return null; }
+  if (!j || j.v !== 1 || !Number.isInteger(j.a) || j.a < 1 || j.a > 4294967295 || !j.x || typeof j.x !== 'object') return null;
+  const out = [];
+  for (const f of ['intl', 'filt', 'udp', 'quic', 'v6', 'ssh', 'http']) { const v = j.x[f]; if (v === 0 || v === 1) out.push([f, v]); }
+  if (Number.isInteger(j.x.cf) && j.x.cf >= 0 && j.x.cf <= 3) out.push(['cf' + j.x.cf, 1]);
+  if (Number.isInteger(j.x.ports) && j.x.ports >= 0 && j.x.ports < 4096) NET_PORTS.forEach((p, i) => out.push(['p' + p, (j.x.ports >> i) & 1]));
+  return out.length ? { a: j.a, rows: out } : null;
+}
+export async function netReport(db, d) {
+  const r = netRows(d); if (!r) return 0;
+  await netInit(db);
+  const day = dayOf(Math.floor(Date.now() / 3600000));
+  await db.batch(r.rows.map(([f, ok]) => db.prepare('INSERT INTO radar_net (d, a, f, n, ok) VALUES (?, ?, ?, 1, ?) ON CONFLICT(d, a, f) DO UPDATE SET n = n + 1, ok = ok + excluded.ok').bind(day, r.a, f, ok)));
+  if (Math.random() < 0.02) await db.prepare('DELETE FROM radar_net WHERE d < ?').bind(day - 60).run();
+  return r.rows.length;
+}
+// the last 3 days of one operator: {n: checks, f: {feature: [reports, yes]}}; a feature needs 3 reports to be shown
+export async function netSummary(db, a) {
+  await netInit(db);
+  const day = dayOf(Math.floor(Date.now() / 3600000));
+  const r = await db.prepare('SELECT f, SUM(n) AS n, SUM(ok) AS ok FROM radar_net WHERE a = ? AND d > ? GROUP BY f').bind(a, day - 3).all();
+  const f = {}; let n = 0;
+  for (const x of r.results || []) { if (x.f === 'intl') n = x.n; if (x.n >= 3) f[x.f] = [x.n, x.ok]; }
+  return { a, n, f, at: Date.now() };
+}
