@@ -28,15 +28,16 @@ jobs:
           # back to the cloud: set the webhook to the worker so updates are delivered again
           B="https://api.telegram.org/bot$TOKEN"; SEC=$(printf %s "v2fall-tg:$TOKEN" | sha256sum | cut -c1-32)
           ok=0
-          for i in $(seq 1 20); do
-            R=$(curl -sS -m 30 --retry 3 -X POST "$B/setWebhook" \
+          for i in $(seq 1 10); do
+            R=$(curl -sS -m 30 -X POST "$B/setWebhook" \
                   --data-urlencode "url=https://$DOMAIN/tg" \
                   --data-urlencode "secret_token=$SEC" \
                   --data-urlencode 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query"]')
             [ -n "$R" ] || R='{"ok":false,"description":"no answer"}'
             echo "$R" | jq -c '{ok, description}'
             echo "$R" | jq -e .ok >/dev/null && { ok=1; break; }
-            sleep 60
+            ra=$(echo "$R" | jq -r '.parameters.retry_after // 60')
+            w=$((ra + 15)); echo "waiting ${w}s"; sleep $w
           done
           echo "--- getMe:"; curl -sS -m 30 "$B/getMe" | jq -c '{ok, username: .result.username}'
           echo "--- getWebhookInfo:"; curl -sS -m 30 "$B/getWebhookInfo" | jq -c '.result | {url, pending_update_count, last_error_message}'
