@@ -91,5 +91,31 @@ jobs:
         shell: pwsh
         run: |
           if (-not $env:WINGET_TOKEN) { Write-Host "::notice::No WINGET_TOKEN secret: manifests kept as the run's artifact only"; exit 0 }
-          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
-          .\wingetcreate.exe submit --token $env:WINGET_TOKEN "${{ steps.m.outputs.dir }}"
+          # straight through the GitHub API (wingetcreate kept failing with «Unable to create a reference to the forked
+          # repository» even with the fork in sync): sync the fork, branch from the current upstream head, add the three
+          # files, open the pull request
+          $ErrorActionPreference = 'Stop'
+          $H = @{ Authorization = "token $env:WINGET_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'v2fall-winget' }
+          $api = 'https://api.github.com'
+          $me = (Invoke-RestMethod "$api/user" -Headers $H).login
+          $fork = "$me/winget-pkgs"
+          try { Invoke-RestMethod "$api/repos/$fork" -Headers $H | Out-Null } catch { Invoke-RestMethod -Method Post "$api/repos/microsoft/winget-pkgs/forks" -Headers $H | Out-Null; Start-Sleep 30 }
+          try { Invoke-RestMethod -Method Post "$api/repos/$fork/merge-upstream" -Headers $H -Body (@{ branch = 'master' } | ConvertTo-Json) | Out-Null; Write-Host 'fork synced' } catch { Write-Host "::warning::fork sync: $($_.Exception.Message)" }
+          $up = (Invoke-RestMethod "$api/repos/microsoft/winget-pkgs/git/ref/heads/master" -Headers $H).object.sha
+          $dir = "${{ steps.m.outputs.dir }}"
+          $V = Split-Path $dir -Leaf
+          $br = "V2Fall-$V-${{ github.run_number }}"
+          $made = $false
+          foreach ($sha in @($up, (Invoke-RestMethod "$api/repos/$fork/git/ref/heads/master" -Headers $H).object.sha)) {
+            try { Invoke-RestMethod -Method Post "$api/repos/$fork/git/refs" -Headers $H -Body (@{ ref = "refs/heads/$br"; sha = $sha } | ConvertTo-Json) | Out-Null; $made = $true; Write-Host "branch $br at $sha"; break }
+            catch { Write-Host "::warning::branch from $sha : $($_.ErrorDetails.Message)" }
+          }
+          if (-not $made) { throw 'could not make the branch in the fork' }
+          Get-ChildItem $dir -File | ForEach-Object {
+            $path = "$dir/$($_.Name)" -replace '\\', '/'
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            Invoke-RestMethod -Method Put "$api/repos/$fork/contents/$path" -Headers $H -Body (@{ message = "New version: V2Fall.V2Fall version $V"; content = $b64; branch = $br } | ConvertTo-Json) | Out-Null
+            Write-Host "added $path"
+          }
+          $pr = Invoke-RestMethod -Method Post "$api/repos/microsoft/winget-pkgs/pulls" -Headers $H -Body (@{ title = "New version: V2Fall.V2Fall version $V"; head = "$($me):$br"; base = 'master'; body = "New version of V2Fall.V2Fall ($V), made from the release page of the publisher's repository." } | ConvertTo-Json)
+          Write-Host "pull request: $($pr.html_url)"
