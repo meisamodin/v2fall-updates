@@ -1,0 +1,85 @@
+name: Shorts queue (one a day)
+
+# Every evening (Tehran time) the next due item of media/shorts-queue.json goes to the channel @v2fall and to
+# YouTube (through yt-upload.yml), then it is marked as posted. One item per run: Telegram is never flooded and
+# YouTube's daily upload quota is never reached. Add items to the queue file to keep it going.
+on:
+  schedule:
+    - cron: "17 16 * * *"   # 19:47 Tehran
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: { group: shorts-queue, cancel-in-progress: false }
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            media/shorts-queue.json
+          sparse-checkout-cone-mode: false
+      - name: Pick today's item
+        id: pick
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime
+          q = json.load(open('media/shorts-queue.json', encoding='utf-8'))
+          today = (datetime.datetime.utcnow() + datetime.timedelta(hours=3, minutes=30)).date().isoformat()
+          due = [x for x in q['items'] if x['file'] not in q['posted'] and x['date'] <= today]
+          print('file=' + (due[0]['file'] if due else ''))
+          PY
+      - name: Post to the channel
+        if: steps.pick.outputs.file != ''
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          FILE: ${{ steps.pick.outputs.file }}
+        run: |
+          set -e
+          git sparse-checkout add "media/$FILE"
+          command -v ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          CAPTION=$(python3 -c "import json,os;q=json.load(open('media/shorts-queue.json',encoding='utf-8'));print([x for x in q['items'] if x['file']==os.environ['FILE']][0]['caption'])")
+          w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "media/$FILE")
+          h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "media/$FILE")
+          d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "media/$FILE" | cut -d. -f1)
+          try=0; r=""
+          while [ $try -lt 8 ]; do
+            r=$(curl -sS "https://api.telegram.org/bot$TOKEN/sendVideo" --form-string chat_id="@v2fall" -F video=@"media/$FILE" --form-string caption="$CAPTION" \
+                 -F width="$w" -F height="$h" -F duration="$d" -F supports_streaming=true)
+            echo "$r" | python3 -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('ok') else 1)" && break
+            ra=$(echo "$r" | python3 -c "import json,sys;print(json.load(sys.stdin).get('parameters',{}).get('retry_after',''))" 2>/dev/null)
+            if [ -n "$ra" ]; then sleep $((ra+5)); try=$((try+1)); continue; fi
+            break
+          done
+          echo "$r" | python3 -c "import json,sys;j=json.load(sys.stdin);print('ok' if j.get('ok') else j);sys.exit(0 if j.get('ok') else 1)"
+      - name: Send to YouTube
+        if: steps.pick.outputs.file != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.pick.outputs.file }}
+        run: |
+          python3 - <<'PY' > yt.json
+          import json, os
+          q = json.load(open('media/shorts-queue.json', encoding='utf-8'))
+          x = [i for i in q['items'] if i['file'] == os.environ['FILE']][0]
+          print(json.dumps({'ref': 'main', 'inputs': {'file': 'media/' + x['file'], 'title': x['title'][:100], 'description': x['description'], 'tags': 'V2Fall,VPN,v2ray,فیلترشکن,Shorts', 'privacy': 'public'}}))
+          PY
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/yt-upload.yml/dispatches" --input yt.json
+      - name: Mark as posted
+        if: steps.pick.outputs.file != ''
+        env:
+          FILE: ${{ steps.pick.outputs.file }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          p = 'media/shorts-queue.json'; q = json.load(open(p, encoding='utf-8'))
+          q['posted'].append(os.environ['FILE']); json.dump(q, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          PY
+          git config user.name "odin"; git config user.email "odin@users.noreply.github.com"
+          git add media/shorts-queue.json && git commit -qm "shorts queue: posted $FILE" && git pull -q --rebase && git push -q
