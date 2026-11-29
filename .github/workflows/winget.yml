@@ -117,5 +117,10 @@ jobs:
             Invoke-RestMethod -Method Put "$api/repos/$fork/contents/$path" -Headers $H -Body (@{ message = "New version: V2Fall.V2Fall version $V"; content = $b64; branch = $br } | ConvertTo-Json) | Out-Null
             Write-Host "added $path"
           }
+          # GitHub allows 16 open pull requests per person there: earlier version updates still waiting are closed
+          # (the newest one replaces them); the very first «New package» one stays open until it is reviewed
+          $mine = (Invoke-RestMethod "$api/search/issues?q=repo:microsoft/winget-pkgs+is:pr+is:open+author:$me+V2Fall.V2Fall&per_page=50" -Headers $H).items
+          foreach ($o in $mine) { if ($o.title -match '^New package') { continue }; if ($o.title -match [regex]::Escape("version $V") + '$') { continue }
+            try { Invoke-RestMethod -Method Patch "$api/repos/microsoft/winget-pkgs/pulls/$($o.number)" -Headers $H -Body (@{ state = 'closed' } | ConvertTo-Json) | Out-Null; Write-Host "closed #$($o.number) $($o.title)" } catch { Write-Host "::warning::could not close #$($o.number): $($_.ErrorDetails.Message)" } }
           $pr = Invoke-RestMethod -Method Post "$api/repos/microsoft/winget-pkgs/pulls" -Headers $H -Body (@{ title = "New version: V2Fall.V2Fall version $V"; head = "$($me):$br"; base = 'master'; body = "New version of V2Fall.V2Fall ($V), made from the release page of the publisher's repository." } | ConvertTo-Json)
           Write-Host "pull request: $($pr.html_url)"
