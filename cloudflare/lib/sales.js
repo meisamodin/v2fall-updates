@@ -12,6 +12,8 @@ export async function salesDb(env) {
   if (!ready) ready = (async () => {
     await db.prepare('CREATE TABLE IF NOT EXISTS sale_meta (id TEXT PRIMARY KEY, adm TEXT NOT NULL, exp INTEGER, created INTEGER, creator TEXT)').run();
     await db.prepare('CREATE TABLE IF NOT EXISTS sale_dev (id TEXT NOT NULL, dev TEXT NOT NULL, first INTEGER, last INTEGER, used INTEGER DEFAULT 0, live INTEGER DEFAULT 0, PRIMARY KEY (id, dev))').run();
+    // renewals by the seller: the new end time and extra data on top of what the code itself carries
+    for (const c of ['xexp INTEGER DEFAULT 0', 'xgb REAL DEFAULT 0']) { try { await db.prepare('ALTER TABLE sale_meta ADD COLUMN ' + c).run(); } catch (e) {} }
   })().catch(e => { ready = null; throw e; });
   await ready;
   return db;
@@ -34,6 +36,32 @@ export async function saleCreate(env, id, exp, creator) {
 
 // a buyer's report: { d: device hash, used: bytes so far, on: connected now }
 export async function saleBeat(env, id, d, used, on) {
+  const r = await saleBeatRun(env, id, d, used, on);
+  if (r !== 204) return { status: r };
+  return { status: 204, ext: await saleExt(env, id) };
+}
+// a renewal, if the seller made one: { exp (unix s), gb (extra GB) } — the buyer's app applies it
+export async function saleExt(env, id) {
+  const db = await salesDb(env); if (!db) return null;
+  const m = await db.prepare('SELECT xexp, xgb FROM sale_meta WHERE id = ?').bind(id).first();
+  return m && (m.xexp || m.xgb) ? { exp: m.xexp || 0, gb: m.xgb || 0 } : null;
+}
+// the seller renews a code: days are added to the end (from now if it already ended), GB on top of the total
+export async function saleExtend(env, id, key, days, gb) {
+  const db = await salesDb(env); if (!db) return { status: 503 };
+  const m = await db.prepare('SELECT adm, exp, xexp, xgb FROM sale_meta WHERE id = ?').bind(id).first();
+  if (!m) return { status: 404 };
+  if (!key || (await sha256hex(key)) !== m.adm) return { status: 403 };
+  days = Math.max(0, Math.min(365, Math.floor(+days || 0))); gb = Math.max(0, Math.min(10000, Math.round((+gb || 0) * 10) / 10));
+  if (!days && !gb) return { status: 400 };
+  const t = now(), exp = days ? Math.max(m.exp || t, t) + days * 86400 : (m.exp || 0), xgb = (m.xgb || 0) + gb;
+  await db.prepare('UPDATE sale_meta SET exp = ?, xexp = ?, xgb = ? WHERE id = ?').bind(exp, days ? exp : (m.xexp || 0), xgb, id).run();
+  // the code itself lives on until the new end too, so the buyer can enter it again
+  try { const { value, metadata } = await env.CODES.getWithMetadata(id); if (value !== null && exp > t + 60) await env.CODES.put(id, value, { expiration: exp, metadata: { ...(metadata || {}), exp } }); } catch (e) {}
+  const x = await db.prepare('SELECT xexp, xgb FROM sale_meta WHERE id = ?').bind(id).first();
+  return { status: 200, body: { exp, xexp: x ? x.xexp : 0, gb: x ? x.xgb : xgb } };
+}
+async function saleBeatRun(env, id, d, used, on) {
   const db = await salesDb(env); if (!db) return 503;
   const m = await db.prepare('SELECT exp, creator FROM sale_meta WHERE id = ?').bind(id).first();
   if (!m) return 404;
@@ -61,11 +89,11 @@ export async function saleBeat(env, id, d, used, on) {
 // what the seller sees: one entry per device (a short, anonymous tag instead of the hash)
 export async function saleStats(env, id, key) {
   const db = await salesDb(env); if (!db) return { status: 503 };
-  const m = await db.prepare('SELECT adm, exp, created FROM sale_meta WHERE id = ?').bind(id).first();
+  const m = await db.prepare('SELECT adm, exp, created, xgb FROM sale_meta WHERE id = ?').bind(id).first();
   if (!m) return { status: 404 };
   if (!key || (await sha256hex(key)) !== m.adm) return { status: 403 };
   const { results } = await db.prepare('SELECT dev, first, last, used, live FROM sale_dev WHERE id = ? ORDER BY first LIMIT ?').bind(id, SALE_DEV_MAX).all();
   const t = now();
-  return { status: 200, body: { now: t, exp: m.exp || 0, created: m.created || 0,
+  return { status: 200, body: { now: t, exp: m.exp || 0, created: m.created || 0, xgb: m.xgb || 0,
     devices: (results || []).map(r => ({ d: String(r.dev).slice(0, 4), first: r.first, last: r.last, used: r.used, live: !!r.live && t - r.last < LIVE_SEC })) } };
 }

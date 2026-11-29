@@ -1,5 +1,6 @@
 // GET /c/K7M2QX?d=<device hash> — the stored ciphertext for a short code.
 // A "one device" code is bound to the first device hash that opens it; any other device gets 410.
+import { saleExt } from '../../lib/sales.js';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 
 export const onRequestOptions = () => new Response(null, { headers: CORS });
@@ -26,5 +27,6 @@ export async function onRequestGet({ params, request, env }) {
     else if (!m.dev) await env.CODES.put(id, v, { expiration: m.exp, metadata: { ...m, dev: d } });
     else if (m.dev !== d) return new Response('used on another device', { status: 410, headers: CORS });
   }
-  return new Response(v, { headers: { ...CORS, 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
+  let ext = null; try { ext = await saleExt(env, id); } catch (e) {}
+  return new Response(v, { headers: { ...CORS, 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', ...(ext ? { 'X-V2F-Ext': JSON.stringify(ext), 'Access-Control-Expose-Headers': 'X-V2F-Ext' } : {}) } });
 }

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = f => import(pathToFileURL(path.join(dir, '../functions', f)).href);
-const create = await load('c/index.js'), open = await load('c/[id].js'), hb = await load('c/[id]/hb.js'), stats = await load('c/[id]/stats.js');
+const create = await load('c/index.js'), open = await load('c/[id].js'), hb = await load('c/[id]/hb.js'), stats = await load('c/[id]/stats.js'), ext = await load('c/[id]/ext.js');
 const sql = new DatabaseSync(':memory:');
 const stmt = (q, args = []) => ({
   bind: (...a) => stmt(q, a),
@@ -61,4 +61,16 @@ ok(s.devices.length === 30, 'at most 30 devices are kept per code');
 // an expired code stops taking reports
 sql.prepare('UPDATE sale_meta SET exp = ? WHERE id = ?').run(Math.floor(Date.now() / 1000) - 3 * 86400, id);
 ok((await beat(buyer1, 2e9, 1)).status === 410, 'reports after the code ran out are refused (410)');
+// renewal by the seller, after the end: days count from now, data adds up, the buyer's next report carries it
+const extend = (k, days, gb) => ext.onRequestPost({ params: { id }, request: post('/c/' + id + '/ext', JSON.stringify({ k, days, gb })), env });
+ok((await extend('f'.repeat(32), 10, 0)).status === 403, 'a renewal with a wrong key is refused (403)');
+ok((await extend(adm, 0, 0)).status === 400, 'an empty renewal is refused (400)');
+r = await extend(adm, 30, 20); const e1 = await r.json(), t0 = Math.floor(Date.now() / 1000);
+ok(r.status === 200 && Math.abs(e1.exp - (t0 + 30 * 86400)) < 5 && e1.gb === 20, 'renewal: 30 days from now and 20 GB');
+r = await extend(adm, 0, 5); const e2 = await r.json();
+ok(e2.gb === 25 && e2.xexp === e1.exp, 'more data alone keeps the new end, data adds up (25 GB)');
+r = await beat(buyer1, 2e9, 1); const bj = r.status === 200 ? await r.json() : {};
+ok(r.status === 200 && bj.ext && bj.ext.exp === e1.exp && bj.ext.gb === 25, "the buyer's report gets the renewal back");
+r = await open.onRequestGet({ params: { id }, request: new Request('https://x/c/' + id + '?d=' + buyer1), env });
+ok(r.status === 200 && JSON.parse(r.headers.get('X-V2F-Ext') || '{}').gb === 25, 'entering the code again carries the renewal');
 console.log(fails ? fails + ' check(s) failed' : 'all checks passed'); process.exit(fails ? 1 : 0);
