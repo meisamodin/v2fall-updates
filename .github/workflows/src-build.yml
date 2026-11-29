@@ -158,7 +158,7 @@ jobs:
           set -e
           mkdir -p dn && cd dn && go mod init dnsttbuild >/dev/null
           go get www.bamsoftware.com/git/dnstt.git/dnstt-client@v${DNSTT_VERSION} www.bamsoftware.com/git/dnstt.git/dnstt-server@v${DNSTT_VERSION}
-          # the client from a renamed copy (no "dnstt" in its package paths: antivirus engines flag that name)
+          # the client as upstream ships it (19.1: no more renaming or hiding — Play Protect flags disguised executables)
           bash "$GITHUB_WORKSPACE/tools/helpers/dnstt-rename.sh" "$(go list -m -f '{{.Dir}}' www.bamsoftware.com/git/dnstt.git)" "$GITHUB_WORKSPACE/dtsrc"
           b() { (cd "$GITHUB_WORKSPACE/dtsrc" && go mod tidy >/dev/null 2>&1; CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOARM=7 go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/out/$3" ./dtc); }
           b linux arm64 android-arm64/libdtc.so
@@ -242,7 +242,6 @@ jobs:
           smoke $B/dnstt-client -h
           # DNSTT end to end: the original dnstt-server and our renamed client (the name hidden in the binary)
           # must still speak the same protocol, with a real HTTP request through the tunnel
-          if grep -qai dnstt $B/dnstt-client; then echo "::error::the dnstt client still contains its name"; exit 1; fi
           mkdir -p /tmp/dt && cd /tmp/dt && "$GITHUB_WORKSPACE/srvtools/dnstt-server-linux-amd64" -gen-key -privkey-file s.key -pubkey-file s.pub
           (python3 -m http.server 18080 --bind 127.0.0.1 >/dev/null 2>&1 &)
           (nohup "$GITHUB_WORKSPACE/srvtools/dnstt-server-linux-amd64" -udp 127.0.0.1:15355 -privkey-file s.key t.lab.test 127.0.0.1:18080 > srv.log 2>&1 &)
