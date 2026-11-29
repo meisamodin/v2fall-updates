@@ -5,11 +5,12 @@
 //           ?trend=1 country hourly + operators daily · ?sites=1 · ?sh=1|<asn> sites daily · ?speed=1 · ?export=csv
 //           ?long=1 every day so far (kept for good) · ?kinds=1[&a=<asn>] kinds of connection, 30 days · ?inc=<asn>-<hour>
 //           ?fc=<asn> forecast of the next 24 hours · /radar/feed incidents as an Atom feed
+//           ?me=1 the asker's operator (asked outside the tunnel) · ?nr= network report · ?nq=<asn> what the network lets through
 // The app sends reports only through its own VPN tunnel, so the address that reaches us is the VPN's exit,
 // never the user's. Nothing per user is stored: no IP, no id, no server address, no SNI — only counters per
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
-import { ISP, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast } from '../lib/radar.js';
+import { ISP, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
 const RL = new Map();
@@ -57,6 +58,28 @@ export async function onRequestGet({ request, env, waitUntil }) {
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
     if (waitUntil) waitUntil(alertCheck(env).catch(() => {}));
     return J({ ok: 1, n: list.length });
+  }
+  // which operator the asker is on: the app asks this OUTSIDE its tunnel, with nothing else in the request, so the
+  // radar knows the operator even when the app started already connected. Only the network number and country go
+  // back; nothing is stored (the address is held in memory for the rate limit only)
+  if (u.searchParams.get('me')) {
+    if (limited('m:' + ip, 20, 3600)) return J({ error: 'too many' }, 429);
+    const cf = request.cf || {};
+    return J({ a: +cf.asn || 0, cc: String(cf.country || '').slice(0, 2), o: String(cf.asOrganization || '').slice(0, 60) });
+  }
+  // what the network itself lets through, from the «internet passport» check (international, UDP, QUIC, IPv6,
+  // Cloudflare reach, open ports…): one yes/no per feature, sent later through the tunnel like the other reports
+  const nd = u.searchParams.get('nr');
+  if (nd) {
+    if (nd.length > 1500 || limited('nr:' + ip, 20, 3600)) return J({ error: 'too many' }, 429);
+    return J({ ok: 1, n: await netReport(db, nd) });
+  }
+  const nA = parseInt(u.searchParams.get('nq') || '', 10);
+  if (nA > 0) {
+    const ck = new Request(u.origin + '/radar?nq=' + nA), hitN = await caches.default.match(ck); if (hitN) return hitN;
+    if (limited('nq:' + ip, 60, 600)) return J({ error: 'too many' }, 429);
+    const res = J(await netSummary(db, nA), 200, 'public, max-age=900');
+    await caches.default.put(ck, res.clone()); return res;
   }
   // site radar: report (?s=) and the public summary (?sites=1)
   const sd = u.searchParams.get('s');
@@ -189,15 +212,16 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const hit = await cache.match(key); if (hit) return hit;
   if (limited('q:' + ip, 60, 600)) return J({ error: 'too many' }, 429);
   const h = Math.floor(Date.now() / 3600000);
-  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(a, h - 24).all();
-  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok }));
+  // per kind: the last 2 hours apart (rn/rok) and the newest hour it was seen in (t), so the app can say how fresh it is
+  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, MAX(h) AS t FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(h - 2, h - 2, a, h - 24).all();
+  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok, rn: x.rn || 0, rok: x.rok || 0, t: x.t }));
   const n = all.reduce((t, x) => t + x.n, 0);
   // at least 3 reports for a kind before it is shown; best first, then the most used
   const k = all.filter(x => x.n >= 3).sort((p, q) => (q.ok / q.n) - (p.ok / p.n) || q.n - p.n).slice(0, 12);
   // the last 2 hours against the 22 before them: a sudden drop is a disruption on this operator
   const rr = await db.prepare('SELECT SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, SUM(CASE WHEN h <= ? THEN n ELSE 0 END) AS pn, SUM(CASE WHEN h <= ? THEN ok ELSE 0 END) AS pok FROM radar WHERE a = ? AND h > ?').bind(h - 2, h - 2, h - 2, h - 2, a, h - 24).first();
   const recent = rr ? { rn: rr.rn || 0, rok: rr.rok || 0, pn: rr.pn || 0, pok: rr.pok || 0 } : null;
-  const res = J({ a, n, k, recent, at: Date.now() }, 200, 'public, max-age=600');
+  const res = J({ a, n, k, recent, h, at: Date.now() }, 200, 'public, max-age=600');
   await cache.put(key, res.clone());
   return res;
 }
