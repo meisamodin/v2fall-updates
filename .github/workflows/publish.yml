@@ -96,9 +96,13 @@ jobs:
           python3 tools/publish_all.py "$V" "$NOTES_FA" "$NOTES_EN"
 
       - name: Release page, CDN, website
-        # pushes made with GITHUB_TOKEN start no workflows: start them here (Cloudflare and the site follow
-        # "Publish release" through workflow_run)
+        # pushes made with GITHUB_TOKEN start no workflows: start them here (Cloudflare and the site are
+        # started directly too: their workflow_run on "Publish release" did not always fire)
         run: |
           gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main
           gh workflow run purge-cdn.yml -R "$GITHUB_REPOSITORY" --ref main || true
+          # 19.0.3: the workflow_run chain did not fire, so the Cloudflare mirror (the app's first update source)
+          # and the site kept 19.0.2 for days — start them directly as well (both are safe to run twice)
+          gh workflow run cloudflare.yml -R "$GITHUB_REPOSITORY" --ref main || true
+          gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main || true
           echo "### V2Fall $V published" >> "$GITHUB_STEP_SUMMARY"
