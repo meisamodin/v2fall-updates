@@ -97,3 +97,21 @@ export async function saleStats(env, id, key) {
   return { status: 200, body: { now: t, exp: m.exp || 0, created: m.created || 0, xgb: m.xgb || 0,
     devices: (results || []).map(r => ({ d: String(r.dev).slice(0, 4), first: r.first, last: r.last, used: r.used, live: !!r.live && t - r.last < LIVE_SEC })) } };
 }
+
+// how many devices a "one device" code may be used on (1 unless the seller raised it)
+export async function codeMax(db, id) {
+  try { await db.prepare('CREATE TABLE IF NOT EXISTS code_lim (id TEXT PRIMARY KEY, max INTEGER NOT NULL)').run(); const r = await db.prepare('SELECT max FROM code_lim WHERE id = ?').bind(id).first(); return r ? r.max : 1; } catch (e) { return 1; }
+}
+// the seller changes the device limit of a code (1–20). A code made for any number of devices becomes limited
+// from now on: devices that already have it keep it, new ones count against the limit.
+export async function saleDevices(env, id, key, devs) {
+  const db = await salesDb(env); if (!db) return { status: 503 };
+  const m = await db.prepare('SELECT adm FROM sale_meta WHERE id = ?').bind(id).first();
+  if (!m) return { status: 404 };
+  if (!key || (await sha256hex(key)) !== m.adm) return { status: 403 };
+  devs = Math.max(1, Math.min(20, Math.floor(+devs || 0)));
+  await codeMax(db, id);
+  await db.prepare('INSERT OR REPLACE INTO code_lim (id, max) VALUES (?, ?)').bind(id, devs).run();
+  try { const { value, metadata } = await env.CODES.getWithMetadata(id); if (value !== null && !(metadata && metadata.one)) await env.CODES.put(id, value, { expiration: (metadata && metadata.exp) || undefined, metadata: { ...(metadata || {}), one: 1 } }); } catch (e) {}
+  return { status: 200, body: { devs } };
+}

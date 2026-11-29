@@ -73,4 +73,16 @@ r = await beat(buyer1, 2e9, 1); const bj = r.status === 200 ? await r.json() : {
 ok(r.status === 200 && bj.ext && bj.ext.exp === e1.exp && bj.ext.gb === 25, "the buyer's report gets the renewal back");
 r = await open.onRequestGet({ params: { id }, request: new Request('https://x/c/' + id + '?d=' + buyer1), env });
 ok(r.status === 200 && JSON.parse(r.headers.get('X-V2F-Ext') || '{}').gb === 25, 'entering the code again carries the renewal');
+// device limit: a one-device code, then raised to 2 devices
+r = await create.onRequestPost({ request: post('/c?ttl=30&st=1&one=1&c=' + seller, 'QUJDRA'), env }); const o1 = await r.json();
+const get1 = d => open.onRequestGet({ params: { id: o1.id }, request: new Request('https://x/c/' + o1.id + '?d=' + d), env });
+ok((await get1(buyer1)).status === 200, 'one-device code: the first device gets it');
+ok((await get1(buyer2)).status === 410, 'one-device code: a second device is refused');
+r = await ext.onRequestPost({ params: { id: o1.id }, request: post('/c/x/ext', JSON.stringify({ k: o1.adm, devs: 2 })), env });
+ok(r.status === 200 && (await r.json()).devs === 2, 'the seller raises the limit to 2 devices');
+ok((await get1(buyer2)).status === 200 && (await get1(buyer2)).status === 200, 'now the second device gets it (and again)');
+ok((await get1('d3'.repeat(12))).status === 410, 'a third device is refused');
+ok((await get1(buyer1)).status === 200, 'the first device still gets it');
+r = await ext.onRequestPost({ params: { id: plain.id }, request: post('/c/x/ext', JSON.stringify({ k: o1.adm, devs: 2 })), env });
+ok(r.status === 404, 'a code without status cannot be changed');
 console.log(fails ? fails + ' check(s) failed' : 'all checks passed'); process.exit(fails ? 1 : 0);
