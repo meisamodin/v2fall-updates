@@ -1,193 +1,193 @@
 {
   "app": "V2Fall",
-  "version": "19.3",
+  "version": "19.4",
   "date": "2026-11-29",
-  "notes": "• سرور جدا برای هر برنامه (اسپلیت تانلینگ)\n• ترکیب چند سرور برای سرعت بیشتر (اختیاری)\n• دیده‌بان سرورها: خبر از قطع و وصل سرور (اختیاری)\n• ارسال کانفیگ به گوشی کناری بدون اینترنت\n• رادار کامل‌تر: بهترین کانفیگ برای تو، مقایسهٔ اپراتورها، وضعیت شبکهٔ اپراتور\n• شخصی‌سازی: ۱۰ فونت تازه، فونت تیتر، ۱۲ تم، نوار پایین و چیدمان ابزارها\n• شروع سه‌مرحله‌ای: زبان، ساده یا حرفه‌ای، لینک\n• قطع با قفل صفحه، لینک‌های میانبر برای Tasker\n• راهنمای مرتب اتصال دستگاه‌ها، تاریخچهٔ شناسنامهٔ اینترنت\n• رفع فلش‌های ترمینال SSH و چند ایراد ظاهری",
-  "notes_en": "• A server for each app (split tunneling)\n• Combine servers for more speed (optional)\n• Server lookout: notices when a server goes down or comes back (optional)\n• Send configs to a nearby phone without internet\n• Fuller radar: best config for you, operators compared, what your network lets through\n• Personalisation: 10 new fonts, title font, 12 themes, bottom bar and tools layout\n• Three-step first run: language, simple or full, link\n• Disconnect on screen lock, shortcut links for Tasker\n• Tidier device guide, internet passport history\n• SSH terminal arrow keys fixed, and other fixes",
+  "notes": "• برنامه سبک‌تر و روان‌تر شد (مخصوصاً روی گوشی‌های ضعیف)، بدون تغییر ظاهر\n• اتصال زمان‌دار: وصل و قطع خودکار در ساعت و روزهای دلخواه (ابزارها › اتصال هوشمند)\n• سقف حجم روزانه برای هر برنامه: به سقف که رسید اعلان می‌دهد یا تا فردا بدون VPN می‌رود\n• بهترین ساعت‌های هر سرور (منوی سرور)\n• تمدید گروهی خریدارها برای فروشنده‌ها\n• ظاهر: «شیشهٔ مایع» برای نوار پایین و کارت‌ها؛ پیش‌نمایش همان چیزی را نشان می‌دهد که تغییر می‌دهید\n• صفحهٔ سرورها مرتب‌تر شد؛ وصل و قطع از هدر برنامه\n• رفع ایرادها: خط اضافه در حالت ساده، لیست اتصال‌های زنده، منوی سه‌نقطه هنگام اسکرول، هدر در تم‌های طرح‌دار، راهنمای اشتراک اینترنت",
+  "notes_en": "• Lighter and smoother, especially on low-end phones — same look\n• Timed connection: connect and disconnect at set times and days (Tools › Smart connection)\n• Daily data cap per app: a notification, or no VPN for that app until tomorrow\n• Best hours of each server (server menu)\n• Sellers: renew several buyers at once\n• Look: «Liquid glass» for the bottom bar and cards; the preview follows the setting you change\n• Tidier servers page; connect and disconnect from the header\n• Fixes: extra line in simple mode, live connections list, ⋮ menu while scrolling, header on patterned themes, share-internet guide",
   "android": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3.apk",
-    "sha256": "acaaeb764c3cf9534dd4c1616ac255588ec0428a756bff9c788bc003f144afc9",
-    "size": 176439967,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4.apk",
+    "sha256": "05f5754707f2f5c16499e0b8c9e1c75948cdf406e14bf8bba033f0c8e6c19c5a",
+    "size": 176468379,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p04",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p05",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p06",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p07",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3.apk.p08"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p04",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p05",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p06",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p07",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4.apk.p08"
     ],
     "delta": [
       {
-        "from": "571a054ab4f73336b6c6e1e91dd1e17e71ee056a7d8d18132fc6218761b568c8",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/android-19.2-19.3.v2d",
-        "sha256": "b16975e2fa2fe69b77a4a9e8c5ce9441e2334ed51ca9a2937ec8c6fd18c6a806",
-        "size": 10903956
+        "from": "acaaeb764c3cf9534dd4c1616ac255588ec0428a756bff9c788bc003f144afc9",
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/android-19.3-19.4.v2d",
+        "sha256": "28b25cf170a8d78307acff698eed87a0b0e6782e4189dfe637efc160bcd2edb9",
+        "size": 10361122
       }
     ]
   },
   "windows": {
-    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-Setup-19.3.exe",
-    "sha256": "c1503cb5d2d4e13bc33a8f02274513abc5af0fa9f4d3168ecf6905a3edcc00a2",
-    "size": 63278733,
+    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-Setup-19.4.exe",
+    "sha256": "dba70e03202cc7bbed6cbe4321541f972ee3514c7b5fb8bfa2fdca5fc47cf624",
+    "size": 63310808,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-Setup-19.3.exe.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-Setup-19.3.exe.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-Setup-19.3.exe.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-Setup-19.3.exe.p03"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-Setup-19.4.exe.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-Setup-19.4.exe.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-Setup-19.4.exe.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-Setup-19.4.exe.p03"
     ],
     "delta": [
       {
         "from": "",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/windows-19.2-19.3.v2dd.zip",
-        "sha256": "2c0609ca3ecf564fd2767b8fd7d6c037075b677843fc768df75ff410e1fc6f40",
-        "size": 12444150
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/windows-19.3-19.4.v2dd.zip",
+        "sha256": "705b22084e2644921066b3a8c336fbaeced8527f1e9bbdfab7161244048c2e39",
+        "size": 12469448
       }
     ]
   },
   "page": "https://github.com/meisamodin/v2fall-updates",
   "android6": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3-android6.apk",
-    "sha256": "d8f0c44ddda31bfbcd82e41a8f88755a381cf82f5b1b5a309bc851f1ad0692cf",
-    "size": 90380637,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4-android6.apk",
+    "sha256": "137d788228fcab43f1274e04afada64a3b64f3fb18b5f03cea0182a24fdb5cbe",
+    "size": 90409323,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-android6.apk.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-android6.apk.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-android6.apk.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-android6.apk.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-android6.apk.p04"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-android6.apk.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-android6.apk.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-android6.apk.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-android6.apk.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-android6.apk.p04"
     ],
     "delta": [
       {
-        "from": "c55bf3f526d46b02a3d339a6fde7b40e297d8883247b782173f6cb94e1441daf",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/android6-19.2-19.3.v2d",
-        "sha256": "40fb94c4226055d25689308ea643eb878761aaafc8f6b9a5c331ce1af88edbde",
-        "size": 6560568
+        "from": "d8f0c44ddda31bfbcd82e41a8f88755a381cf82f5b1b5a309bc851f1ad0692cf",
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/android6-19.3-19.4.v2d",
+        "sha256": "94ffe3ce2eb161d611461867b9e84eef3687d522a4887c26cb8eacc95a4cec95",
+        "size": 6018337
       }
     ]
   },
   "macos": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3-macOS-Apple-Silicon.dmg",
-    "sha256": "6ba248eed0ddfd2e76024f91523e5a044506e83d63d7f952fa6fdc0a4fae61db",
-    "size": 115193522,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4-macOS-Apple-Silicon.dmg",
+    "sha256": "a15b3926506428ed319c8941e3eb4b0df107b1b1f91c15605835215ab23cc08f",
+    "size": 115133776,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p04",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Apple-Silicon.dmg.p05"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p04",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Apple-Silicon.dmg.p05"
     ]
   },
   "macos_intel": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3-macOS-Intel.dmg",
-    "sha256": "0b8a0edc129703bd50a74044a369853c053b78e9d0c462124a0e6dcba022fd05",
-    "size": 127538039,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4-macOS-Intel.dmg",
+    "sha256": "e4930d8d46876e1547afd2419f18ecfbf96316cf502090ef75023632efb4a85e",
+    "size": 127638082,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p04",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p05",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-macOS-Intel.dmg.p06"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p04",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p05",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-macOS-Intel.dmg.p06"
     ]
   },
   "linux": {
-    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/v2fall_19.3_amd64.deb",
-    "sha256": "362d8df5e19b35dd2b3f544a5dd1386d48688831bf43e258f0dae15e4663fceb",
-    "size": 84174268,
+    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/v2fall_19.4_amd64.deb",
+    "sha256": "ee6d5c4dfea3ec85abf0ad89dd5e37d1d9846f625a68fb472e9b6c8700dd6fab",
+    "size": 84192360,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/v2fall_19.3_amd64.deb.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/v2fall_19.3_amd64.deb.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/v2fall_19.3_amd64.deb.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/v2fall_19.3_amd64.deb.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/v2fall_19.3_amd64.deb.p04"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/v2fall_19.4_amd64.deb.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/v2fall_19.4_amd64.deb.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/v2fall_19.4_amd64.deb.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/v2fall_19.4_amd64.deb.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/v2fall_19.4_amd64.deb.p04"
     ]
   },
   "linux_tar": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3-Linux-x64.tar.gz",
-    "sha256": "a339e4c21d315b1c5e5ac3364398af5d928aa97d965673fd7feaa0adae34e495",
-    "size": 108497973,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4-Linux-x64.tar.gz",
+    "sha256": "a1177b1bcb9644b3f2c0f9c48a64e33067c74163329f3bce3d794e81e9dafb96",
+    "size": 108531568,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p04",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Linux-x64.tar.gz.p05"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p04",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Linux-x64.tar.gz.p05"
     ],
     "delta": [
       {
         "from": "",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/linux_tar-19.2-19.3.v2dd.zip",
-        "sha256": "9c9bf34125043f87389a1e8caeada0495202e479ba948416f6c3ba8fcfc3d8b7",
-        "size": 12273189
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/linux_tar-19.3-19.4.v2dd.zip",
+        "sha256": "0e39dbd38c404e027a7af75da41bbd2702b53ff17832774beefb91a610e03b70",
+        "size": 12298300
       }
     ]
   },
   "android_arm64": {
-    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-19.3-arm64.apk",
-    "sha256": "d2d7b1b8e7503d7111bf605a2d946332f849e7aaf8f1649c0b8c1916eeeccfca",
-    "size": 88872438,
+    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-19.4-arm64.apk",
+    "sha256": "5731ab9f3d0606b424b6805e488798138446948b3d9755ae5c9702f0e85339b0",
+    "size": 88900837,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-arm64.apk.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-arm64.apk.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-arm64.apk.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-arm64.apk.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-arm64.apk.p04"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-arm64.apk.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-arm64.apk.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-arm64.apk.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-arm64.apk.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-arm64.apk.p04"
     ],
     "delta": [
       {
-        "from": "3d6fdf1119c697c7c97db930b71135937e2cc7c94b2bbcba4a1a1d531a4c22e5",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/android_arm64-19.2-19.3.v2d",
-        "sha256": "c1390cf610c4b017df4160d3aa9ee74023481a9a0ad3846cdf2c73480a7bd559",
-        "size": 6360482
+        "from": "d2d7b1b8e7503d7111bf605a2d946332f849e7aaf8f1649c0b8c1916eeeccfca",
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/android_arm64-19.3-19.4.v2d",
+        "sha256": "de47a6323ca80b87dd323c06403fcf9ae078914a4a0eb1be50c84164b383767e",
+        "size": 5817943
       }
     ]
   },
   "android_armv7": {
-    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-19.3-armv7.apk",
-    "sha256": "38fc2b99d7b8a78b6c794f9d860853ba80382da57f7c0cd9b2edf3798cad1116",
-    "size": 90379302,
+    "url": "https://github.com/meisamodin/v2fall-updates/raw/main/download/V2Fall-19.4-armv7.apk",
+    "sha256": "3e9104c72f122a26d387a2c3c5a8f7d1b474f628a9eb925b658f47b21a3550d0",
+    "size": 90407724,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-armv7.apk.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-armv7.apk.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-armv7.apk.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-armv7.apk.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-armv7.apk.p04"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-armv7.apk.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-armv7.apk.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-armv7.apk.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-armv7.apk.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-armv7.apk.p04"
     ],
     "delta": [
       {
-        "from": "739ff1dfec2113ea3ab9d817db56011ec3fdc988128a00d994bbcb93fa84d845",
-        "fromv": "19.2",
-        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/delta/android_armv7-19.2-19.3.v2d",
-        "sha256": "6fa7bf4eec3f8afc03057a7bc81c8ae847832a4682fc57ac796f47fdad4bdb67",
-        "size": 6559196
+        "from": "38fc2b99d7b8a78b6c794f9d860853ba80382da57f7c0cd9b2edf3798cad1116",
+        "fromv": "19.3",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/delta/android_armv7-19.3-19.4.v2d",
+        "sha256": "61cb1a6300e9e7d042c7d885d4fe82038b250d1707fa919642961d618b502826",
+        "size": 6016790
       }
     ]
   },
   "windows_portable": {
-    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.3/V2Fall-19.3-Windows-x64-portable.zip",
-    "sha256": "336c502813f9553c129608f3c5806105558433b1a43cc49e0b00d9a5611fb2ea",
-    "size": 113046854,
+    "url": "https://github.com/meisamodin/v2fall-updates/releases/download/v19.4/V2Fall-19.4-Windows-x64-portable.zip",
+    "sha256": "7f2be8ede01efe786c82125658b8973eb73f93a3daf18000180bd3bb86761f3e",
+    "size": 113072889,
     "parts": [
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p00",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p01",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p02",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p03",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p04",
-      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@3fbcf45ba6ab8b4a501bd7781f8df3fde49bd433/download/parts/V2Fall-19.3-Windows-x64-portable.zip.p05"
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p00",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p01",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p02",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p03",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p04",
+      "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@cee878ee978a87d3aba77a6fdf3f826ae7a880ce/download/parts/V2Fall-19.4-Windows-x64-portable.zip.p05"
     ]
   },
-  "vcode": 29932835,
+  "vcode": 29933033,
   "min": "",
   "stable": true
 }
