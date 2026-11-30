@@ -267,6 +267,26 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable v2fall-vfall >/dev/null 2>&1 || true
+
+# BBR: on long, lossy routes like Iran to Europe it keeps the speed where the default (cubic) halves it at every lost
+# packet. Only when the server still uses the default; one file, removed with: rm /etc/sysctl.d/90-v2fall-net.conf
+CC=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "")
+if [ "$CC" = cubic ] || [ "$CC" = reno ]; then
+  modprobe tcp_bbr 2>/dev/null || true
+  if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+    cat > /etc/sysctl.d/90-v2fall-net.conf <<'SYSEOF'
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.ipv4.tcp_rmem = 4096 131072 16777216
+net.ipv4.tcp_wmem = 4096 65536 16777216
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_slow_start_after_idle = 0
+SYSEOF
+    sysctl -q -p /etc/sysctl.d/90-v2fall-net.conf 2>/dev/null && say "TCP tuned for long routes (BBR)."
+  fi
+fi
 systemctl restart v2fall-vfall
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
