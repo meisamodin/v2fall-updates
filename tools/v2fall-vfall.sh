@@ -35,9 +35,15 @@ links() { # [user]
   local u="${1:-}" A; A="$(myip)"; [ -s "$DIR/relays" ] && A="$A,$(cat "$DIR/relays")"
   echo
   say "✅ VFall is running"
-  echo "Add this link to V2Fall (Add → Link):"
+  local L; L=$("$B" link -c "$CONF" -addr "$A" ${u:+-user "$u"} -name "VFall${u:+ $u}")
+  echo "$L" > "$DIR/link${u:+-$u}.txt"; chmod 600 "$DIR/link${u:+-$u}.txt"
+  echo "Add this link to V2Fall (Add → Link). It is long: copy ALL of it (${#L} characters), or scan the QR code:"
   echo
-  "$B" link -c "$CONF" -addr "$A" ${u:+-user "$u"} -name "VFall${u:+ $u}"
+  echo "$L"
+  echo
+  command -v qrencode >/dev/null || { [ "${V2F_TEST:-}" = 1 ] || apt-get install -y -qq qrencode >/dev/null 2>&1 || true; }
+  command -v qrencode >/dev/null && qrencode -t ANSIUTF8 -m 1 "$L" 2>/dev/null || true
+  echo "(also saved in $DIR/link${u:+-$u}.txt)"
   echo
 }
 
