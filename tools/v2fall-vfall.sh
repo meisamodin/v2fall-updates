@@ -177,6 +177,7 @@ done
 case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
 mkdir -p "$DIR"; chmod 700 "$DIR"
+UDPOK=1
 
 # nothing already running on this server is touched: a port in use, or another DNS tunnel here, stops the install
 if [ "${V2F_TEST:-}" != 1 ]; then
@@ -186,6 +187,9 @@ if [ "${V2F_TEST:-}" != 1 ]; then
     inuse "$PORT" && die "Port $PORT is already in use on this server (another VPN or panel?). Pick another: --port 2053"
     [ -z "$CDN" ] || ! inuse 2096 || die "Port 2096 (the CDN path) is already in use on this server."
   fi
+  # the UDP path is a bonus: on a port another VPN already uses on UDP (Hysteria, TUIC, WireGuard…) it is left out
+  if ! mine && ss -Hlnu 2>/dev/null | awk '{print $5}' | grep -qE "[:.]$PORT\$"; then UDPOK=0; say "UDP $PORT is in use by something else: VFall runs without its UDP path for games."; fi
+  if mine && ! grep -q '"udp"' "$CONF" 2>/dev/null && ss -Hlnu 2>/dev/null | awk '{print $5}' | grep -qE "[:.]$PORT\$"; then UDPOK=0; fi
   if [ -n "$DNSZ" ] && ! mine && iptables -t nat -S PREROUTING 2>/dev/null | grep -q -- "--dport 53 "; then
     die "Another DNS tunnel (DNSTT / Soar / MasterDNS) already uses port 53 here; the DNS path would break it. Leave out --dns."
   fi
@@ -212,17 +216,17 @@ WSPORT=2096; DNSPORT=5303
 # subscription pages (plain HTTP; with a CDN they go through the CDN as HTTPS instead)
 RAWPORT="$( [ -s "$DIR/rawport" ] && cat "$DIR/rawport" || (echo $((20000 + RANDOM % 20000)) | tee "$DIR/rawport") )"
 IP="$(myip)"; ADDR="$IP"; [ -n "$RELAYS" ] && ADDR="$IP,$RELAYS"
-python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" <<'PYEOF'
+python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" "$UDPOK" <<'PYEOF'
 import json, os, sys
-p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip = sys.argv[1:]
+p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip, udpok = sys.argv[1:]
 old = json.load(open(p)) if os.path.exists(p) else {}
 users = old.get('users') or [{'name': 'me', 'key': key}]
 for i, u in enumerate(users):
     if not u.get('token'): u['token'] = tok if i == 0 else os.urandom(16).hex()
 sub = ('https://%s:%s' % (cdn, wsport)) if cdn else ('http://%s:%s' % (ip, rawport))
 c = {'users': users, 'public': {'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub},
-     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport,
-     'udp': ':' + port}
+     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
+if udpok == '1': c['udp'] = ':' + port
 if cdn: c['ws'] = {'listen': ':' + wsport, 'path': path, 'host': cdn, 'tls': True}
 if dnsz: c['dns'] = {'listen': ':' + dport, 'zone': dnsz, 'key': dkey}
 json.dump(c, open(p, 'w'), indent=1)
@@ -265,7 +269,7 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active
   ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
 fi
 sleep 2
-systemctl is-active --quiet v2fall-vfall || die "VFall did not start: journalctl -u v2fall-vfall -n 30"
+systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 15 --no-pager 2>/dev/null | tail -15; die "VFall did not start (the lines above say why). Send them to us, or try another port: --port 2053"; }
 [ -z "$CDN" ] || echo "CDN path: $CDN must be on Cloudflare with the orange cloud and SSL/TLS mode «Full» (it uses port $WSPORT)."
 [ -z "$DNSZ" ] || echo "DNS path: $DNSZ needs an NS record pointing to a name whose A record is this server."
 links
