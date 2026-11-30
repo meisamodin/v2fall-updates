@@ -75,6 +75,13 @@ case "${1:-}" in
 esac
 
 PORT=443; SNI=www.speedtest.net; CDN=""; DNSZ=""; RELAYS=""
+# run again with no options: the same options as last time (an update, or just to see the link and QR again)
+if [ $# -eq 0 ] && [ -s "$DIR/opts" ]; then
+  # shellcheck disable=SC2046
+  set -- $(cat "$DIR/opts")
+  say "Same options as last time: $*"
+fi
+SAVED_OPTS="$*"
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="$2"; shift 2 ;;
@@ -94,6 +101,7 @@ done
 case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
 mkdir -p "$DIR"; chmod 700 "$DIR"
+echo "$SAVED_OPTS" > "$DIR/opts"
 
 # nothing already running on this server is touched: a port in use, or another DNS tunnel here, stops the install
 if [ "${V2F_TEST:-}" != 1 ]; then
