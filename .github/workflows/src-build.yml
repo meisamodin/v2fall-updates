@@ -151,7 +151,7 @@ jobs:
           path: |
             out
             srvtools
-          key: helpers-r2-${{ hashFiles('tools/helpers/**') }}-${{ env.DNSTT_VERSION }}-${{ env.MIERU_VERSION }}-${{ env.WARP_VERSION }}-${{ env.USQUE_VERSION }}-${{ env.TOR_VERSION }}-${{ env.MDV_SHA }}-${{ hashFiles('tools/awg/**') }}-${{ env.SOAR_VERSION }}-${{ hashFiles('tools/soar/**') }}
+          key: helpers-r2-${{ hashFiles('tools/helpers/**') }}-${{ env.DNSTT_VERSION }}-${{ env.MIERU_VERSION }}-${{ env.WARP_VERSION }}-${{ env.USQUE_VERSION }}-${{ env.TOR_VERSION }}-${{ env.MDV_SHA }}-${{ hashFiles('tools/awg/**') }}-${{ env.SOAR_VERSION }}-${{ hashFiles('tools/soar/**') }}-${{ hashFiles('tools/vfall/**') }}
       - name: Build dnstt-client for every platform
         if: steps.hc.outputs.cache-hit != 'true'
         run: |
@@ -209,6 +209,10 @@ jobs:
           (cd tools/soar && go get "github.com/getlantern/soar@v${SOAR_VERSION}" && go mod tidy)
           helper tools/soar . libsoar.so v2f-soar
           for a in amd64 arm64; do GOBIN= CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -C tools/soar -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/soar-server-linux-$a" github.com/getlantern/soar/cmd/soar-server; done
+          # VFall: V2Fall's own protocol (tools/vfall) — the client helper for every platform + the server for v2fall-vfall.sh
+          (cd tools/vfall && rm -f go.sum && go mod tidy && go vet ./... && go test -count=1 -run 'TestEndToEnd|TestDNSPath|TestRealityOnly' .)
+          helper tools/vfall . libvfall.so vfall
+          for a in amd64 arm64; do (cd tools/vfall && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/vfall-server-linux-$a" .); done
           export GOTOOLCHAIN=local
           bash tools/helpers/tor-package.sh fetch out "$TOR_VERSION"
           ls -laR out srvtools
@@ -275,6 +279,15 @@ jobs:
           if [ -z "$ok" ]; then echo "::error::Soar with the server script's link failed"; tail -30 /tmp/soarsrv/client.log; tail -30 /tmp/soarsrv/server.log; exit 1; fi
           echo "ok: Soar carries real traffic with the link from v2fall-soar.sh"
           pkill -f v2f-soar || true; pkill -f soar-server || true
+          # VFall: the server script in test mode, then the client helper with the link it printed, HTTPS through it
+          smoke $B/vfall version
+          mkdir -p /tmp/vfsrv && echo 127.0.0.1 > /tmp/vfsrv/addr && V2F_TEST=1 VFALL_DIR=/tmp/vfsrv VFALL_BIN="$PWD/srvtools/vfall-server-linux-amd64" bash server/v2fall-vfall.sh --port 18443 | tee /tmp/vfsrv/out
+          LINK=$(grep -o 'vfall://[^ ]*' /tmp/vfsrv/out | head -1)
+          (nohup "$GITHUB_WORKSPACE/$B/vfall" client -link "$LINK" -listen 127.0.0.1:18557 > /tmp/vfsrv/client.log 2>&1 &)
+          ok=""; for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 --socks5-hostname 127.0.0.1:18557 https://www.gstatic.com/generate_204 || true); [ "$code" = 204 ] && { ok=1; break; }; sleep 2; done
+          if [ -z "$ok" ]; then echo "::error::VFall with the server script's link failed"; tail -30 /tmp/vfsrv/client.log; tail -30 /tmp/vfsrv/server.log; exit 1; fi
+          echo "ok: VFall carries real traffic with the link from v2fall-vfall.sh"
+          pkill -f "vfall client" || true; pkill -f "/tmp/vfsrv/vfall" || true
       - uses: actions/cache/save@v4
         with:
           enableCrossOsArchive: true
@@ -404,7 +417,7 @@ jobs:
           done
           cp dnstt-bin/android-arm64/libdtc.so android/app/src/main/jniLibs/arm64-v8a/libdtc.so
           cp dnstt-bin/android-arm/libdtc.so android/app/src/main/jniLibs/armeabi-v7a/libdtc.so
-          for h in libmieru libwarp libawg libusque libmdv libsoar libv2frelay libpsiphon; do
+          for h in libmieru libwarp libawg libusque libmdv libsoar libv2frelay libpsiphon libvfall; do
             cp dnstt-bin/android-arm64/$h.so android/app/src/main/jniLibs/arm64-v8a/$h.so
             cp dnstt-bin/android-arm/$h.so android/app/src/main/jniLibs/armeabi-v7a/$h.so
           done
@@ -520,7 +533,7 @@ jobs:
           done
           cp dnstt-bin/android-arm64/libdtc.so android/app/src/main/jniLibs/arm64-v8a/libdtc.so
           cp dnstt-bin/android-arm/libdtc.so android/app/src/main/jniLibs/armeabi-v7a/libdtc.so
-          for h in libmieru libwarp libawg libusque libmdv libsoar libv2frelay libpsiphon; do
+          for h in libmieru libwarp libawg libusque libmdv libsoar libv2frelay libpsiphon libvfall; do
             cp dnstt-bin/android-arm64/$h.so android/app/src/main/jniLibs/arm64-v8a/$h.so
             cp dnstt-bin/android-arm/$h.so android/app/src/main/jniLibs/armeabi-v7a/$h.so
           done
@@ -642,6 +655,7 @@ jobs:
           Copy-Item dnstt-bin/windows/usque.exe build/win/core/usque.exe
           Copy-Item dnstt-bin/windows/mdv-client.exe build/win/core/mdv-client.exe
           Copy-Item dnstt-bin/windows/v2f-soar.exe build/win/core/v2f-soar.exe
+          Copy-Item dnstt-bin/windows/vfall.exe build/win/core/vfall.exe
           Copy-Item dnstt-bin/windows/v2f-relay.exe build/win/core/v2f-relay.exe
           Copy-Item dnstt-bin/windows/awg.exe build/win/core/awg.exe
           Copy-Item dnstt-bin/windows/v2f-psiphon.exe build/win/core/v2f-psiphon.exe
@@ -761,7 +775,7 @@ jobs:
             cp sing-box-${SING_BOX_VERSION}-${SB}/sing-box $APP/Contents/MacOS/core/v2fall-core
             curl -fsSL -o xr.zip "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-${XR}.zip" && unzip -q -o xr.zip -d xr
             cp xr/xray $APP/Contents/MacOS/core/xray
-            for h in dnstt-client mieru warp-plus awg usque mdv-client v2f-soar v2f-relay v2f-psiphon; do cp dnstt-bin/darwin-$GOA/$h $APP/Contents/MacOS/core/$h; done
+            for h in dnstt-client mieru warp-plus awg usque mdv-client v2f-soar v2f-relay v2f-psiphon vfall; do cp dnstt-bin/darwin-$GOA/$h $APP/Contents/MacOS/core/$h; done
             bash tools/helpers/tor-package.sh desktop dnstt-bin/darwin-$GOA $APP/Contents/MacOS/core
             chmod +x $APP/Contents/MacOS/core/*
             (cd desktop-app && CGO_ENABLED=1 GOARCH=$GOA MACOSX_DEPLOYMENT_TARGET=11.0 go build -tags production -trimpath -ldflags "-s -w -X main.AppVersion=${APP_VERSION}" -o ../$APP/Contents/MacOS/V2Fall .)
@@ -829,7 +843,7 @@ jobs:
           cp sing-box-${SING_BOX_VERSION}-linux-amd64/sing-box $R/core/v2fall-core
           curl -fsSL -o xr.zip "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-linux-64.zip" && unzip -q -o xr.zip -d xr
           cp xr/xray $R/core/xray
-          for h in dnstt-client mieru warp-plus awg usque mdv-client v2f-soar v2f-relay v2f-psiphon; do cp dnstt-bin/linux-amd64/$h $R/core/$h; done
+          for h in dnstt-client mieru warp-plus awg usque mdv-client v2f-soar v2f-relay v2f-psiphon vfall; do cp dnstt-bin/linux-amd64/$h $R/core/$h; done
           chmod 755 $R/core/*
           bash tools/helpers/tor-package.sh desktop dnstt-bin/linux-amd64 $R/core
           cd desktop-app && go mod tidy

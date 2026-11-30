@@ -18,7 +18,7 @@ jobs:
         run: |
           set -e
           mkdir -p /tmp/st && cd /tmp/st
-          gh release download "build-${{ inputs.build }}" -R "${{ github.repository }}" -p 'soar-server-linux-*' -p 'mdv-server-linux-*' -p 'dnstt-server-linux-*' -p 'v2fall-*.sh'
+          gh release download "build-${{ inputs.build }}" -R "${{ github.repository }}" -p 'soar-server-linux-*' -p 'mdv-server-linux-*' -p 'dnstt-server-linux-*' -p 'vfall-server-linux-*' -p 'v2fall-*.sh'
           ls -la
           cd "$GITHUB_WORKSPACE"
           cp -f /tmp/st/* tools/
