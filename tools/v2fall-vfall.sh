@@ -207,6 +207,7 @@ K() { jsonget "$1" < "$DIR/keys.json"; }
 WSPATH="$( [ -s "$DIR/wspath" ] && cat "$DIR/wspath" || (head -c 9 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 10 | tee "$DIR/wspath") )"
 if [ -n "$RELAYS" ]; then echo "$RELAYS" > "$DIR/relays"; else rm -f "$DIR/relays"; fi
 WSPORT=2096; DNSPORT=5303
+# the UDP path for games and calls uses the same port number as REALITY, on UDP (like a site's HTTP/3)
 # the raw port: carriers for relays the app sets up in front of this server (a Cloudflare Worker), and the
 # subscription pages (plain HTTP; with a CDN they go through the CDN as HTTPS instead)
 RAWPORT="$( [ -s "$DIR/rawport" ] && cat "$DIR/rawport" || (echo $((20000 + RANDOM % 20000)) | tee "$DIR/rawport") )"
@@ -220,7 +221,8 @@ for i, u in enumerate(users):
     if not u.get('token'): u['token'] = tok if i == 0 else os.urandom(16).hex()
 sub = ('https://%s:%s' % (cdn, wsport)) if cdn else ('http://%s:%s' % (ip, rawport))
 c = {'users': users, 'public': {'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub},
-     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
+     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport,
+     'udp': ':' + port}
 if cdn: c['ws'] = {'listen': ':' + wsport, 'path': path, 'host': cdn, 'tls': True}
 if dnsz: c['dns'] = {'listen': ':' + dport, 'zone': dnsz, 'key': dkey}
 json.dump(c, open(p, 'w'), indent=1)
@@ -260,7 +262,7 @@ systemctl daemon-reload
 systemctl enable v2fall-vfall >/dev/null 2>&1 || true
 systemctl restart v2fall-vfall
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  ufw allow "$PORT"/tcp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
+  ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
 fi
 sleep 2
 systemctl is-active --quiet v2fall-vfall || die "VFall did not start: journalctl -u v2fall-vfall -n 30"
