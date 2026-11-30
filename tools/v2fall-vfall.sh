@@ -95,6 +95,7 @@ if [ "${V2F_TEST:-}" != 1 ]; then
   mine() { systemctl is-active --quiet v2fall-vfall 2>/dev/null; }
   if ! mine; then
     inuse "$PORT" && die "Port $PORT is already in use on this server (another VPN or panel?). Pick another: --port 2053"
+    [ -s "$DIR/rawport" ] || true
     [ -z "$CDN" ] || ! inuse 2096 || die "Port 2096 (the CDN path) is already in use on this server."
   fi
   if [ -n "$DNSZ" ] && ! mine && iptables -t nat -S PREROUTING 2>/dev/null | grep -q -- "--dport 53 "; then
@@ -115,14 +116,17 @@ fi
 [ -s "$DIR/keys.json" ] || (umask 077; "$B" keygen > "$DIR/keys.json")
 K() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$DIR/keys.json" "$1"; }
 WSPATH="$( [ -s "$DIR/wspath" ] && cat "$DIR/wspath" || (head -c 9 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 10 | tee "$DIR/wspath") )"
-echo "$RELAYS" > "$DIR/relays"
+if [ -n "$RELAYS" ]; then echo "$RELAYS" > "$DIR/relays"; else rm -f "$DIR/relays"; fi
 WSPORT=2096; DNSPORT=5303
-python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" <<'PY'
+# the raw port: only for relays the app sets up in front of this server (a Cloudflare Worker); it answers nothing
+# to anyone without a user key
+RAWPORT="$( [ -s "$DIR/rawport" ] && cat "$DIR/rawport" || (echo $((20000 + RANDOM % 20000)) | tee "$DIR/rawport") )"
+python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" <<'PY'
 import json, os, sys
-p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport = sys.argv[1:]
+p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport = sys.argv[1:]
 old = json.load(open(p)) if os.path.exists(p) else {}
 c = {'users': old.get('users') or [{'name': 'me', 'key': key}],
-     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}}
+     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
 if cdn: c['ws'] = {'listen': ':' + wsport, 'path': path, 'host': cdn, 'tls': True}
 if dnsz: c['dns'] = {'listen': ':' + dport, 'zone': dnsz, 'key': dkey}
 json.dump(c, open(p, 'w'), indent=1)
@@ -160,7 +164,7 @@ systemctl daemon-reload
 systemctl enable v2fall-vfall >/dev/null 2>&1 || true
 systemctl restart v2fall-vfall
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  ufw allow "$PORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
+  ufw allow "$PORT"/tcp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
 fi
 sleep 2
 systemctl is-active --quiet v2fall-vfall || die "VFall did not start: journalctl -u v2fall-vfall -n 30"
