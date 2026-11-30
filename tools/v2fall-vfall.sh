@@ -20,8 +20,10 @@
 #
 # Every user has a subscription address (http://IP:PORT/s/…, or https through the CDN): in V2Fall it always gives the
 # current link, so paths added later reach everyone by themselves; in a browser it is a page with QR codes and usage.
+# Every other app (Hiddify, Happ, v2rayNG, NekoBox…) gets VLESS links to the same ports from the same address: one
+# subscription for everyone. Limits hold for both (the device limit only for V2Fall).
 # Your own page: template.html beside server.json, with {{NAME}} {{LINK}} {{SUB}} {{QR_LINK}} {{QR_SUB}} {{USED}}
-# {{TOTAL}} {{LEFT}} {{EXPIRE}} {{DAYS_LEFT}} {{STATUS}}.
+# {{TOTAL}} {{LEFT}} {{EXPIRE}} {{DAYS_LEFT}} {{STATUS}} {{VLESS}}.
 set -euo pipefail
 
 TOOLS="${TOOLS_URL:-https://github.com/meisamodin/v2fall-updates/raw/main/tools}"
@@ -72,6 +74,7 @@ links() { # [user]
     echo
     qr "$S"
     echo "Opened in a browser it is a page with QR codes and the usage."
+    echo "Other apps (Hiddify, Happ, v2rayNG, NekoBox, Streisand…): the SAME address works; they get VLESS to this server."
     echo
   fi
   echo "The link itself (${#L} characters; copy ALL of it):"
