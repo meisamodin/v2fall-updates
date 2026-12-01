@@ -75,6 +75,7 @@ links() { # [user]
     qr "$S"
     echo "Opened in a browser it is a page with QR codes and the usage."
     echo "Other apps (Hiddify, Happ, v2rayNG, NekoBox, Streisand…): the SAME address works; they get VLESS to this server."
+    [ -s "$DIR/quicport" ] && echo "QUIC path: UDP port $(cat "$DIR/quicport") (if your provider has a firewall of its own, open it there too)."
     echo
   fi
   echo "The link itself (${#L} characters; copy ALL of it):"
