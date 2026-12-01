@@ -218,10 +218,18 @@ WSPORT=2096; DNSPORT=5303
 # the raw port: carriers for relays the app sets up in front of this server (a Cloudflare Worker), and the
 # subscription pages (plain HTTP; with a CDN they go through the CDN as HTTPS instead)
 RAWPORT="$( [ -s "$DIR/rawport" ] && cat "$DIR/rawport" || (echo $((20000 + RANDOM % 20000)) | tee "$DIR/rawport") )"
+# the QUIC path: scrambled UDP on a port of its own, with BBR (keeps its speed where TCP halves at every lost packet)
+[ -s "$DIR/quickey" ] || (umask 077; "$B" keygen | jsonget quic_key > "$DIR/quickey")
+QKEY="$(cat "$DIR/quickey")"
+QPORT="$( [ -s "$DIR/quicport" ] && cat "$DIR/quicport" || echo "" )"
+if [ -z "$QPORT" ] || { ! systemctl is-active --quiet v2fall-vfall 2>/dev/null && ss -Hlnu 2>/dev/null | awk '{print $5}' | grep -qE "[:.]$QPORT\$"; }; then
+  for _ in 1 2 3 4 5 6 7 8; do QPORT=$((20000 + RANDOM % 20000)); ss -Hlnu 2>/dev/null | awk '{print $5}' | grep -qE "[:.]$QPORT\$" || break; done
+  echo "$QPORT" > "$DIR/quicport"
+fi
 IP="$(myip)"; ADDR="$IP"; [ -n "$RELAYS" ] && ADDR="$IP,$RELAYS"
-python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" "$UDPOK" <<'PYEOF'
+python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" "$UDPOK" "$QPORT" "$QKEY" <<'PYEOF'
 import json, os, sys
-p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip, udpok = sys.argv[1:]
+p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip, udpok, qport, qkey = sys.argv[1:]
 old = json.load(open(p)) if os.path.exists(p) else {}
 users = old.get('users') or [{'name': 'me', 'key': key}]
 for i, u in enumerate(users):
@@ -230,6 +238,7 @@ sub = ('https://%s:%s' % (cdn, wsport)) if cdn else ('http://%s:%s' % (ip, rawpo
 c = {'users': users, 'public': {'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub},
      'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
 if udpok == '1': c['udp'] = ':' + port
+if qkey: c['quic'] = {'listen': ':' + qport, 'key': qkey}
 if cdn: c['ws'] = {'listen': ':' + wsport, 'path': path, 'host': cdn, 'tls': True}
 if dnsz: c['dns'] = {'listen': ':' + dport, 'zone': dnsz, 'key': dkey}
 json.dump(c, open(p, 'w'), indent=1)
@@ -289,7 +298,7 @@ SYSEOF
 fi
 systemctl restart v2fall-vfall
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
+  ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; ufw allow "$QPORT"/udp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
 fi
 sleep 2
 systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 15 --no-pager 2>/dev/null | tail -15; die "VFall did not start (the lines above say why). Send them to us, or try another port: --port 2053"; }
