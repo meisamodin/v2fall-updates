@@ -213,6 +213,15 @@ jobs:
           (cd tools/vfall && rm -f go.sum && go mod tidy && go vet ./... && go test -count=1 .)
           helper tools/vfall . libvfall.so vfall
           for a in amd64 arm64; do (cd tools/vfall && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/vfall-server-linux-$a" .); done
+          # VFall for home routers (OpenWrt, v2fall-openwrt.sh): small flash, so packed with UPX; the plain one beside it
+          # for the few MIPS kernels that cannot run packed programs
+          sudo apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
+          for a in mipsle mips arm arm64 amd64; do n=$a; [ "$a" = arm ] && n=armv7
+            (cd tools/vfall && export GOMIPS=softfloat GOARM=7 && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n-full" .)
+            cp "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n-full" "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n"
+            command -v upx >/dev/null && upx -q --lzma "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n" >/dev/null || true
+            case "$a" in mips*) ;; *) rm -f "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n-full";; esac
+          done
           export GOTOOLCHAIN=local
           bash tools/helpers/tor-package.sh fetch out "$TOR_VERSION"
           ls -laR out srvtools
