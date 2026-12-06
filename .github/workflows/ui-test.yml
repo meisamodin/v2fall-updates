@@ -1,0 +1,29 @@
+name: UI test
+# The app's UI regression check (tests/ui-check.js in the source): offline, phone and desktop sizes, every language,
+# light and dark, every tab / Tools page / Settings page, and the bugs testers found before. Run it before a stable
+# release; screenshots of every page are kept as an artifact for 7 days.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: checkup
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: meisamodin/v2fall
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            web
+            tests
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: node tests/ui-check.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: ui-screens, path: tests/out, retention-days: 7, if-no-files-found: ignore }
