@@ -32,8 +32,8 @@ export const famLabel = f => (([p, sec]) => (P[p] || p) + (sec ? ' ' + ({ realit
 export function judge(kinds) {
   const F = new Map();
   for (const x of kinds) {
-    const f = fam(x.k), o = F.get(f) || { f, n: 0, ok: 0, rn: 0, rok: 0 };
-    o.n += x.n; o.ok += x.ok; o.rn += x.rn || 0; o.rok += x.rok || 0; F.set(f, o);
+    const f = fam(x.k), o = F.get(f) || { f, n: 0, ok: 0, rn: 0, rok: 0, ms: 0, rms: 0 };
+    o.n += x.n; o.ok += x.ok; o.rn += x.rn || 0; o.rok += x.rok || 0; o.ms += x.ms || 0; o.rms += x.rms || 0; F.set(f, o);
   }
   let rn = 0, rok = 0, pn = 0, pok = 0;
   for (const o of F.values()) { o.pn = o.n - o.rn; o.pok = o.ok - o.rok; rn += o.rn; rok += o.rok; pn += o.pn; pok += o.pok; }
@@ -50,7 +50,14 @@ export function judge(kinds) {
   const drop = rn >= 20 && pn >= 50 && exp >= 0.6 && rr <= exp - 0.3 && z >= 3 && broad;
   // one family blocked while others still work: news of its own
   const block = !drop && hit.length === 1 && fams.some(o => o.holds && o !== hit[0]) ? hit[0] : null;
-  return { rn, rok, pn, pok, pr, rr, exp, z, drop, block, fams };
+  // slow, not blocked: a family that still connects as before but whose delay went up by nearly a whole step of the
+  // app's scale (0 under 150 ms, 1 under 300, 2 under 600, 3 under 1.2 s, 4 more) — throttling, not filtering
+  for (const o of fams) {
+    o.d0 = o.pok >= 30 ? (o.ms - o.rms) / o.pok : null; o.d1 = o.rok >= 10 ? o.rms / o.rok : null;
+    o.slow = o.d0 !== null && o.d1 !== null && o.p0 !== null && o.p1 !== null && o.p1 >= o.p0 - 0.1 && o.d1 >= o.d0 + 0.9;
+  }
+  const slow = drop ? [] : fams.filter(o => o.slow), slowAll = slow.length >= 2 || (slow.length === 1 && !!top && slow[0] === top && top.rn >= rn * 0.6);
+  return { rn, rok, pn, pok, pr, rr, exp, z, drop, block, fams, slow, slowAll };
 }
 // ---- coarse tags beside the counters (newer apps): how a kind was reached and why a failure failed. Per (hour,
 // operator, family, tag) two counters, like everything else; no address, server or user.
@@ -58,6 +65,16 @@ export function judge(kinds) {
 //   p443 / px   port 443 or another port                                       (every report)
 //   n1 / n2     failure while the internet was fine / only the domestic one   (failures)
 //   e1 / e2     failure where the server did not answer at all (IP blocked or off) / answered but no tunnel (protocol filtered)
+//   pt0..pt3    port group (443 / 80,8080 / Cloudflare's other ports / other)   (newer apps)
+//   vf_*        VFall options: ECH on/off, QUIC plain/scrambled, port hopping, IPv6 rotation
+//   sni:<site>  the REALITY cover site, only when it is one of the well-known sites below (by its number)
+// the cover sites the radar counts: well-known public sites only, by their number here and in the app (web/index.html
+// RADAR_SNI, same order); a seller's own domain is never sent: anything not on this list is not reported at all
+export const SNI_LIST = [null, 'www.speedtest.net', 'www.microsoft.com', 'www.apple.com', 'www.google.com', 'www.yahoo.com', 'www.amazon.com', 'www.cloudflare.com', 'discord.com', 'www.nvidia.com', 'www.samsung.com',
+  'www.icloud.com', 'gateway.icloud.com', 'itunes.apple.com', 'swdist.apple.com', 'www.lovelive-anime.jp', 'dl.google.com', 'www.bing.com', 'www.mozilla.org', 'addons.mozilla.org', 'www.github.com',
+  'github.com', 'www.intel.com', 'www.amd.com', 'www.oracle.com', 'www.cisco.com', 'www.vk.com', 'www.yandex.com', 'ftp.debian.org', 'www.debian.org', 'www.ubuntu.com', 'cdn.jsdelivr.net',
+  'www.digitalocean.com', 'www.hetzner.com', 'www.ovh.com', 'www.tesla.com', 'www.sony.com', 'www.hp.com', 'www.dell.com', 'www.lenovo.com', 'www.asus.com', 'www.logitech.com',
+  'www.zoom.us', 'zoom.us', 'www.spotify.com', 'www.twitch.tv', 'www.netflix.com', 'www.wikipedia.org', 'www.python.org', 'www.docker.com', 'hub.docker.com', 'www.bbc.com', 'www.nytimes.com'];
 let tagReady = false;
 export async function tagInit(db) {
   if (tagReady) return;
@@ -69,6 +86,11 @@ export function tagRows(db, h, list) {
   for (const r of list) {
     if (r.x === null || r.x === undefined) continue;
     const g = [r.x & 16 ? 'cdn' : 'dir', r.x & 32 ? 'p443' : 'px'];
+    if (Number.isInteger(r.y)) {
+      g.push('pt' + (r.y & 3)); // port group: 0 = 443, 1 = 80/8080, 2 = Cloudflare's other ports, 3 = anything else
+      if (/^VFALL/.test(r.k)) { g.push(r.y & 4 ? 'vf_ech' : 'vf_noech', r.y & 8 ? 'vf_qp' : 'vf_qs'); if (r.y & 16) g.push('vf_hop'); if (r.y & 32) g.push('vf_v6'); }
+    }
+    if (r.sni && SNI_LIST[r.sni]) g.push('sni:' + SNI_LIST[r.sni]);
     if (!r.ok) { const nt = r.x & 3, e = (r.x >> 2) & 3; if (nt === 1 || nt === 2) g.push('n' + nt); if (e === 1 || e === 2) g.push('e' + e); }
     for (const t of g) out.push(db.prepare('INSERT INTO radar_tag (h, a, f, g, n, ok) VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT(h, a, f, g) DO UPDATE SET n = n + 1, ok = ok + excluded.ok').bind(h - (r.ago || 0), r.a, fam(r.k), t, r.ok));
   }
@@ -83,6 +105,16 @@ export async function tagSummary(db, a) {
   const d = {}, rr = {};
   for (const x of r.results || []) { d[x.g] = [x.n, x.ok]; rr[x.g] = [x.rn || 0, x.rok || 0]; }
   return { d, r: rr };
+}
+// the tags read for people (24 h): cover sites that work best, port groups, and how VFall's options do
+export function tagExtras(t) {
+  if (!t) return {};
+  const d = t.d, out = {};
+  out.sni = Object.keys(d).filter(k => k.startsWith('sni:') && d[k][0] >= 10).map(k => ({ s: k.slice(4), n: d[k][0], ok: d[k][1], lo: Math.round(wilson(d[k][1], d[k][0]) * 100) })).sort((a, b) => b.lo - a.lo).slice(0, 8);
+  out.ports = ['pt0', 'pt1', 'pt2', 'pt3'].filter(k => d[k] && d[k][0] >= 10).map(k => ({ p: +k[2], n: d[k][0], ok: d[k][1], lo: Math.round(wilson(d[k][1], d[k][0]) * 100) }));
+  const pair = (a, b) => d[a] && d[b] && d[a][0] >= 10 && d[b][0] >= 10 ? [Math.round(100 * d[a][1] / d[a][0]), Math.round(100 * d[b][1] / d[b][0]), d[a][0], d[b][0]] : null;
+  out.vf = { ech: pair('vf_ech', 'vf_noech'), quic: pair('vf_qp', 'vf_qs') };
+  return out;
 }
 // what the tags say about the last 2 hours, in words for a post: what kind of block, and whether CDN configs do better
 export function tagRead(t) {
@@ -117,16 +149,16 @@ let MEMO = null;
 export async function summary(db) {
   if (MEMO && Date.now() - MEMO.t < 300000) return MEMO.v;
   const now = Math.floor(Date.now() / 3600000);
-  const r = await db.prepare('SELECT a, k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok FROM radar WHERE h > ? GROUP BY a, k').bind(now - 2, now - 2, now - 24).all();
+  const r = await db.prepare('SELECT a, k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, SUM(ms) AS ms, SUM(CASE WHEN h > ? THEN ms ELSE 0 END) AS rms FROM radar WHERE h > ? GROUP BY a, k').bind(now - 2, now - 2, now - 2, now - 24).all();
   const ops = new Map();
   for (const x of r.results || []) {
     const o = ops.get(x.a) || { a: x.a, n: 0, ok: 0, rn: 0, rok: 0, k: [] };
     o.n += x.n; o.ok += x.ok; o.rn += x.rn; o.rok += x.rok;
-    o.k.push({ k: x.k, n: x.n, ok: x.ok, rn: x.rn, rok: x.rok }); ops.set(x.a, o);
+    o.k.push({ k: x.k, n: x.n, ok: x.ok, rn: x.rn, rok: x.rok, ms: x.ms || 0, rms: x.rms || 0 }); ops.set(x.a, o);
   }
   const v = [...ops.values()].filter(o => o.n >= 3).map(o => {
     const j = judge(o.k);
-    o.pn = j.pn; o.pok = j.pok; o.pr = j.pr; o.rr = j.rr; o.exp = j.exp; o.z = j.z; o.drop = j.drop; o.block = j.block; o.fams = j.fams;
+    o.pn = j.pn; o.pok = j.pok; o.pr = j.pr; o.rr = j.rr; o.exp = j.exp; o.z = j.z; o.drop = j.drop; o.block = j.block; o.fams = j.fams; o.slow = j.slow; o.slowAll = j.slowAll;
     o.best = o.k.filter(x => x.n >= 5).sort((p, q) => wilson(q.ok, q.n) - wilson(p.ok, p.n) || q.n - p.n);
     // what works right now: families with enough reports in the last 2 hours, sure to be at 60% or more
     o.now = j.fams.filter(x => x.rn >= 8 && wilson(x.rok, x.rn) >= 0.6).sort((p, q) => wilson(q.rok, q.rn) - wilson(p.rok, p.rn));
@@ -145,12 +177,43 @@ export async function botText(db, en) {
     const p = pct(o.ok, o.n), dot = o.drop ? '⚠️' : p >= 70 ? '🟢' : p >= 40 ? '🟡' : '🔴';
     const b = o.best.slice(0, 2).map(x => label(x.k) + ' ' + (en ? pct(x.ok, x.n) + '%' : FA(pct(x.ok, x.n)) + '٪'));
     const cl = calLine(await calendar(db, o.a).catch(() => null), en);
-    L.push(`${dot} ${ispName(o.a, en)}: ${en ? p + '%' : FA(p) + '٪'}${o.drop ? (en ? ' — sudden drop in the last 2 h' : ' — افت ناگهانی در ۲ ساعت اخیر') : ''}` + (b.length ? '\n   ' + (en ? 'best: ' : 'بهترین: ') + b.join(en ? ', ' : '، ') : '') + (cl ? '\n   ⏰ ' + cl : ''));
+    L.push(`${dot} ${ispName(o.a, en)}: ${en ? p + '%' : FA(p) + '٪'}${o.drop ? (en ? ' — sudden drop in the last 2 h' : ' — افت ناگهانی در ۲ ساعت اخیر') : o.block ? (en ? ' — ' + famLabel(o.block.f) + ' blocked' : ' — ' + famLabel(o.block.f) + ' مختل') : o.slowAll ? (en ? ' — 🐢 slower in the last 2 h' : ' — 🐢 کندتر در ۲ ساعت اخیر') : ''}` + (b.length ? '\n   ' + (en ? 'best: ' : 'بهترین: ') + b.join(en ? ', ' : '، ') : '') + (cl ? '\n   ⏰ ' + cl : ''));
   }
   L.push(en ? '\n🔒 Only counters per operator are kept: no IP, no server, no user.' : '\n🔒 فقط شمارنده برای هر اپراتور نگه داشته می‌شود: نه IP، نه سرور، نه کاربر.');
   return L.join('\n');
 }
 
+// a mean of the app's delay steps → about how many milliseconds (the middle of each step, in between linearly)
+const MSB = [100, 220, 450, 900, 1500];
+export const bucketMs = b => { const i = Math.max(0, Math.min(3, Math.floor(b))); return Math.round((MSB[i] + (MSB[i + 1] - MSB[i]) * Math.min(1, Math.max(0, b - i))) / 10) * 10; };
+// the bot's detail for one operator: what works now, what got slow, cover sites, ports, CDN vs direct, VFall options
+export async function botOpText(db, a, en) {
+  const o = (await summary(db)).find(x => x.a === a), name = ispName(a, en), N = v => en ? String(v) : FA(v), P = v => en ? v + '%' : FA(v) + '٪';
+  if (!o || o.n < 10) return en ? `📶 ${name}\n\nNot enough reports in the last 24 hours yet.` : `📶 ${name}\n\nهنوز در ۲۴ ساعت گذشته گزارش کافی برای این اپراتور نرسیده.`;
+  const L = [`📶 ${name} — ${en ? 'last 24 hours' : '۲۴ ساعت گذشته'}`, (en ? 'Connected: ' : 'موفقیت اتصال: ') + P(pct(o.ok, o.n)) + (en ? ` of ${o.n} connections` : ` از ${FA(o.n)} اتصال`)];
+  if (o.drop) L.push(en ? `⚠️ Sudden drop: about ${Math.round(o.exp * 100)}% → ${Math.round(o.rr * 100)}% in the last 2 h` : `⚠️ افت ناگهانی: از حدود ${FA(Math.round(o.exp * 100))}٪ به ${FA(Math.round(o.rr * 100))}٪ در ۲ ساعت اخیر`);
+  else if (o.block) L.push(en ? `🚫 ${famLabel(o.block.f)} is blocked; the others still work` : `🚫 ${famLabel(o.block.f)} مختل شده؛ بقیه هنوز جواب می‌دهند`);
+  if (o.now.length) L.push('', en ? '✅ Working now (last 2 h):' : '✅ همین الان جواب می‌دهد (۲ ساعت اخیر):', ...o.now.slice(0, 5).map(x => `• ${famLabel(x.f)} — ${P(pct(x.rok, x.rn))}` + (x.d1 !== null && x.d1 !== undefined ? ` · ~${N(bucketMs(x.d1))}ms` : '')));
+  if (o.slow && o.slow.length) L.push('', en ? '🐢 Slower than usual:' : '🐢 کندتر از معمول:', ...o.slow.slice(0, 3).map(x => `• ${famLabel(x.f)}: ~${N(bucketMs(x.d0))} → ~${N(bucketMs(x.d1))}ms`));
+  const best = o.best.slice(0, 3).map(x => `• ${label(x.k)} — ${P(pct(x.ok, x.n))}`);
+  if (best.length) L.push('', en ? '🏆 Best kinds (24 h):' : '🏆 بهترین نوع‌ها (۲۴ ساعت):', ...best);
+  const t = await tagSummary(db, a).catch(() => null), tr = tagRead(t), xt = tagExtras(t);
+  if (tr.kind === 'ip') L.push('', en ? '🔎 Failures: mostly servers that do not answer at all (IP blocks).' : '🔎 بیشتر خطاها: سرورهایی که اصلاً جواب نمی‌دهند (بستن IP).');
+  else if (tr.kind === 'dpi') L.push('', en ? '🔎 Failures: servers answer but the tunnel does not open (protocol filtering).' : '🔎 بیشتر خطاها: سرور جواب می‌دهد ولی تونل باز نمی‌شود (فیلتر پروتکل).');
+  if (tr.cdn) L.push(en ? `🌐 Behind a CDN works better: ${tr.cdn[0]}% vs ${tr.cdn[1]}% direct` : `🌐 پشت CDN بهتر است: ${FA(tr.cdn[0])}٪ در برابر ${FA(tr.cdn[1])}٪ مستقیم`);
+  else if (tr.dir) L.push(en ? `🌐 Direct works better than CDN: ${tr.dir[0]}% vs ${tr.dir[1]}%` : `🌐 مستقیم بهتر از CDN است: ${FA(tr.dir[0])}٪ در برابر ${FA(tr.dir[1])}٪`);
+  if (xt.sni && xt.sni.length) L.push('', en ? '🎭 Reality cover sites that work best:' : '🎭 بهترین SNI برای Reality:', ...xt.sni.slice(0, 4).map(x => `• ${x.s} — ${P(pct(x.ok, x.n))}`));
+  const PN = en ? ['443', '80/8080', 'CDN ports (2053, 8443…)', 'other ports'] : ['۴۴۳', '۸۰/۸۰۸۰', 'پورت‌های CDN (۲۰۵۳، ۸۴۴۳…)', 'پورت‌های دیگر'];
+  if (xt.ports && xt.ports.length >= 2) L.push('', en ? '🔌 By port:' : '🔌 بر اساس پورت:', ...xt.ports.slice().sort((p, q) => q.lo - p.lo).map(x => `• ${PN[x.p]} — ${P(pct(x.ok, x.n))}`));
+  if (xt.vf && (xt.vf.ech || xt.vf.quic)) {
+    L.push('', 'VFall:');
+    if (xt.vf.ech) L.push(en ? `• ECH on ${xt.vf.ech[0]}% · off ${xt.vf.ech[1]}%` : `• ECH روشن ${FA(xt.vf.ech[0])}٪ · خاموش ${FA(xt.vf.ech[1])}٪`);
+    if (xt.vf.quic) L.push(en ? `• QUIC plain ${xt.vf.quic[0]}% · scrambled ${xt.vf.quic[1]}%` : `• QUIC ساده ${FA(xt.vf.quic[0])}٪ · درهم ${FA(xt.vf.quic[1])}٪`);
+  }
+  const cl = calLine(await calendar(db, a).catch(() => null), en); if (cl) L.push('', '⏰ ' + cl);
+  L.push('', en ? '🔒 Only counters per operator: no IP, no server, no user.' : '🔒 فقط شمارنده برای هر اپراتور: نه IP، نه سرور، نه کاربر.');
+  return L.join('\n');
+}
 const SIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const tag = s => '#' + String(s).replace(/[\s‌\-]+/g, '_');
 
@@ -195,6 +258,18 @@ export async function alertCheck(env) {
         text = `🚫 ${famLabel(b.f)} روی ${name} مختل شد\n\nدر دو ساعت گذشته ${famLabel(b.f)} روی ${name} از حدود ${FA(Math.round(b.p0 * 100))}٪ به ${FA(Math.round(b.p1 * 100))}٪ افتاده (${FA(b.rn)} اتصال)، ولی بقیهٔ نوع‌ها هنوز جواب می‌دهند.\n\n` +
           (nowL.length ? `✅ الان روی ${name} جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
           `📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      }
+    }
+    // slow, not cut: connections still work but their delay went up clearly; at most once in 12 hours per operator
+    if (!text && !was && o.slowAll) {
+      const sk = 'rad:sl:' + o.a;
+      if (!(await kv.get(sk))) {
+        await kv.put(sk, '1', { expirationTtl: 12 * 3600 });
+        const sl = o.slow.slice(0, 3).map(x => `• ${famLabel(x.f)}: حدود ${FA(bucketMs(x.d0))} ← ${FA(bucketMs(x.d1))} میلی‌ثانیه`);
+        const okL = o.now.filter(x => !x.slow).slice(0, 3).map(x => `• ${famLabel(x.f)} — ${FA(pct(x.rok, x.rn))}٪`);
+        text = `🐢 کندی اتصال روی ${name}\n\nاتصال‌ها روی ${name} هنوز وصل می‌شوند، ولی در دو ساعت گذشته تأخیرشان به‌طور محسوسی بالا رفته (به احتمال زیاد محدودسازی سرعت، نه فیلتر):\n${sl.join('\n')}\n\n` +
+          (okL.length ? `✅ این‌ها کند نشده‌اند:\n${okL.join('\n')}\n\n` : '') +
+          `💡 در برنامه، کارت «رادار فیلترینگ» سریع‌ترین نوع سالم را نشان می‌دهد.\n📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #کندی_اینترنت ${tag(name)}\n\n${SIGN}`;
       }
     }
     // international internet cut while the domestic one works (from the failures' line check): its own post, at most

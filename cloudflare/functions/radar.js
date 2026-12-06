@@ -10,7 +10,7 @@
 // never the user's. Nothing per user is stored: no IP, no id, no server address, no SNI — only counters per
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
-import { ISP, wilson, judge, tagInit, tagRows, tagSummary, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
+import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
 const RL = new Map();
@@ -34,13 +34,15 @@ function rows(d) {
   if (!j || j.v !== 1 || !Array.isArray(j.r)) return [];
   const out = [];
   for (const r of j.r.slice(0, 40)) {
-    if (!Array.isArray(r) || r.length < 8 || r.length > 10) continue;
+    if (!Array.isArray(r) || r.length < 8 || r.length > 12) continue;
     const [a, cc, p, t, s, f, ok, m] = r, ago = r.length >= 9 ? r[8] : 0; // ago: hours since it happened (newer apps), so a failure sent later lands in its own hour
-    const x = r.length === 10 ? r[9] : null; // coarse tags (lib/radar.js tagRows): never an address
+    const x = r.length >= 10 ? r[9] : null; // coarse tags (lib/radar.js tagRows): never an address
+    const y = r.length >= 11 ? r[10] : null, sni = r.length >= 12 ? r[11] : 0; // port group + VFall options; a well-known cover site by its number (SNI_LIST)
+    if ((y !== null && (!Number.isInteger(y) || y < 0 || y > 63)) || !Number.isInteger(sni) || sni < 0 || sni > 255) continue;
     if (!Number.isInteger(ago) || ago < 0 || ago > 23 || (x !== null && (!Number.isInteger(x) || x < 0 || x > 63))) continue;
     if (!Number.isInteger(a) || a < 1 || a > 4294967295 || !PROTO.test(p) || !LOW.test(t) || !LOW.test(s) || (f !== 0 && f !== 1) || (ok !== 0 && ok !== 1) || !Number.isInteger(m) || m < 0 || m > 9) continue;
     if (typeof cc !== 'string' || !/^[A-Z]{0,2}$/.test(cc)) continue;
-    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago, x });
+    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago, x, y, sni });
   }
   return out;
 }
@@ -103,6 +105,18 @@ export async function onRequestGet({ request, env, waitUntil }) {
     return J({ ok: 1, n: await speedReport(db, pd) });
   }
   // early warning (lib/radar.js alertCheck): several operators worse together in the last hours, or null
+  // open data: the daily counters (operator, kind, reports, connected) of the last 30 days as CSV, for anyone to
+  // check and cite; nothing beyond the counters the site already shows
+  if (u.searchParams.get('csv')) {
+    const ck = new Request(u.origin + '/radar?csv=1'), hc = await caches.default.match(ck); if (hc) return hc;
+    if (limited('c:' + ip, 10, 600)) return J({ error: 'too many' }, 429);
+    const d0 = Math.floor(Date.now() / 86400000) - 30;
+    const rr = await db.prepare('SELECT d, a, k, n, ok FROM radar_day WHERE d > ? ORDER BY d, a, k').bind(d0).all().catch(() => ({ results: [] }));
+    const L = ['date,asn,operator,protocol,transport,security,fragment,reports,connected'];
+    for (const x of rr.results || []) { const [p, t, sc, f] = String(x.k).split('|'); L.push([new Date(x.d * 86400000).toISOString().slice(0, 10), x.a, '"' + String((ISP[x.a] || [])[1] || '').replace(/"/g, '') + '"', p, t || '', sc || '', f || '', x.n, x.ok].join(',')); }
+    const res = new Response(L.join('\n') + '\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="v2fall-radar-30d.csv"', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } });
+    await caches.default.put(ck, res.clone()); return res;
+  }
   if (u.searchParams.get('w')) {
     if (limited('w:' + ip, 30, 600)) return J({ error: 'too many' }, 429);
     return J({ wide: await wideNote(env.CODES) }, 200, 'public, max-age=300');
@@ -220,9 +234,9 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (limited('q:' + ip, 60, 600)) return J({ error: 'too many' }, 429);
   const h = Math.floor(Date.now() / 3600000);
   // per kind: the last 2 hours apart (rn/rok) and the newest hour it was seen in (t), so the app can say how fresh it is
-  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, MAX(h) AS t, SUM(ms) AS ms FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(h - 2, h - 2, a, h - 24).all();
+  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, MAX(h) AS t, SUM(ms) AS ms, SUM(CASE WHEN h > ? THEN ms ELSE 0 END) AS rms FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(h - 2, h - 2, h - 2, a, h - 24).all();
   // d: the usual delay of the ones that worked, as the mean of the app's buckets ×10 (0 = under 150 ms … 40 = over 1.2 s)
-  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok, rn: x.rn || 0, rok: x.rok || 0, t: x.t, d: x.ok >= 5 ? Math.round((x.ms || 0) * 10 / x.ok) : null }));
+  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok, rn: x.rn || 0, rok: x.rok || 0, t: x.t, ms: x.ms || 0, rms: x.rms || 0, d: x.ok >= 5 ? Math.round((x.ms || 0) * 10 / x.ok) : null }));
   const n = all.reduce((t, x) => t + x.n, 0);
   // at least 3 reports for a kind before it is shown; best first, then the most used
   // ranked by how sure we are it works (Wilson lower bound), not by the raw ratio: 3 of 3 is not better than 270 of 300
@@ -233,7 +247,9 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const jd = judge(all);
   const recent = rr ? { rn: rr.rn || 0, rok: rr.rok || 0, pn: rr.pn || 0, pok: rr.pok || 0, exp: Math.round(jd.exp * 1000) / 1000, drop: jd.drop ? 1 : 0, block: jd.block ? jd.block.f : '' } : null;
   const tags = await tagSummary(db, a).catch(() => null);
-  const res = J({ a, n, k, recent, tags, h, at: Date.now() }, 200, 'public, max-age=600');
+  // slow, not cut: families whose delay went up a step while they still connect (delay steps, ×10 like d)
+  const slow = jd.slow.map(x => ({ f: x.f, d0: Math.round(x.d0 * 10), d1: Math.round(x.d1 * 10) }));
+  const res = J({ a, n, k: k.map(({ ms, rms, ...x }) => x), recent, tags, x: tagExtras(tags), slow, slowAll: jd.slowAll ? 1 : 0, h, at: Date.now() }, 200, 'public, max-age=600');
   await cache.put(key, res.clone());
   return res;
 }

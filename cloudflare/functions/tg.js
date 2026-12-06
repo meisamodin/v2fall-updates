@@ -6,7 +6,7 @@
 // - admin only: forward the channel post with the APK (what /download sends); /r R-XXXXXX shows a report;
 //   send any message with premium emoji → the bot uses them instead of the plain ones (texts and buttons)
 
-import { botText, ISP } from '../lib/radar.js';
+import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -69,7 +69,7 @@ const EN = {
   'باز کردن V2Fall در تلگرام': 'Open V2Fall in Telegram', 'دریافت آخرین نسخه': 'Get the latest version', 'تست کانفیگ': 'Test a config', 'آموزش‌ها': 'Guides',
   'حالت فقط DNS': 'DNS-only mode', 'حمایت از V2Fall': 'Support V2Fall',  'پشتیبانی': 'Support', 'سایت V2Fall': 'V2Fall website', 'کانال': 'Channel', 'منوی اصلی': 'Main menu', 'English': 'فارسی',
   'ابزارهای تازه': 'New tools', 'ظاهر برنامه': 'Look', 'اندروید ۶ به بالا': 'Android 6+', 'شروع سریع': 'Quick start', 'وارپ رایگان': 'Free WARP', 'وصل ماندن در قطعی': 'Stay online in shutdowns', 'IP تمیز': 'Clean IP', 'پشتیبان با کد': 'Backup code',
-  'سهمیهٔ مصرف': 'Data quota', 'کنسول بازی': 'Game consoles', 'ویدیوها': 'Videos', 'فرم پشتیبانی': 'Support form', 'مقدار دلخواه': 'Custom amount', 'رادار فیلترینگ': 'Filter Radar', 'رادار کامل در سایت': 'Full radar on the website', 'تازه کردن': 'Refresh', 'دانلود از سایت': 'Download from the website', 'تست یکی دیگر': 'Test another one', 'ویندوز': 'Windows', 'مک M': 'Mac (M chip)', 'مک اینتل': 'Mac (Intel)', 'لینوکس deb': 'Linux deb', 'لینوکس tar.gz': 'Linux tar.gz',
+  'سهمیهٔ مصرف': 'Data quota', 'کنسول بازی': 'Game consoles', 'ویدیوها': 'Videos', 'فرم پشتیبانی': 'Support form', 'مقدار دلخواه': 'Custom amount', 'رادار فیلترینگ': 'Filter Radar', 'رادار کامل در سایت': 'Full radar on the website', 'تازه کردن': 'Refresh', 'جزئیات یک اپراتور': 'One operator in detail', 'اپراتور دیگر': 'Another operator', 'دانلود از سایت': 'Download from the website', 'تست یکی دیگر': 'Test another one', 'ویندوز': 'Windows', 'مک M': 'Mac (M chip)', 'مک اینتل': 'Mac (Intel)', 'لینوکس deb': 'Linux deb', 'لینوکس tar.gz': 'Linux tar.gz',
   donate: '⭐ Support V2Fall\n\nV2Fall is free and stays free. If you would like to help keep the servers and development going, support it with Telegram Stars — no bank card, straight from Telegram.\n\nPick an amount 👇',
   thanks: '💙 Thank you for your support! It goes straight into V2Fall\'s servers and development.',
   start: '👋 Hi! I am the V2Fall bot.\n\n🛡 V2Fall is a free, fast VPN app for Android, Windows, macOS and Linux.\n\n🚀 "Open V2Fall in Telegram" has everything in one place: downloads, guides and support.\n🔒 The bot never asks for or keeps your links or configs.',
@@ -150,7 +150,18 @@ async function download(env, chat, lang) {
 async function radar(env, chat, lang) {
   const en = isEn(lang);
   const text = env.STATS ? await botText(env.STATS, en) : (en ? '📡 Filter Radar is not available right now.' : '📡 رادار فیلترینگ الان در دسترس نیست.');
-  await say(env, chat, text, [[['📡', 'رادار کامل در سایت', 'url:' + SITE + (en ? '/en/radar' : '/radar'), 'primary']], [['🔔', 'هشدار اختلال اپراتور من', 'al'], ['🔄', 'تازه کردن', 'radar']], ...BACK], lang);
+  const mine = +(await env.CODES.get('tgal:' + chat) || 0);
+  await say(env, chat, text, [[['📡', 'رادار کامل در سایت', 'url:' + SITE + (en ? '/en/radar' : '/radar'), 'primary']], [mine ? ['📶', ((ISP[mine] || [])[en ? 1 : 0] || 'AS' + mine), 'rd:' + mine] : ['📶', 'جزئیات یک اپراتور', 'rd'], ['🔄', 'تازه کردن', 'radar']], [['🔔', 'هشدار اختلال اپراتور من', 'al']], ...BACK], lang);
+}
+// one operator in detail: pick it, then what works now, slowness, cover sites, ports, CDN vs direct
+async function radarOp(env, chat, a, lang) {
+  const en = isEn(lang), nm = x => (ISP[x] || [])[en ? 1 : 0] || 'AS' + x;
+  if (!a) {
+    const rows = []; for (let i = 0; i < AL_OPS.length; i += 2) rows.push(AL_OPS.slice(i, i + 2).map(x => ['📶', nm(x), 'rd:' + x]));
+    await say(env, chat, en ? '📶 Which operator?' : '📶 کدام اپراتور؟', [...rows, [['📡', 'رادار', 'radar']], ...BACK], lang); return;
+  }
+  const text = env.STATS ? await botOpText(env.STATS, a, en) : (en ? '📡 Filter Radar is not available right now.' : '📡 رادار فیلترینگ الان در دسترس نیست.');
+  await say(env, chat, text, [[['🔄', 'تازه کردن', 'rd:' + a], ['📶', 'اپراتور دیگر', 'rd']], [['📡', 'رادار', 'radar']], ...BACK], lang);
 }
 // «هشدار اختلال اپراتور من»: the user picks an operator; when the radar sees a drop (or the recovery) on it, the bot
 // writes to them directly. Stored as tgal:<chat> = operator and tgsub:<operator>:<chat> for the alert loop.
@@ -231,6 +242,8 @@ export async function onRequestPost(ctx) {
           else await say(env, chat, '🗑 رد شد.');
         }
       }
+      else if (c.data === 'rd') await radarOp(env, chat, 0, lang);
+      else if (/^rd:\d{1,10}$/.test(c.data) && AL_OPS.includes(+c.data.slice(3))) await radarOp(env, chat, +c.data.slice(3), lang);
       else if (c.data === 'al') await alertMenu(env, chat, lang);
       else if (/^al:\d{1,10}$/.test(c.data)) await alertSet(env, chat, +c.data.slice(3), lang);
       else if (c.data === 'lang') { const nl = isEn(lang) ? 'fa' : 'en'; await kv.put('tgl:' + from.id, nl); { const o = await kv.getWithMetadata('tgu:' + from.id); await kv.put('tgu:' + from.id, nl, { metadata: { l: nl, t: (o && o.metadata && o.metadata.t) || Date.now() } }); } await say(env, chat, isEn(nl) ? 'start' : T.start, MENU, nl); }
