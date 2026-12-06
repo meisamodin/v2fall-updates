@@ -10,7 +10,7 @@
 // never the user's. Nothing per user is stored: no IP, no id, no server address, no SNI — only counters per
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
-import { ISP, wilson, judge, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
+import { ISP, wilson, judge, tagInit, tagRows, tagSummary, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
 const RL = new Map();
@@ -34,12 +34,13 @@ function rows(d) {
   if (!j || j.v !== 1 || !Array.isArray(j.r)) return [];
   const out = [];
   for (const r of j.r.slice(0, 40)) {
-    if (!Array.isArray(r) || (r.length !== 8 && r.length !== 9)) continue;
-    const [a, cc, p, t, s, f, ok, m] = r, ago = r.length === 9 ? r[8] : 0; // ago: hours since it happened (newer apps), so a failure sent later lands in its own hour
-    if (!Number.isInteger(ago) || ago < 0 || ago > 23) continue;
+    if (!Array.isArray(r) || r.length < 8 || r.length > 10) continue;
+    const [a, cc, p, t, s, f, ok, m] = r, ago = r.length >= 9 ? r[8] : 0; // ago: hours since it happened (newer apps), so a failure sent later lands in its own hour
+    const x = r.length === 10 ? r[9] : null; // coarse tags (lib/radar.js tagRows): never an address
+    if (!Number.isInteger(ago) || ago < 0 || ago > 23 || (x !== null && (!Number.isInteger(x) || x < 0 || x > 63))) continue;
     if (!Number.isInteger(a) || a < 1 || a > 4294967295 || !PROTO.test(p) || !LOW.test(t) || !LOW.test(s) || (f !== 0 && f !== 1) || (ok !== 0 && ok !== 1) || !Number.isInteger(m) || m < 0 || m > 9) continue;
     if (typeof cc !== 'string' || !/^[A-Z]{0,2}$/.test(cc)) continue;
-    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago });
+    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago, x });
   }
   return out;
 }
@@ -51,11 +52,16 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (d) {
     // the address is only held in memory for the rate limit (a VPN exit is shared by many people: generous)
     if (d.length > 6000 || limited('r:' + ip, 30, 3600)) return J({ error: 'too many' }, 429);
-    const list = rows(d); if (!list.length) return J({ ok: 1, n: 0 });
+    let list = rows(d); if (!list.length) return J({ ok: 1, n: 0 });
+    // one exit can not steer the radar: at most 400 rows an hour from one address, and at most 60 failures an hour on
+    // one operator (a seller's server with hundreds of users stays well under; a flood of fake failures does not)
+    list = list.filter(x => !limited('rw:' + ip, 400, 3600) && (x.ok || !limited('rf:' + ip + ':' + x.a, 60, 3600)));
+    if (!list.length) return J({ ok: 1, n: 0 });
     const h = Math.floor(Date.now() / 3600000);
     await dayInit(db, env.CODES); // the daily tables kept for good (long-term history)
     await db.batch(list.flatMap(x => [db.prepare('INSERT INTO radar (h, a, k, n, ok, ms) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(h, a, k) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, ms = ms + excluded.ms').bind(h - x.ago, x.a, x.k, x.ok, x.m), dayRow(db, h - x.ago, x.a, x.k, x.ok)]));
     if (Math.random() < 0.02) await db.prepare('DELETE FROM radar WHERE h < ?').bind(h - 24 * 15).run(); // two weeks for the history page
+    const tg = tagRows(db, h, list); if (tg.length) { await tagInit(db); await db.batch(tg); }
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
     if (waitUntil) waitUntil(alertCheck(env).catch(() => {}));
     return J({ ok: 1, n: list.length });
@@ -214,8 +220,9 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (limited('q:' + ip, 60, 600)) return J({ error: 'too many' }, 429);
   const h = Math.floor(Date.now() / 3600000);
   // per kind: the last 2 hours apart (rn/rok) and the newest hour it was seen in (t), so the app can say how fresh it is
-  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, MAX(h) AS t FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(h - 2, h - 2, a, h - 24).all();
-  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok, rn: x.rn || 0, rok: x.rok || 0, t: x.t }));
+  const r = await db.prepare('SELECT k, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok, MAX(h) AS t, SUM(ms) AS ms FROM radar WHERE a = ? AND h > ? GROUP BY k').bind(h - 2, h - 2, a, h - 24).all();
+  // d: the usual delay of the ones that worked, as the mean of the app's buckets ×10 (0 = under 150 ms … 40 = over 1.2 s)
+  const all = (r.results || []).map(x => ({ k: x.k, n: x.n, ok: x.ok, rn: x.rn || 0, rok: x.rok || 0, t: x.t, d: x.ok >= 5 ? Math.round((x.ms || 0) * 10 / x.ok) : null }));
   const n = all.reduce((t, x) => t + x.n, 0);
   // at least 3 reports for a kind before it is shown; best first, then the most used
   // ranked by how sure we are it works (Wilson lower bound), not by the raw ratio: 3 of 3 is not better than 270 of 300
@@ -225,7 +232,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
   // exp: what the kinds used in the last 2 hours did before (a fair «usual»); drop: the channel's rule (lib/radar.js)
   const jd = judge(all);
   const recent = rr ? { rn: rr.rn || 0, rok: rr.rok || 0, pn: rr.pn || 0, pok: rr.pok || 0, exp: Math.round(jd.exp * 1000) / 1000, drop: jd.drop ? 1 : 0, block: jd.block ? jd.block.f : '' } : null;
-  const res = J({ a, n, k, recent, h, at: Date.now() }, 200, 'public, max-age=600');
+  const tags = await tagSummary(db, a).catch(() => null);
+  const res = J({ a, n, k, recent, tags, h, at: Date.now() }, 200, 'public, max-age=600');
   await cache.put(key, res.clone());
   return res;
 }

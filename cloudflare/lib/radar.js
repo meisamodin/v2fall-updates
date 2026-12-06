@@ -52,6 +52,63 @@ export function judge(kinds) {
   const block = !drop && hit.length === 1 && fams.some(o => o.holds && o !== hit[0]) ? hit[0] : null;
   return { rn, rok, pn, pok, pr, rr, exp, z, drop, block, fams };
 }
+// ---- coarse tags beside the counters (newer apps): how a kind was reached and why a failure failed. Per (hour,
+// operator, family, tag) two counters, like everything else; no address, server or user.
+//   cdn / dir   the config looks like one behind a CDN, or a direct one        (every report)
+//   p443 / px   port 443 or another port                                       (every report)
+//   n1 / n2     failure while the internet was fine / only the domestic one   (failures)
+//   e1 / e2     failure where the server did not answer at all (IP blocked or off) / answered but no tunnel (protocol filtered)
+let tagReady = false;
+export async function tagInit(db) {
+  if (tagReady) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS radar_tag (h INTEGER NOT NULL, a INTEGER NOT NULL, f TEXT NOT NULL, g TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (h, a, f, g))').run();
+  tagReady = true;
+}
+export function tagRows(db, h, list) {
+  const out = [];
+  for (const r of list) {
+    if (r.x === null || r.x === undefined) continue;
+    const g = [r.x & 16 ? 'cdn' : 'dir', r.x & 32 ? 'p443' : 'px'];
+    if (!r.ok) { const nt = r.x & 3, e = (r.x >> 2) & 3; if (nt === 1 || nt === 2) g.push('n' + nt); if (e === 1 || e === 2) g.push('e' + e); }
+    for (const t of g) out.push(db.prepare('INSERT INTO radar_tag (h, a, f, g, n, ok) VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT(h, a, f, g) DO UPDATE SET n = n + 1, ok = ok + excluded.ok').bind(h - (r.ago || 0), r.a, fam(r.k), t, r.ok));
+  }
+  if (out.length && Math.random() < 0.02) out.push(db.prepare('DELETE FROM radar_tag WHERE h < ?').bind(h - 24 * 15));
+  return out;
+}
+// one operator, the last 2 hours (r) and 24 hours (d): {g: [n, ok]} over every family
+export async function tagSummary(db, a) {
+  await tagInit(db);
+  const now = Math.floor(Date.now() / 3600000);
+  const r = await db.prepare('SELECT g, SUM(n) AS n, SUM(ok) AS ok, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS rn, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS rok FROM radar_tag WHERE a = ? AND h > ? GROUP BY g').bind(now - 2, now - 2, a, now - 24).all();
+  const d = {}, rr = {};
+  for (const x of r.results || []) { d[x.g] = [x.n, x.ok]; rr[x.g] = [x.rn || 0, x.rok || 0]; }
+  return { d, r: rr };
+}
+// what the tags say about the last 2 hours, in words for a post: what kind of block, and whether CDN configs do better
+export function tagRead(t) {
+  if (!t) return {};
+  const g = k => (t.r[k] || [0, 0]), out = {};
+  const e1 = g('e1')[0], e2 = g('e2')[0];
+  if (e1 + e2 >= 15) out.kind = e1 >= (e1 + e2) * 0.65 ? 'ip' : e2 >= (e1 + e2) * 0.65 ? 'dpi' : '';
+  const n1 = g('n1')[0], n2 = g('n2')[0];
+  out.shut = n1 + n2 >= 15 && n2 >= (n1 + n2) * 0.6; // most failures: only the domestic internet worked
+  out.shutN = n2;
+  const c = g('cdn'), dr = g('dir');
+  if (c[0] >= 10 && dr[0] >= 10) {
+    const pc = c[1] / c[0], pd = dr[1] / dr[0];
+    if (wilson(c[1], c[0]) >= 0.5 && pc >= pd + 0.25) out.cdn = [Math.round(pc * 100), Math.round(pd * 100), c[0]];
+    else if (wilson(dr[1], dr[0]) >= 0.5 && pd >= pc + 0.25) out.dir = [Math.round(pd * 100), Math.round(pc * 100), dr[0]];
+  }
+  return out;
+}
+// past disruptions on one operator: how long they usually lasted (last 30 days, ended ones)
+export async function usualLength(db, a) {
+  try {
+    const now = Math.floor(Date.now() / 3600000);
+    const r = await db.prepare('SELECT COUNT(*) AS c, AVG(t - f) AS m FROM radar_inc WHERE a = ? AND t IS NOT NULL AND f > ?').bind(a, now - 24 * 30).first();
+    return r && r.c >= 2 ? { c: r.c, h: Math.max(1, Math.round(r.m)) } : null;
+  } catch (e) { return null; }
+}
 // Tehran clock of an hour index, for «since about 08:00»
 export const tehHour = h => new Date(h * 3600000 + 12600000).getUTCHours();
 
@@ -114,13 +171,20 @@ export async function alertCheck(env) {
       const nowL = o.now.slice(0, 4).map(x => `• ${famLabel(x.f)} — ${FA(pct(x.rok, x.rn))}٪ (از ${FA(x.rn)} اتصال)`);
       const hitL = o.fams.filter(x => x.hit).slice(0, 3).map(x => `• ${famLabel(x.f)}: ${FA(Math.round(x.p0 * 100))}٪ ← ${FA(Math.round(x.p1 * 100))}٪`);
       const since = tehHour(Math.floor(Date.now() / 3600000) - 1);
+      const tr = tagRead(await tagSummary(db, o.a).catch(() => null)), ul = await usualLength(db, o.a);
+      const why = tr.kind === 'ip' ? `🔎 بیشتر سرورها اصلاً جواب نمی‌دهند: احتمالاً آی‌پی‌ها بسته می‌شوند. کانفیگ پشت CDN یا آی‌پی تمیز کمک می‌کند.\n\n`
+        : tr.kind === 'dpi' ? `🔎 سرورها در دسترس‌اند ولی تونل باز نمی‌شود: احتمالاً خود پروتکل‌ها شناسایی و بسته می‌شوند. Reality با SNI دیگر، fragment یا VFall کمک می‌کند.\n\n` : '';
+      const cdnL = tr.cdn ? `🌐 کانفیگ‌های پشت CDN بهتر جواب می‌دهند: ${FA(tr.cdn[0])}٪ در برابر ${FA(tr.cdn[1])}٪ مستقیم.\n\n` : tr.dir ? `🌐 کانفیگ‌های مستقیم بهتر از CDN جواب می‌دهند: ${FA(tr.dir[0])}٪ در برابر ${FA(tr.dir[1])}٪.\n\n` : '';
+      const ulL = ul ? `⏱ اختلال‌های ${FA(ul.c)} بار اخیر ${name} به‌طور میانگین حدود ${FA(ul.h)} ساعت طول کشیده‌اند.\n\n` : '';
       text = `⚠️ اختلال در اینترنت ${name}\n\nاز حدود ساعت ${FA(since)} موفقیت اتصال‌ها روی ${name} از حدود ${FA(Math.round(o.exp * 100))}٪ به ${FA(Math.round(o.rr * 100))}٪ افتاده (${FA(o.rn)} اتصال در دو ساعت گذشته، با همان نوع‌های اتصالِ قبل مقایسه شده).\n\n` +
         (hitL.length ? `📉 بیشترین افت:\n${hitL.join('\n')}\n\n` : '') +
+        why + cdnL + ulL +
         (nowL.length ? `✅ چیزهایی که همین الان روی ${name} هنوز جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
         `💡 در برنامه، کارت «رادار فیلترینگ» را ببین و تست پینگ بزن؛ اگر سرورت قطع است، حالت قطعی و Ashflake را امتحان کن.\n📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #اختلال ${tag(name)}\n\n${SIGN}`;
       await kv.put(key, JSON.stringify({ t: Date.now(), pr: o.exp }), { expirationTtl: 86400 * 2 });
     } else if (was && !o.drop && o.rn >= 15 && o.rr >= Math.min(JSON.parse(was).pr, o.exp) - 0.1 && wilson(o.rok, o.rn) >= 0.5) {
-      text = `✅ ${name} بهتر شد\n\nموفقیت اتصال‌ها روی ${name} در دو ساعت گذشته دوباره به حدود ${FA(Math.round(o.rr * 100))}٪ برگشته (${FA(o.rn)} اتصال).\n\n📡 رادار زنده: v2fall.com/radar\n\n#رادار_فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      const lasted = Math.round((Date.now() - JSON.parse(was).t) / 3600000);
+      text = `✅ ${name} بهتر شد\n\nموفقیت اتصال‌ها روی ${name} در دو ساعت گذشته دوباره به حدود ${FA(Math.round(o.rr * 100))}٪ برگشته (${FA(o.rn)} اتصال).${lasted >= 1 ? ` این اختلال حدود ${FA(lasted)} ساعت طول کشید.` : ''}\n\n📡 رادار زنده: v2fall.com/radar\n\n#رادار_فیلترینگ ${tag(name)}\n\n${SIGN}`;
       await kv.delete(key);
     } else if (o.block && !was) {
       // one kind blocked while others hold: at most once a day per operator and kind
@@ -131,6 +195,15 @@ export async function alertCheck(env) {
         text = `🚫 ${famLabel(b.f)} روی ${name} مختل شد\n\nدر دو ساعت گذشته ${famLabel(b.f)} روی ${name} از حدود ${FA(Math.round(b.p0 * 100))}٪ به ${FA(Math.round(b.p1 * 100))}٪ افتاده (${FA(b.rn)} اتصال)، ولی بقیهٔ نوع‌ها هنوز جواب می‌دهند.\n\n` +
           (nowL.length ? `✅ الان روی ${name} جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
           `📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      }
+    }
+    // international internet cut while the domestic one works (from the failures' line check): its own post, at most
+    // once in 12 hours per operator
+    if (!text && o.rn >= 10) {
+      const tr = tagRead(await tagSummary(db, o.a).catch(() => null)), sk = 'rad:sd:' + o.a;
+      if (tr.shut && !(await kv.get(sk))) {
+        await kv.put(sk, '1', { expirationTtl: 12 * 3600 });
+        text = `🌐 اینترنت بین‌الملل روی ${name} قطع یا بسیار محدود شده\n\nدر دو ساعت گذشته بیشتر اتصال‌های ناموفق روی ${name} وقتی بوده که سایت‌های داخلی باز می‌شدند ولی هیچ سایت خارجی باز نمی‌شد (${FA(tr.shutN)} گزارش).\n\n💡 در V2Fall: تنظیمات ← حالت قطعی اینترنت؛ تونل‌های DNS و سرورهای داخل ایران (تانل) در این حالت کمک می‌کنند.\n📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #قطعی_اینترنت ${tag(name)}\n\n${SIGN}`;
       }
     }
     if (text) {
