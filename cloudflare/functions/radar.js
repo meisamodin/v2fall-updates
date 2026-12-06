@@ -2,7 +2,7 @@
 //   report: GET /radar?d=<base64url of {"v":1,"r":[[asn, cc, proto, transport, security, frag, ok, bucket], …]}>
 //   read:   GET /radar?q=<asn>  → {n, k: [{k: "PROTO|transport|security|frag", n, ok}, …]}  (last 24 h, cached 10 min)
 //           ?all=1 every operator · ?h=<asn> 8 days hourly · ?cal=<asn> usual bad hours · ?ev=1 incident archive
-//           ?trend=1 country hourly + operators daily · ?sites=1 · ?sh=1|<asn> sites daily · ?speed=1 · ?export=csv
+//           ?trend=1 country hourly + operators daily · ?sites=1 · ?sh=1|<asn> sites daily · ?speed=1 · ?export=csv · ?export=daily
 //           ?long=1 every day so far (kept for good) · ?kinds=1[&a=<asn>] kinds of connection, 30 days · ?inc=<asn>-<hour>
 //           ?fc=<asn> forecast of the next 24 hours · /radar/feed incidents as an Atom feed
 //           ?me=1 the asker's operator (asked outside the tunnel) · ?nr= network report · ?nq=<asn> what the network lets through
@@ -105,16 +105,16 @@ export async function onRequestGet({ request, env, waitUntil }) {
     return J({ ok: 1, n: await speedReport(db, pd) });
   }
   // early warning (lib/radar.js alertCheck): several operators worse together in the last hours, or null
-  // open data: the daily counters (operator, kind, reports, connected) of the last 30 days as CSV, for anyone to
-  // check and cite; nothing beyond the counters the site already shows
-  if (u.searchParams.get('csv')) {
-    const ck = new Request(u.origin + '/radar?csv=1'), hc = await caches.default.match(ck); if (hc) return hc;
-    if (limited('c:' + ip, 10, 600)) return J({ error: 'too many' }, 429);
-    const d0 = Math.floor(Date.now() / 86400000) - 30;
+  // open data, the long view: the daily counters of the last 90 days (kept for good in radar_day) as CSV, the same
+  // columns as ?export=csv (the hourly one, 7 days)
+  if (u.searchParams.get('export') === 'daily') {
+    const ck = new Request(u.origin + '/radar?export=daily'), hc = await caches.default.match(ck); if (hc) return hc;
+    if (limited('e:' + ip, 10, 3600)) return J({ error: 'too many' }, 429);
+    const d0 = Math.floor((Date.now() + 12600000) / 86400000) - 90;
     const rr = await db.prepare('SELECT d, a, k, n, ok FROM radar_day WHERE d > ? ORDER BY d, a, k').bind(d0).all().catch(() => ({ results: [] }));
-    const L = ['date,asn,operator,protocol,transport,security,fragment,reports,connected'];
-    for (const x of rr.results || []) { const [p, t, sc, f] = String(x.k).split('|'); L.push([new Date(x.d * 86400000).toISOString().slice(0, 10), x.a, '"' + String((ISP[x.a] || [])[1] || '').replace(/"/g, '') + '"', p, t || '', sc || '', f || '', x.n, x.ok].join(',')); }
-    const res = new Response(L.join('\n') + '\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="v2fall-radar-30d.csv"', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } });
+    const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const L = ['date_tehran,operator_id,operator,kind,reports,worked'].concat((rr.results || []).map(x => [new Date(x.d * 86400000).toISOString().slice(0, 10), x.a, q((ISP[x.a] || [])[1] || 'AS' + x.a), q(x.k), x.n, x.ok].join(',')));
+    const res = new Response(L.join('\n') + '\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="v2fall-radar-90d-daily.csv"', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } });
     await caches.default.put(ck, res.clone()); return res;
   }
   if (u.searchParams.get('w')) {
