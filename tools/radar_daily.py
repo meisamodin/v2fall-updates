@@ -19,6 +19,11 @@ SIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوت�
 FA = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
 
+def wilson(ok, n, z=1.96):
+    if not n: return 0.0
+    p = ok / n; z2 = z * z
+    return max(0.0, (p + z2 / (2 * n) - z * ((p * (1 - p) / n + z2 / (4 * n * n)) ** 0.5)) / (1 + z2 / n))
+
 def label(k):
     p, t, s, f = (str(k).split('|') + ['', '', '', ''])[:4]
     out = ' · '.join(x for x in [P.get(p, p), {'reality': 'Reality', 'tls': 'TLS'}.get(s, ''), TR.get(t, t.upper() if t else '')] if x)
@@ -50,7 +55,7 @@ def build(data, cals=None):
     for o in ops:
         for x in o.get('k', []):
             e = kinds.setdefault(label(x['k']), [0, 0]); e[0] += x['n']; e[1] += x['ok']
-    top = sorted(((k, v) for k, v in kinds.items() if v[0] >= 15), key=lambda kv: (-(kv[1][1] / kv[1][0]), -kv[1][0]))[:3]
+    top = sorted(((k, v) for k, v in kinds.items() if v[0] >= 15), key=lambda kv: (-wilson(kv[1][1], kv[1][0]), -kv[1][0]))[:3]
     best_op = max(ops, key=lambda o: o['ok'] / o['n'])
     txt = '📡 رادار فیلترینگ امروز\nموفقیت اتصال در ۲۴ ساعت گذشته، از گزارش‌های ناشناس برنامه‌های V2Fall\n\n' + '\n'.join(lines)
     if top:
@@ -102,7 +107,7 @@ def card_html(data, font):
     for o in ops:
         for x in o.get('k', []):
             e = kinds.setdefault(label(x['k']), [0, 0]); e[0] += x['n']; e[1] += x['ok']
-    top = sorted(((k, v) for k, v in kinds.items() if v[0] >= 15), key=lambda kv: (-(kv[1][1] / kv[1][0]), -kv[1][0]))[:3]
+    top = sorted(((k, v) for k, v in kinds.items() if v[0] >= 15), key=lambda kv: (-wilson(kv[1][1], kv[1][0]), -kv[1][0]))[:3]
     t = datetime.datetime.utcnow() + datetime.timedelta(hours=3, minutes=30)
     jy, jm, jd = jalali(t.year, t.month, t.day)
     col = lambda p: '#3DD68C' if p >= 70 else '#F5C542' if p >= 40 else '#F2555A'

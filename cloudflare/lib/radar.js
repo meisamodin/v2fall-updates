@@ -13,6 +13,48 @@ export function label(k) {
 const FA = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const pct = (ok, n) => n ? Math.round(ok * 100 / n) : 0;
 
+// ---- how sure a number is. A kind with 3 reports at 100% is not better than one with 300 at 90%: everything that
+// ranks or decides uses the Wilson lower bound (the success rate we are 95% sure is at least this), never the raw ratio.
+export function wilson(ok, n, z = 1.96) {
+  if (!n) return 0;
+  const p = ok / n, z2 = z * z, d = 1 + z2 / n;
+  return Math.max(0, (p + z2 / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / d);
+}
+// a family = protocol + its kind of security (VLESS Reality, VLESS TLS, Hysteria2…): transports apart split the
+// reports too thin to judge a drop on
+export const fam = k => { const [p, , s] = String(k).split('|'); return p + (s && s !== 'none' && ['VLESS', 'VMESS', 'TROJAN'].includes(p) ? '|' + s : ''); };
+export const famLabel = f => (([p, sec]) => (P[p] || p) + (sec ? ' ' + ({ reality: 'Reality', tls: 'TLS' }[sec] || sec) : ''))(String(f).split('|'));
+// The last 2 hours against the 22 before them, judged fairly: the same mix of kinds. If many people now try a kind that
+// was always weak (a seller's dead servers, say), the total falls without any disruption; so the «usual» rate is what
+// the kinds used in the last 2 hours did before (exp), and a drop must be large (30+ points), well beyond chance
+// (z ≥ 3) and seen on at least two families, or on the one family that carries nearly all the reports. A single
+// family falling while the others hold is told apart: a block of that kind, not of the internet.
+export function judge(kinds) {
+  const F = new Map();
+  for (const x of kinds) {
+    const f = fam(x.k), o = F.get(f) || { f, n: 0, ok: 0, rn: 0, rok: 0 };
+    o.n += x.n; o.ok += x.ok; o.rn += x.rn || 0; o.rok += x.rok || 0; F.set(f, o);
+  }
+  let rn = 0, rok = 0, pn = 0, pok = 0;
+  for (const o of F.values()) { o.pn = o.n - o.rn; o.pok = o.ok - o.rok; rn += o.rn; rok += o.rok; pn += o.pn; pok += o.pok; }
+  const pr = pn ? pok / pn : 0, rr = rn ? rok / rn : 0;
+  let e = 0; for (const o of F.values()) if (o.rn) e += o.rn * (o.pn >= 8 ? (o.pok + 1) / (o.pn + 2) : pr); // a kind new in the last 2 h counts at the operator's level
+  const exp = rn ? e / rn : 0, z = rn ? (exp - rr) / Math.sqrt(Math.max(1e-4, exp * (1 - exp)) / rn) : 0;
+  const fams = [...F.values()].map(o => {
+    const p0 = o.pn ? o.pok / o.pn : null, p1 = o.rn ? o.rok / o.rn : null;
+    const zf = o.rn && p0 !== null ? (p0 - p1) / Math.sqrt(Math.max(1e-4, p0 * (1 - p0)) / o.rn) : 0;
+    return { ...o, p0, p1, hit: o.rn >= 6 && o.pn >= 15 && p0 >= 0.6 && p1 <= p0 - 0.35 && zf >= 2.5, holds: o.rn >= 6 && p0 !== null && p1 >= p0 - 0.15 && wilson(o.rok, o.rn) >= 0.5 };
+  }).sort((p, q) => q.rn - p.rn);
+  const hit = fams.filter(o => o.hit), top = fams[0];
+  const broad = hit.length >= 2 || (hit.length === 1 && top && hit[0] === top && top.rn >= rn * 0.8);
+  const drop = rn >= 20 && pn >= 50 && exp >= 0.6 && rr <= exp - 0.3 && z >= 3 && broad;
+  // one family blocked while others still work: news of its own
+  const block = !drop && hit.length === 1 && fams.some(o => o.holds && o !== hit[0]) ? hit[0] : null;
+  return { rn, rok, pn, pok, pr, rr, exp, z, drop, block, fams };
+}
+// Tehran clock of an hour index, for «since about 08:00»
+export const tehHour = h => new Date(h * 3600000 + 12600000).getUTCHours();
+
 // every operator with enough reports: 24 h totals, the last 2 h against the 22 before them, best kinds
 let MEMO = null;
 export async function summary(db) {
@@ -26,12 +68,11 @@ export async function summary(db) {
     o.k.push({ k: x.k, n: x.n, ok: x.ok, rn: x.rn, rok: x.rok }); ops.set(x.a, o);
   }
   const v = [...ops.values()].filter(o => o.n >= 3).map(o => {
-    o.pn = o.n - o.rn; o.pok = o.ok - o.rok;
-    o.pr = o.pn ? o.pok / o.pn : 0; o.rr = o.rn ? o.rok / o.rn : 0;
-    // same rule as the app's notice, a little stricter for a public post
-    o.drop = o.rn >= 20 && o.pn >= 50 && o.pr >= 0.6 && o.rr <= o.pr - 0.35;
-    o.best = o.k.filter(x => x.n >= 3).sort((p, q) => (q.ok / q.n) - (p.ok / p.n) || q.n - p.n);
-    o.now = o.k.filter(x => x.rn >= 3 && x.rok / x.rn >= 0.6).sort((p, q) => (q.rok / q.rn) - (p.rok / p.rn) || q.rn - p.rn);
+    const j = judge(o.k);
+    o.pn = j.pn; o.pok = j.pok; o.pr = j.pr; o.rr = j.rr; o.exp = j.exp; o.z = j.z; o.drop = j.drop; o.block = j.block; o.fams = j.fams;
+    o.best = o.k.filter(x => x.n >= 5).sort((p, q) => wilson(q.ok, q.n) - wilson(p.ok, p.n) || q.n - p.n);
+    // what works right now: families with enough reports in the last 2 hours, sure to be at 60% or more
+    o.now = j.fams.filter(x => x.rn >= 8 && wilson(x.rok, x.rn) >= 0.6).sort((p, q) => wilson(q.rok, q.rn) - wilson(p.rok, p.rn));
     return o;
   }).sort((p, q) => q.n - p.n);
   MEMO = { t: Date.now(), v };
@@ -70,14 +111,27 @@ export async function alertCheck(env) {
     const key = 'rad:al:' + o.a, was = await kv.get(key), name = ispName(o.a, false);
     let text = '';
     if (o.drop && !was) {
-      const now = o.now.slice(0, 4).map(x => `• ${label(x.k)} — ${FA(pct(x.rok, x.rn))}٪`);
-      text = `⚠️ اختلال در اینترنت ${name}\n\nدر دو ساعت گذشته موفقیت اتصال‌ها روی ${name} از حدود ${FA(Math.round(o.pr * 100))}٪ به ${FA(Math.round(o.rr * 100))}٪ افتاده.\n\n` +
-        (now.length ? `✅ چیزهایی که همین الان روی ${name} هنوز جواب می‌دهد:\n${now.join('\n')}\n\n` : '') +
+      const nowL = o.now.slice(0, 4).map(x => `• ${famLabel(x.f)} — ${FA(pct(x.rok, x.rn))}٪ (از ${FA(x.rn)} اتصال)`);
+      const hitL = o.fams.filter(x => x.hit).slice(0, 3).map(x => `• ${famLabel(x.f)}: ${FA(Math.round(x.p0 * 100))}٪ ← ${FA(Math.round(x.p1 * 100))}٪`);
+      const since = tehHour(Math.floor(Date.now() / 3600000) - 1);
+      text = `⚠️ اختلال در اینترنت ${name}\n\nاز حدود ساعت ${FA(since)} موفقیت اتصال‌ها روی ${name} از حدود ${FA(Math.round(o.exp * 100))}٪ به ${FA(Math.round(o.rr * 100))}٪ افتاده (${FA(o.rn)} اتصال در دو ساعت گذشته، با همان نوع‌های اتصالِ قبل مقایسه شده).\n\n` +
+        (hitL.length ? `📉 بیشترین افت:\n${hitL.join('\n')}\n\n` : '') +
+        (nowL.length ? `✅ چیزهایی که همین الان روی ${name} هنوز جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
         `💡 در برنامه، کارت «رادار فیلترینگ» را ببین و تست پینگ بزن؛ اگر سرورت قطع است، حالت قطعی و Ashflake را امتحان کن.\n📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #اختلال ${tag(name)}\n\n${SIGN}`;
-      await kv.put(key, JSON.stringify({ t: Date.now(), pr: o.pr }), { expirationTtl: 86400 * 2 });
-    } else if (was && !o.drop && o.rn >= 15 && o.rr >= Math.min(JSON.parse(was).pr, o.pr) - 0.1) {
-      text = `✅ ${name} بهتر شد\n\nموفقیت اتصال‌ها روی ${name} در دو ساعت گذشته دوباره به حدود ${FA(Math.round(o.rr * 100))}٪ برگشته.\n\n📡 رادار زنده: v2fall.com/radar\n\n#رادار_فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      await kv.put(key, JSON.stringify({ t: Date.now(), pr: o.exp }), { expirationTtl: 86400 * 2 });
+    } else if (was && !o.drop && o.rn >= 15 && o.rr >= Math.min(JSON.parse(was).pr, o.exp) - 0.1 && wilson(o.rok, o.rn) >= 0.5) {
+      text = `✅ ${name} بهتر شد\n\nموفقیت اتصال‌ها روی ${name} در دو ساعت گذشته دوباره به حدود ${FA(Math.round(o.rr * 100))}٪ برگشته (${FA(o.rn)} اتصال).\n\n📡 رادار زنده: v2fall.com/radar\n\n#رادار_فیلترینگ ${tag(name)}\n\n${SIGN}`;
       await kv.delete(key);
+    } else if (o.block && !was) {
+      // one kind blocked while others hold: at most once a day per operator and kind
+      const bk = 'rad:kb:' + o.a + ':' + o.block.f;
+      if (!(await kv.get(bk))) {
+        await kv.put(bk, '1', { expirationTtl: 86400 });
+        const b = o.block, nowL = o.now.filter(x => x.f !== b.f).slice(0, 4).map(x => `• ${famLabel(x.f)} — ${FA(pct(x.rok, x.rn))}٪ (از ${FA(x.rn)} اتصال)`);
+        text = `🚫 ${famLabel(b.f)} روی ${name} مختل شد\n\nدر دو ساعت گذشته ${famLabel(b.f)} روی ${name} از حدود ${FA(Math.round(b.p0 * 100))}٪ به ${FA(Math.round(b.p1 * 100))}٪ افتاده (${FA(b.rn)} اتصال)، ولی بقیهٔ نوع‌ها هنوز جواب می‌دهند.\n\n` +
+          (nowL.length ? `✅ الان روی ${name} جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
+          `📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      }
     }
     if (text) {
       await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
