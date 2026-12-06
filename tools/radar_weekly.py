@@ -12,6 +12,11 @@ API = 'https://dl.v2fall.com/radar'
 MAIN = [197207, 44244, 57218, 58224, 31549, 43754, 16322, 50810, 56402, 39501, 432008, 432002, 432045, 432032]
 
 
+def wilson(ok, n, z=1.96):
+    if not n: return 0.0
+    p = ok / n; z2 = z * z
+    return max(0.0, (p + z2 / (2 * n) - z * ((p * (1 - p) / n + z2 / (4 * n * n)) ** 0.5)) / (1 + z2 / n))
+
 def get(q):
     try:
         with urllib.request.urlopen(urllib.request.Request(f'{API}?{q}', headers={'User-Agent': 'V2Fall-weekly'}), timeout=25) as r:
@@ -42,7 +47,7 @@ def collect():
             continue
         c = get(f'cal={a}') or {}
         win = (c.get('wins') or [None])[0] if c.get('enough') else None
-        kinds = sorted((k for k in (allops.get(a, {}).get('k') or []) if k['n'] >= 5), key=lambda k: (-(k['ok'] / k['n']), -k['n']))[:2]
+        kinds = sorted((k for k in (allops.get(a, {}).get('k') or []) if k['n'] >= 5), key=lambda k: (-wilson(k['ok'], k['n']), -k['n']))[:2]
         out.append({'a': a, 'n': n, 'p': pct(ok, n), 'win': win, 'kinds': kinds, 'inc': inc.get(a, 0)})
     return sorted(out, key=lambda o: -o['n'])
 
