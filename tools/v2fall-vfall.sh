@@ -17,6 +17,10 @@
 #   bash v2fall-vfall.sh renew NAME [--days 30] [--gb 50] [--reset]  extend (--reset: usage back to zero)
 #   bash v2fall-vfall.sh limit NAME [--devices 2] [--mbps 20]        change the device / speed limit (0 = none)
 #   bash v2fall-vfall.sh deluser NAME     bash v2fall-vfall.sh uninstall
+#   bash v2fall-vfall.sh announce "TEXT"  a notice on every user's subscription card ("" clears it)
+#   bash v2fall-vfall.sh support URL      bash v2fall-vfall.sh renew URL     support / renew buttons (https:// or tg://)
+#   bash v2fall-vfall.sh bot BOT_TOKEN CHAT_ID   your own Telegram bot for users and renewals (bot off: remove)
+#   bash v2fall-vfall.sh import [xui|marzban]  every active user of 3x-ui / Marzban here, with data left, end date, devices
 #
 # Every user has a subscription address (http://IP:PORT/s/…, or https through the CDN): in V2Fall it always gives the
 # current link, so paths added later reach everyone by themselves; in a browser it is a page with QR codes and usage.
@@ -34,8 +38,8 @@ die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
 B="$DIR/vfall"
 
 if [ "${1:-}" = "uninstall" ]; then
-  systemctl disable --now v2fall-vfall 2>/dev/null || true
-  rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service
+  systemctl disable --now v2fall-vfall v2fall-vfall-bot 2>/dev/null || true
+  rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service
   systemctl daemon-reload 2>/dev/null || true
   say "VFall removed."; exit 0
 fi
@@ -150,6 +154,96 @@ case "${1:-}" in
   limit) [ -s "$CONF" ] || die "VFall is not installed."; [ -n "${2:-}" ] || die "bash $0 limit NAME [--devices 2] [--mbps 20]"
     N="$2"; shift 2; numopt --devices "$@"; numopt --mbps "$@"; users_py limit "$N" "$@" || exit 1; reload
     sleep 1; "$B" users -c "$CONF" | grep -E "^$N " || true; exit 0 ;;
+  import) [ -s "$CONF" ] || die "VFall is not installed."
+    # every active user of 3x-ui / x-ui / Marzban on this server becomes a VFall user with what is left of their data,
+    # the same end date and device limit; the panel itself is not touched (both keep working side by side)
+    FROM="${2:-auto}"
+    python3 - "$CONF" "$FROM" "$B" <<'PYEOF' || exit 1
+import json, os, re, sqlite3, subprocess, sys, time
+conf, src, B = sys.argv[1], sys.argv[2], sys.argv[3]
+c = json.load(open(conf)); have = {u['name'] for u in c['users']}; now = time.time(); found = []
+def clean(n):
+    n = re.sub(r'[^A-Za-z0-9_.-]+', '_', str(n or '')).strip('_.-')[:28] or 'user'
+    base, i = n, 2
+    while n in have: n = f'{base}_{i}'; i += 1
+    have.add(n); return n
+def keyed():
+    k = json.loads(subprocess.check_output([B, 'keygen']))['key']; t = subprocess.check_output([B, 'token']).decode().strip()
+    return k, t
+xui = [x for x in ('/etc/x-ui/x-ui.db', '/usr/local/x-ui/bin/x-ui.db', '/etc/3x-ui/x-ui.db') if os.path.exists(x)]
+mz = [x for x in ('/var/lib/marzban/db.sqlite3', '/var/lib/marzban/db.sqlite') if os.path.exists(x)]
+if src in ('auto', 'xui') and xui:
+    db = sqlite3.connect('file:' + xui[0] + '?mode=ro', uri=True); traf = {}
+    try:
+        for e, up, down in db.execute('SELECT email, up, down FROM client_traffics'): traf[e] = (up or 0) + (down or 0)
+    except Exception: pass
+    for (st,) in db.execute('SELECT settings FROM inbounds WHERE enable = 1'):
+        try: cl = json.loads(st).get('clients') or []
+        except Exception: continue
+        for x in cl:
+            if x.get('enable') is False: continue
+            total, exp = int(x.get('totalGB') or 0), int(x.get('expiryTime') or 0)
+            if exp > 0 and exp / 1000 < now: continue
+            left = total - traf.get(x.get('email'), 0) if total > 0 else 0
+            if total > 0 and left <= 0: continue
+            found.append((x.get('email') or x.get('id'), left, int(exp / 1000) if exp > 0 else 0, int(x.get('limitIp') or 0)))
+if src in ('auto', 'marzban') and mz and not found:
+    db = sqlite3.connect('file:' + mz[0] + '?mode=ro', uri=True)
+    for name, lim, exp, used, st in db.execute('SELECT username, data_limit, expire, used_traffic, status FROM users'):
+        if st not in ('active', 'on_hold'): continue
+        if exp and exp < now: continue
+        left = (lim or 0) - (used or 0) if lim else 0
+        if lim and left <= 0: continue
+        found.append((name, left, int(exp or 0), 0))
+if not found: sys.exit('No active users found in 3x-ui / x-ui / Marzban on this server.')
+seen = set(); out = []
+for name, left, exp, dev in found:
+    if name in seen: continue  # one client in several inbounds of 3x-ui
+    seen.add(name); k, t = keyed(); u = {'name': clean(name), 'key': k, 'token': t}
+    if left > 0: u['quota'] = int(left)
+    if exp > 0: u['expire'] = exp
+    if dev > 0: u['devices'] = dev
+    c['users'].append(u); out.append(u['name'])
+json.dump(c, open(conf, 'w'), indent=1)
+print(f'Imported {len(out)} users: ' + ', '.join(out[:30]) + (' …' if len(out) > 30 else ''))
+PYEOF
+    reload; sleep 1
+    say "Each user's new subscription address (send it to them; their old one keeps working while the panel runs):"
+    "$B" users -c "$CONF" | grep -v -E "^me " || true; exit 0 ;;
+  bot) [ -s "$CONF" ] || die "VFall is not installed."
+    # the seller's own Telegram bot on this server (users, add, renew, limits, links, notice); «bot off» removes it
+    if [ "${2:-}" = off ]; then systemctl disable --now v2fall-vfall-bot 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-vfall-bot.service "$DIR/bot.json"; systemctl daemon-reload 2>/dev/null || true; say "Bot removed."; exit 0; fi
+    TK="${2:-}"; AD="${3:-}"
+    [[ "$TK" =~ ^[0-9]{5,12}:[A-Za-z0-9_-]{30,50}$ ]] || die "bash $0 bot BOT_TOKEN YOUR_CHAT_ID  (token from @BotFather; your id from @userinfobot)"
+    [[ "$AD" =~ ^[0-9]{3,15}(,[0-9]{3,15})*$ ]] || die "Your Telegram chat id (numbers; several with commas)"
+    curl -fsSL --connect-timeout 15 "$TOOLS/v2fall-vfall.sh" -o "$DIR/vfall.sh" 2>/dev/null || cp -f "$0" "$DIR/vfall.sh" 2>/dev/null || die "Could not save the script for the bot"
+    (umask 077; python3 -c 'import json,sys; json.dump({"token": sys.argv[1], "admins": [int(x) for x in sys.argv[2].split(",")], "script": sys.argv[3]}, open(sys.argv[4], "w"))' "$TK" "$AD" "$DIR/vfall.sh" "$DIR/bot.json")
+    cat > /etc/systemd/system/v2fall-vfall-bot.service <<UNIT
+[Unit]
+Description=V2Fall VFall seller bot
+After=network-online.target v2fall-vfall.service
+[Service]
+WorkingDirectory=$DIR
+ExecStart=$B bot -c $DIR/bot.json
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload; systemctl enable --now v2fall-vfall-bot >/dev/null 2>&1; systemctl restart v2fall-vfall-bot
+    say "Bot is on: send /start to it in Telegram. Only chat id(s) $AD are answered."; exit 0 ;;
+  announce|support|renew) [ -s "$CONF" ] || die "VFall is not installed."
+    # what users see on their subscription card: a short notice, a support link, a renew link ("" clears it)
+    python3 - "$CONF" "$1" "${2:-}" <<'PYEOF' || exit 1
+import json, re, sys
+p, k, v = sys.argv[1], sys.argv[2], sys.argv[3].strip()
+c = json.load(open(p)); pub = c.setdefault('public', {})
+if k != 'announce' and v and not re.match(r'^(https?|tg)://[^\s"<>]{3,290}$', v): sys.exit('A link: https://… or tg://…')
+if v: pub[k] = v[:600]
+else: pub.pop(k, None)
+json.dump(c, open(p, 'w'), indent=1)
+PYEOF
+    reload; say "Saved: $1 = ${2:-(cleared)}"; exit 0 ;;
   deluser) [ -s "$CONF" ] || die "VFall is not installed."; [ -n "${2:-}" ] || die "bash $0 deluser NAME"
     users_py del "$2" || exit 1; reload; say "Removed $2."; exit 0 ;;
 esac
@@ -236,7 +330,7 @@ users = old.get('users') or [{'name': 'me', 'key': key}]
 for i, u in enumerate(users):
     if not u.get('token'): u['token'] = tok if i == 0 else os.urandom(16).hex()
 sub = ('https://%s:%s' % (cdn, wsport)) if cdn else ('http://%s:%s' % (ip, rawport))
-c = {'users': users, 'public': {'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub},
+c = {'users': users, 'public': dict({'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub}, **{k: v for k, v in (old.get('public') or {}).items() if k in ('announce', 'support', 'renew') and v}),
      'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
 if udpok == '1': c['udp'] = ':' + port
 if qkey: c['quic'] = {'listen': ':' + qport, 'key': qkey}
@@ -277,6 +371,8 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable v2fall-vfall >/dev/null 2>&1 || true
+# the seller bot (if on) runs this same script: keep its copy current and restart it with the new binary
+if [ -s "$DIR/bot.json" ] && [ "${V2F_TEST:-}" != 1 ]; then curl -fsSL --connect-timeout 15 "$TOOLS/v2fall-vfall.sh" -o "$DIR/vfall.sh" 2>/dev/null || true; systemctl restart v2fall-vfall-bot 2>/dev/null || true; fi
 
 # BBR: on long, lossy routes like Iran to Europe it keeps the speed where the default (cubic) halves it at every lost
 # packet. Only when the server still uses the default; one file, removed with: rm /etc/sysctl.d/90-v2fall-net.conf
