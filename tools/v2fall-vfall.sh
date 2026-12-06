@@ -8,6 +8,8 @@
 #   bash v2fall-vfall.sh --cdn cdn.example.com             + the CDN path (Cloudflare: orange cloud, SSL mode «Full»)
 #   bash v2fall-vfall.sh --dns t.example.com               + the DNS path (NS record of t.example.com → this server)
 #   bash v2fall-vfall.sh --relay 5.6.7.8:443               + another address in the link (an Iranian relay to this server)
+#   bash v2fall-vfall.sh --quic-hop on   --v6 on   --sni-alt a.com,b.com   harder to block: QUIC over a port range,
+#        any address of the server's IPv6 /64, more cover sites the clients move to when one is blocked
 #
 #   bash v2fall-vfall.sh                  again with no options: the same options; links and QR again (and an update)
 #   bash v2fall-vfall.sh link [name]      a user's subscription address and link again
@@ -20,6 +22,7 @@
 #   bash v2fall-vfall.sh announce "TEXT"  a notice on every user's subscription card ("" clears it)
 #   bash v2fall-vfall.sh support URL      bash v2fall-vfall.sh renew URL     support / renew buttons (https:// or tg://)
 #   bash v2fall-vfall.sh bot BOT_TOKEN CHAT_ID   your own Telegram bot for users and renewals (bot off: remove)
+#   bash v2fall-vfall.sh status [on|off]  a public status page for your users (a long random address)
 #   bash v2fall-vfall.sh import [xui|marzban]  every active user of 3x-ui / Marzban here, with data left, end date, devices
 #
 # Every user has a subscription address (http://IP:PORT/s/…, or https through the CDN): in V2Fall it always gives the
@@ -80,6 +83,7 @@ links() { # [user]
     echo "Opened in a browser it is a page with QR codes and the usage."
     echo "Other apps (Hiddify, Happ, v2rayNG, NekoBox, Streisand…): the SAME address works; they get VLESS to this server."
     [ -s "$DIR/quicport" ] && echo "QUIC path: UDP port $(cat "$DIR/quicport") (if your provider has a firewall of its own, open it there too)."
+    [ -s "$DIR/quichop" ] && echo "QUIC port hopping: UDP ports $(cat "$DIR/quichop") (open this range too if your provider has a firewall)."
     echo
   fi
   echo "The link itself (${#L} characters; copy ALL of it):"
@@ -232,6 +236,19 @@ WantedBy=multi-user.target
 UNIT
     systemctl daemon-reload; systemctl enable --now v2fall-vfall-bot >/dev/null 2>&1; systemctl restart v2fall-vfall-bot
     say "Bot is on: send /start to it in Telegram. Only chat id(s) $AD are answered."; exit 0 ;;
+  status) [ -s "$CONF" ] || die "VFall is not installed."
+    # a public status page for your users (up, since when, paths, the notice) at a long random address; «status off» removes it
+    python3 - "$CONF" "${2:-on}" <<'PYEOF' || exit 1
+import json, secrets, sys
+p, mode = sys.argv[1], sys.argv[2]
+c = json.load(open(p)); pub = c.setdefault('public', {})
+if mode == 'off': pub.pop('status', None); print('Status page removed.')
+else:
+    pub['status'] = pub.get('status') or secrets.token_urlsafe(18)
+    print('Status page: ' + (pub.get('sub') or '').rstrip('/') + '/st/' + pub['status'])
+json.dump(c, open(p, 'w'), indent=1)
+PYEOF
+    reload; exit 0 ;;
   announce|support|renew) [ -s "$CONF" ] || die "VFall is not installed."
     # what users see on their subscription card: a short notice, a support link, a renew link ("" clears it)
     python3 - "$CONF" "$1" "${2:-}" <<'PYEOF' || exit 1
@@ -263,6 +280,9 @@ while [ $# -gt 0 ]; do
     --cdn) CDN="$(echo "$2" | tr 'A-Z' 'a-z')"; shift 2 ;;
     --dns) DNSZ="$(echo "$2" | tr 'A-Z' 'a-z')"; shift 2 ;;
     --relay) RELAYS="$2"; shift 2 ;;
+    --quic-hop) QHOP="$2"; shift 2 ;;   # on | off | 30000-32000: QUIC connections spread over a UDP port range
+    --v6) V6="$2"; shift 2 ;;           # on | off: connections may go to any address of this server's IPv6 /64
+    --sni-alt) SNIALT="$2"; shift 2 ;;  # a.com,b.com: more cover sites; clients move to the next when one is blocked
     *) die "Unknown option $1" ;;
   esac
 done
@@ -271,6 +291,9 @@ done
 [ -z "$CDN" ] || [[ "$CDN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Bad --cdn"
 [ -z "$DNSZ" ] || [[ "$DNSZ" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Bad --dns"
 [ -z "$RELAYS" ] || [[ "$RELAYS" =~ ^[0-9A-Za-z.:,-]+$ ]] || die "Bad --relay"
+[ -z "${QHOP:-}" ] || [[ "$QHOP" =~ ^(on|off|[0-9]{4,5}-[0-9]{4,5})$ ]] || die "Bad --quic-hop (on, off or 30000-32000)"
+[ -z "${V6:-}" ] || [[ "$V6" =~ ^(on|off)$ ]] || die "Bad --v6 (on or off)"
+[ -z "${SNIALT:-}" ] || [[ "$SNIALT" =~ ^[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+){0,5}$ ]] || die "Bad --sni-alt (up to 6 names, with commas)"
 [ "${V2F_TEST:-}" = 1 ] || [ "$(id -u)" = 0 ] || die "Run as root."
 case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
@@ -321,10 +344,25 @@ if [ -z "$QPORT" ] || { ! systemctl is-active --quiet v2fall-vfall 2>/dev/null &
   for _ in 1 2 3 4 5 6 7 8; do QPORT=$((20000 + RANDOM % 20000)); ss -Hlnu 2>/dev/null | awk '{print $5}' | grep -qE "[:.]$QPORT\$" || break; done
   echo "$QPORT" > "$DIR/quicport"
 fi
+# QUIC port hopping: the firewall sends a whole UDP range to the QUIC port, each connection picks its own port
+HOP=""
+case "${QHOP:-off}" in
+  off) rm -f "$DIR/quichop" ;;
+  on) HOP="$( [ -s "$DIR/quichop" ] && cat "$DIR/quichop" || true )"
+      if [ -z "$HOP" ]; then for _ in 1 2 3 4 5 6; do LO=$((30000 + RANDOM % 25000)); HI=$((LO + 1999)); ss -Hlnu 2>/dev/null | awk '{print $5}' | sed 's/.*://' | awk -v l=$LO -v h=$HI '$1>=l && $1<=h{f=1} END{exit !f}' || { HOP="$LO-$HI"; break; }; done; fi ;;
+  *) HOP="$QHOP" ;;
+esac
+[ -n "$HOP" ] && echo "$HOP" > "$DIR/quichop"
+# IPv6 rotation: the whole /64 of this server answers (a local route), and the link carries it
+V6P=""
+if [ "${V6:-off}" = on ]; then
+  V6P="$(ip -6 -o addr show scope global 2>/dev/null | awk '{print $4}' | grep '/64$' | head -1 | python3 -c 'import ipaddress,sys; l=sys.stdin.read().strip(); print(ipaddress.ip_interface(l).network if l else "")' 2>/dev/null || true)"
+  [ -n "$V6P" ] || say "No IPv6 /64 on this server: --v6 left off."
+fi
 IP="$(myip)"; ADDR="$IP"; [ -n "$RELAYS" ] && ADDR="$IP,$RELAYS"
-python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" "$UDPOK" "$QPORT" "$QKEY" <<'PYEOF'
+python3 - "$CONF" "$PORT" "$SNI" "$(K private)" "$(K sid)" "$(K key)" "$CDN" "/$WSPATH" "$WSPORT" "$DNSZ" "$(K dns_key)" "$DNSPORT" "$RAWPORT" "$ADDR" "$("$B" token)" "$IP" "$UDPOK" "$QPORT" "$QKEY" "$HOP" "$V6P" "${SNIALT:-}" <<'PYEOF'
 import json, os, sys
-p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip, udpok, qport, qkey = sys.argv[1:]
+p, port, sni, priv, sid, key, cdn, path, wsport, dnsz, dkey, dport, rawport, addr, tok, ip, udpok, qport, qkey, hop, v6p, snialt = sys.argv[1:]
 old = json.load(open(p)) if os.path.exists(p) else {}
 users = old.get('users') or [{'name': 'me', 'key': key}]
 for i, u in enumerate(users):
@@ -334,6 +372,9 @@ c = {'users': users, 'public': dict({'addr': addr, 'name': (old.get('public') or
      'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
 if udpok == '1': c['udp'] = ':' + port
 if qkey: c['quic'] = {'listen': ':' + qport, 'key': qkey}
+if qkey and hop: c['quic']['hop'] = hop
+if v6p: c['reality']['v6'] = v6p
+if snialt: c['reality']['alt'] = [x for x in snialt.split(',') if x and x != sni]
 if cdn: c['ws'] = {'listen': ':' + wsport, 'path': path, 'host': cdn, 'tls': True}
 if dnsz: c['dns'] = {'listen': ':' + dport, 'zone': dnsz, 'key': dkey}
 json.dump(c, open(p, 'w'), indent=1)
@@ -352,6 +393,21 @@ if [ -n "$DNSZ" ]; then
   PRE="ExecStartPre=-/usr/sbin/iptables -t nat -D PREROUTING -i $IFACE -p udp --dport 53 -j REDIRECT --to-ports $DNSPORT
 ExecStartPre=/usr/sbin/iptables -t nat -I PREROUTING -i $IFACE -p udp --dport 53 -j REDIRECT --to-ports $DNSPORT"
   POST="ExecStopPost=-/usr/sbin/iptables -t nat -D PREROUTING -i $IFACE -p udp --dport 53 -j REDIRECT --to-ports $DNSPORT"
+fi
+if [ -n "$HOP" ]; then
+  command -v iptables >/dev/null || { apt-get update -qq && apt-get install -y -qq iptables; } || die "Please install iptables"
+  HR="-t nat -I PREROUTING -i $IFACE -p udp --dport ${HOP/-/:} -j REDIRECT --to-ports $QPORT"
+  PRE="$PRE
+ExecStartPre=-/usr/sbin/iptables ${HR/-I /-D }
+ExecStartPre=/usr/sbin/iptables $HR"
+  POST="$POST
+ExecStopPost=-/usr/sbin/iptables ${HR/-I /-D }"
+fi
+if [ -n "$V6P" ]; then
+  PRE="$PRE
+ExecStartPre=-/bin/sh -c 'ip -6 route replace local $V6P dev lo'"
+  POST="$POST
+ExecStopPost=-/bin/sh -c 'ip -6 route del local $V6P dev lo'"
 fi
 cat > /etc/systemd/system/v2fall-vfall.service <<UNIT
 [Unit]
