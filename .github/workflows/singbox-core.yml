@@ -1,4 +1,4 @@
-name: sing-box core for VFall
+name: sing-box and mtg cores for VFall
 # The official sing-box releases leave out the V2Ray stats API, which VFall needs to count each user's traffic
 # (TUIC, AnyTLS). This builds the latest stable sing-box from its own source with the official build tags plus
 # with_v2ray_api, and puts it on the «core-sing-box» release with SHA-256 sums. VFall servers download it from there.
@@ -69,3 +69,52 @@ jobs:
             gh release create core-sing-box -R $R --title "sing-box core for VFall" --notes "$NOTE" --latest=false
           fi
           gh release upload core-sing-box -R $R out/sing-box-linux-amd64 out/sing-box-linux-arm64 out/sha256sums.txt --clobber
+
+  mtg:
+    # mtg (Telegram MTProto proxy, FakeTLS): the panel's Telegram proxy. Built from its own source like sing-box.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick the version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          T=$(gh api repos/9seconds/mtg/releases/latest --jq .tag_name)
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+          have=$(gh release view core-mtg -R ${{ github.repository }} --json body --jq .body 2>/dev/null | grep -o 'v[0-9][0-9.]*' | head -1 || true)
+          if [ "$have" = "$T" ] && [ "${{ github.event_name }}" = schedule ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          repository: 9seconds/mtg
+          ref: ${{ steps.v.outputs.tag }}
+          path: mtg
+      - uses: actions/setup-go@v5
+        if: steps.v.outputs.skip != '1'
+        with:
+          go-version-file: mtg/go.mod
+          cache: false
+      - name: Build
+        if: steps.v.outputs.skip != '1'
+        run: |
+          set -e
+          cd mtg && mkdir -p ../out
+          for A in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$A go build -trimpath -ldflags "-s -w -buildid= -X main.version=${{ steps.v.outputs.tag }}" -o ../out/mtg-linux-$A .
+          done
+          cd ../out && sha256sum mtg-linux-* > sha256sums.txt && cat sha256sums.txt && ./mtg-linux-amd64 --version
+      - name: Publish on the core-mtg release
+        if: steps.v.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          R=${{ github.repository }}
+          NOTE="mtg ${{ steps.v.outputs.tag }} built from source, for VFall servers (the panel's Telegram proxy)."
+          if gh release view core-mtg -R $R >/dev/null 2>&1; then
+            gh release edit core-mtg -R $R --notes "$NOTE"
+          else
+            gh release create core-mtg -R $R --title "mtg core for VFall" --notes "$NOTE" --latest=false
+          fi
+          gh release upload core-mtg -R $R out/mtg-linux-amd64 out/mtg-linux-arm64 out/sha256sums.txt --clobber
