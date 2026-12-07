@@ -23,7 +23,14 @@
 #   bash v2fall-vfall.sh support URL      bash v2fall-vfall.sh renew URL     support / renew buttons (https:// or tg://)
 #   bash v2fall-vfall.sh bot BOT_TOKEN CHAT_ID   your own Telegram bot for users and renewals (bot off: remove)
 #   bash v2fall-vfall.sh status [on|off]  a public status page for your users (a long random address)
-#   bash v2fall-vfall.sh import [xui|marzban]  every active user of 3x-ui / Marzban here, with data left, end date, devices
+#   bash v2fall-vfall.sh import [xui|marzban|pasarguard|marzneshin]  every active user of the panel here, with data left,
+#        end date, devices; then «takeover-sub» (3x-ui): the old subscription addresses give VFall, nobody gets a new link
+#   bash v2fall-vfall.sh panel [on|url|pass|2fa-off|off] [--port P] [--cert F --key F]   the web panel (users, nodes,
+#        hosts, inbounds, the tunnel, bots' API…): prints its address and the admin's password
+#   bash v2fall-vfall.sh node [--join PANEL --key API_KEY]   make this server a node of a panel on another server
+#        (prints its API and key, or adds itself to the panel)
+#   bash v2fall-vfall.sh tunnel [--look tls|ws|tcp] [--reverse IRAN_IP]   VFall's own Iran ⇄ abroad tunnel (prints the
+#        command for the Iranian server: … relay --server …); then «tunnel add IRAN_IP» puts it into every link
 #
 # Every user has a subscription address (http://IP:PORT/s/…, or https through the CDN): in V2Fall it always gives the
 # current link, so paths added later reach everyone by themselves; in a browser it is a page with QR codes and usage.
@@ -41,8 +48,8 @@ die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
 B="$DIR/vfall"
 
 if [ "${1:-}" = "uninstall" ]; then
-  systemctl disable --now v2fall-vfall v2fall-vfall-bot 2>/dev/null || true
-  rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service
+  systemctl disable --now v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk 2>/dev/null || true
+  rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service /etc/systemd/system/v2fall-vfall-trunk.service
   systemctl daemon-reload 2>/dev/null || true
   say "VFall removed."; exit 0
 fi
@@ -140,7 +147,246 @@ numopt() { # the value after an option, checked to be a number
   [ -z "$v" ] || [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "Not a number for $want: $v"
 }
 
+svc() { # name, command: a systemd service that keeps one VFall process running
+  cat > "/etc/systemd/system/$1.service" <<UNIT
+[Unit]
+Description=V2Fall $1
+After=network-online.target
+[Service]
+WorkingDirectory=$DIR
+ExecStart=$2
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload; systemctl enable "$1" >/dev/null 2>&1 || true; systemctl restart "$1"; }
+fwopen() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active" && for x in "$@"; do ufw allow "$x" >/dev/null; done; return 0; }
+
 case "${1:-}" in
+  tunnel) [ -s "$CONF" ] || die "VFall is not installed."
+    # VFall's own Iran ⇄ abroad tunnel (no GRE, Rathole or other tools). On THIS server (abroad): the end that hands the
+    # relay's connections to VFall's own ports. It prints the one command to run on the Iranian server.
+    #   bash v2fall-vfall.sh tunnel [--look tls|ws|tcp] [--reverse IRAN_IP | --both IRAN_IP]
+    #        set up (reverse: this server dials Iran; both: each side dials the other, whichever direction is open works)
+    #   bash v2fall-vfall.sh tunnel add IRAN_IP                                  put the relay's address into every link
+    #   bash v2fall-vfall.sh tunnel remove IRAN_IP     bash v2fall-vfall.sh tunnel off
+    shift
+    case "${1:-}" in
+      off) systemctl disable --now v2fall-vfall-trunk 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-vfall-trunk.service "$DIR/trunk.json"; systemctl daemon-reload 2>/dev/null || true; say "Tunnel end removed."; exit 0 ;;
+      add|remove) IR="${2:-}"; [[ "$IR" =~ ^[0-9A-Za-z.:-]+$ ]] || die "bash $0 tunnel $1 IRAN_IP"
+        python3 - "$CONF" "$DIR" "$1" "$IR" <<'PYEOF' || exit 1
+import json, os, re, sys
+conf, d, op, ir = sys.argv[1:]
+c = json.load(open(conf)); pub = c.setdefault('public', {})
+addrs = [a for a in (pub.get('addr') or '').split(',') if a]
+if not addrs: sys.exit('No address in the config yet: run the install once.')
+own, rel = addrs[0], addrs[1:]
+rel = [a for a in rel if a.split(':')[0] != ir.split(':')[0]]
+if op == 'add': rel.append(ir)
+pub['addr'] = ','.join([own] + rel); json.dump(c, open(conf, 'w'), indent=1)
+open(os.path.join(d, 'relays'), 'w').write(','.join(rel) + '\n') if rel else (os.path.exists(os.path.join(d, 'relays')) and os.remove(os.path.join(d, 'relays')))
+op_path = os.path.join(d, 'opts')
+o = open(op_path).read().split() if os.path.exists(op_path) else []
+out, skip = [], False
+for x in o:
+    if skip: skip = False; continue
+    if x == '--relay': skip = True; continue
+    out.append(x)
+if rel: out += ['--relay', ','.join(rel)]
+open(op_path, 'w').write(' '.join(out) + '\n')
+print('Addresses in the links: ' + pub['addr'])
+PYEOF
+        reload; say "Done: every user's subscription now carries it (V2Fall takes it at its next update)."; exit 0 ;;
+    esac
+    LOOK=tls; REV=""; BOTH=""
+    while [ $# -gt 0 ]; do case "$1" in --look) LOOK="$2"; shift 2 ;; --reverse) REV="$2"; shift 2 ;; --both) REV="$2"; BOTH=1; shift 2 ;; *) die "Unknown option $1" ;; esac; done
+    [[ "$LOOK" =~ ^(tls|ws|tcp)$ ]] || die "--look tls, ws or tcp"
+    [ -z "$REV" ] || [[ "$REV" =~ ^[0-9A-Za-z.-]+$ ]] || die "--reverse IRAN_IP"
+    [ "$LOOK" != ws ] || [ -z "$REV" ] || die "ws works only one way (Iran → abroad, through a CDN): leave out --reverse"
+    eval "$(python3 - "$CONF" <<'PYEOF'
+import json, sys
+c = json.load(open(sys.argv[1]))
+p = lambda a: (a or ':').rsplit(':', 1)[1]
+print('RP=%s UP=%s QP=%s XP=%s SN=%s' % (p((c.get('reality') or {}).get('listen')), p(c.get('udp')), p((c.get('quic') or {}).get('listen')), p(c.get('raw')), ((c.get('reality') or {}).get('sni') or ['www.speedtest.net'])[0]))
+PYEOF
+)"
+    TP="$( [ -s "$DIR/trunkport" ] && cat "$DIR/trunkport" || (echo $((20000 + RANDOM % 20000)) | tee "$DIR/trunkport") )"
+    [ -s "$DIR/trunkkey" ] || (umask 077; "$B" token > "$DIR/trunkkey")
+    TK="$(cat "$DIR/trunkkey")"; WP="/$(head -c 9 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 10)"
+    [ -s "$DIR/trunkpath" ] && WP="$(cat "$DIR/trunkpath")" || echo "$WP" > "$DIR/trunkpath"
+    PORTS="$RP/tcp"; [ -n "$UP" ] && PORTS="$RP"; [ -n "$QP" ] && PORTS="$PORTS,$QP/udp"; [ -n "$XP" ] && PORTS="$PORTS,$XP/tcp"
+    (umask 077; python3 - "$DIR/trunk.json" "$TK" "$LOOK" "$TP" "$REV" "$SN" "$WP" "$RP $UP $QP $XP" "$BOTH" <<'PYEOF'
+import json, sys
+p, key, look, tp, rev, sni, wp, ports, both = sys.argv[1:]
+c = {'key': key, 'look': look, 'sni': sni, 'ws_path': wp, 'allow': sorted({int(x) for x in ports.split() if x})}
+if rev: c.update(mode='both' if both else 'reverse', relays=['%s:%s' % (rev, tp)])
+if not rev or both: c['listen'] = ':' + tp
+json.dump(c, open(p, 'w'), indent=1)
+PYEOF
+)
+    svc v2fall-vfall-trunk "$B trunk -c $DIR/trunk.json"
+    [ -n "$REV" ] && [ -z "$BOTH" ] || fwopen "$TP/tcp"
+    sleep 1; systemctl is-active --quiet v2fall-vfall-trunk || { journalctl -u v2fall-vfall-trunk -n 10 --no-pager | tail -10; die "The tunnel end did not start."; }
+    IP="$(myip | cut -d, -f1)"
+    say "✅ This end of the tunnel is ready ($LOOK$( [ -n "$REV" ] && echo ", reverse: this server dials $REV" ))."
+    echo "Now run this on the IRANIAN server (as root):"
+    echo
+    if [ "$LOOK" = ws ]; then
+      echo "  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay --server CDN_NAME:443 --look ws --ws-path $WP --key $TK --ports $PORTS"
+      echo
+      echo "(ws goes through Cloudflare: a name on the CDN with the orange cloud, its origin port set to $TP on this server.)"
+    elif [ -n "$BOTH" ]; then
+      echo "  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay --server $IP:$TP --reverse $TP --look $LOOK --sni $SN --key $TK --ports $PORTS"
+    elif [ -n "$REV" ]; then
+      echo "  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay --reverse $TP --look $LOOK --sni $SN --key $TK --ports $PORTS"
+    else
+      echo "  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay --server $IP:$TP --look $LOOK --sni $SN --key $TK --ports $PORTS"
+    fi
+    echo
+    echo "Then, back here:  bash $0 tunnel add IRAN_IP     (every user's link then has the Iranian address too)"
+    exit 0 ;;
+  relay)
+    # the IRANIAN side of VFall's own tunnel: users connect here, it carries them to the server abroad. Nothing else
+    # of VFall is installed here.   bash v2fall-vfall.sh relay off | relay stats
+    shift
+    RD=/usr/local/v2fall-relay; RB="$RD/vfall"
+    case "${1:-}" in
+      off) systemctl disable --now v2fall-relay 2>/dev/null || true; rm -rf "$RD" /etc/systemd/system/v2fall-relay.service; systemctl daemon-reload 2>/dev/null || true; say "Relay removed."; exit 0 ;;
+      stats) "$RB" relay-stats -c "$RD/relay.json"; exit 0 ;;
+    esac
+    [ "$(id -u)" = 0 ] || die "Run as root."
+    SRV=""; LOOK=tls; KEY=""; PORTS=""; REVP=""; RSNI=""; WSP=""; WSA=""; POOL=4
+    while [ $# -gt 0 ]; do case "$1" in
+      --server) SRV="$2"; shift 2 ;; --look) LOOK="$2"; shift 2 ;; --key) KEY="$2"; shift 2 ;; --ports) PORTS="$2"; shift 2 ;;
+      --reverse) REVP="$2"; shift 2 ;; --sni) RSNI="$2"; shift 2 ;; --ws-path) WSP="$2"; shift 2 ;; --ws-ip) WSA="$2"; shift 2 ;; --pool) POOL="$2"; shift 2 ;;
+      *) die "Unknown option $1" ;; esac; done
+    [[ "$KEY" =~ ^[A-Za-z0-9_-]{16,64}$ ]] || die "--key is missing (copy the whole command the server printed)"
+    [[ "$PORTS" =~ ^[0-9]{1,5}(/(tcp|udp))?(,[0-9]{1,5}(/(tcp|udp))?)*$ ]] || die "--ports like 443,31744/udp,24873/tcp"
+    [[ "$LOOK" =~ ^(tls|ws|tcp)$ ]] || die "--look tls, ws or tcp"
+    [[ "$POOL" =~ ^[0-9]{1,2}$ ]] || die "--pool 1..32"
+    [ -z "$REVP" ] || [[ "$REVP" =~ ^[0-9]{1,5}$ ]] || die "--reverse PORT"
+    [ -z "$SRV" ] || [[ "$SRV" =~ ^[0-9A-Za-z.-]+:[0-9]{1,5}$ ]] || die "--server HOST:PORT"
+    [ -n "$SRV$REVP" ] || die "--server HOST:PORT and/or --reverse PORT"
+    case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
+    command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
+    # nothing already running is touched: a port in use stops here
+    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && pr=both
+      if ! systemctl is-active --quiet v2fall-relay 2>/dev/null; then
+        [ "$pr" = udp ] || ! ss -Hltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$pn\$" || die "TCP port $pn is already in use on this server (another tunnel or panel?)."
+      fi; done
+    mkdir -p "$RD"; chmod 700 "$RD"
+    say "Downloading VFall..."
+    if curl -fL --connect-timeout 15 -o "$RB.new" "$TOOLS/vfall-server-linux-$A"; then chmod 755 "$RB.new" && mv -f "$RB.new" "$RB"
+    elif [ -x "$RB" ] && "$RB" version >/dev/null 2>&1; then rm -f "$RB.new"; say "GitHub is not reachable from here: using the VFall already in $RB."
+    else rm -f "$RB.new"; die "Could not download VFall (GitHub not reachable from this server? Upload vfall-server-linux-$A to $RB yourself and run again.)"; fi
+    (umask 077; python3 - "$RD/relay.json" "$KEY" "$LOOK" "$SRV" "$REVP" "$RSNI" "$WSP" "$WSA" "$POOL" "$PORTS" <<'PYEOF'
+import json, sys
+p, key, look, srv, revp, sni, wsp, wsa, pool, ports = sys.argv[1:]
+c = {'key': key, 'look': look, 'pool': int(pool), 'ports': []}
+for x in ports.split(','):
+    n, _, pr = x.partition('/')
+    e = {'port': int(n)}
+    if pr: e['proto'] = pr
+    c['ports'].append(e)
+if revp: c.update(mode='both' if srv else 'reverse', trunk_listen=':' + revp)
+if srv: c['server'] = srv
+if sni: c['sni'] = sni
+if wsp: c['ws_path'] = wsp
+if wsa: c['ws_addr'] = wsa
+json.dump(c, open(p, 'w'), indent=1)
+PYEOF
+)
+    DIR="$RD"; svc v2fall-relay "$RB relay -c $RD/relay.json"
+    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && fwopen "$pn/tcp" "$pn/udp" || fwopen "$pn/$pr"; done
+    [ -z "$REVP" ] || fwopen "$REVP/tcp"
+    sleep 4
+    systemctl is-active --quiet v2fall-relay || { journalctl -u v2fall-relay -n 10 --no-pager | tail -10; die "The relay did not start."; }
+    journalctl -u v2fall-relay -n 6 --no-pager 2>/dev/null | tail -6 || true
+    MYIP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    say "✅ Relay is up. On the server abroad run:  bash v2fall-vfall.sh tunnel add $MYIP"
+    echo "Traffic through it:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay stats      Remove:  … relay off"
+    exit 0 ;;
+  panel) [ -s "$CONF" ] || die "VFall is not installed. Install first:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh)"
+    # the web panel (users, nodes, hosts, inbounds, tunnel…) inside VFall itself, on its own TLS port and a long random
+    # address; nobody without the address sees anything but nginx's 404
+    #   panel [on] [--port 2087] [--cert FILE --key FILE]   panel url   panel pass   panel 2fa-off   panel off
+    shift; OP="${1:-on}"; [ $# -gt 0 ] && shift
+    PPORT=""; PCERT=""; PKEY=""
+    while [ $# -gt 0 ]; do case "$1" in --port) PPORT="$2"; shift 2 ;; --cert) PCERT="$2"; shift 2 ;; --key) PKEY="$2"; shift 2 ;; *) die "Unknown option $1" ;; esac; done
+    [ -z "$PPORT" ] || [[ "$PPORT" =~ ^[0-9]{2,5}$ ]] || die "--port: a number"
+    case "$OP" in on|url|pass|2fa-off|off) ;; *) die "bash $0 panel [on|url|pass|2fa-off|off]" ;; esac
+    PASS=""; [ "$OP" = on ] || [ "$OP" = pass ] && PASS="$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 14)"
+    HASH=""; [ -n "$PASS" ] && HASH="$(printf '%s\n' "$PASS" | "$B" panel-hash)"
+    OUT="$(python3 - "$CONF" "$OP" "$PPORT" "$PCERT" "$PKEY" "$HASH" "$("$B" token)$("$B" token)" "$("$B" token)" <<'PYEOF'
+import json, os, random, sys
+conf, op, port, cert, key, h, path, secret = sys.argv[1:]
+c = json.load(open(conf)); p = c.get('panel')
+if op == 'off':
+    c.pop('panel', None); json.dump(c, open(conf, 'w'), indent=1); print('off'); sys.exit()
+if op != 'on' and not p: sys.exit('The panel is off: bash v2fall-vfall.sh panel on')
+fresh = not p
+if not p:
+    p = {'listen': ':' + (port or str(random.randint(20000, 60000))), 'path': '/' + path[:24], 'secret': secret, 'admins': []}
+if port: p['listen'] = ':' + port
+if cert and key: p['cert'], p['key'] = cert, key
+adm = p.setdefault('admins', [])
+main = next((a for a in adm if a.get('sudo')), None)
+if op == 'on' and main and not fresh: h = ''  # on again: the password stays (panel pass gives a new one)
+if h:
+    if main: main['hash'] = h
+    else: adm.insert(0, {'user': 'admin', 'hash': h, 'sudo': True}); main = adm[0]
+if op == '2fa-off' and main: main.pop('totp', None)
+c['panel'] = p; json.dump(c, open(conf, 'w'), indent=1)
+print('%s %s %s %s' % (p['listen'].rsplit(':', 1)[1], p['path'], main['user'] if main else 'admin', 'new' if h else 'same'))
+PYEOF
+)" || exit 1
+    chmod 600 "$CONF"
+    if [ "$OUT" = off ]; then systemctl restart v2fall-vfall 2>/dev/null || true; say "Panel off."; exit 0; fi
+    read -r PP PPATH PUSER PNEW <<< "$OUT"
+    [ "$PNEW" = new ] || PASS=""
+    case "$OP" in
+      on) fwopen "$PP/tcp"; systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2 ;;
+      pass) reload ;;
+      2fa-off) reload; say "2FA of $PUSER is off." ;;
+    esac
+    H="$(myip | cut -d, -f1)"; [ -z "$PCERT" ] || H="YOUR_DOMAIN"
+    say "Panel:  https://$H:$PP$PPATH"
+    [ -n "$PASS" ] && { echo "User:   $PUSER"; echo "Pass:   $PASS"; echo "(Change it in the panel: Settings › My account. Keep the address secret: it is the panel's lock too.)"; }
+    [ -z "$PASS" ] && echo "User:   $PUSER   (password unchanged; a new one: bash $0 panel pass)"
+    [ -z "$PCERT" ] && echo "The browser warns about the certificate the first time (it is this server's own): choose «Advanced › Proceed». With a domain: panel on --cert /path/fullchain.pem --key /path/privkey.pem"
+    exit 0 ;;
+  node) [ -s "$CONF" ] || die "Install VFall here first:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh)   then run this again."
+    # this server becomes a node of a VFall panel on another server: its users come from there
+    [ "${2:-}" = off ] && { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); c.pop("node",None); json.dump(c,open(sys.argv[1],"w"),indent=1)' "$CONF"; reload; say "Not a node any more."; exit 0; }
+    NK="$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("node") or {}).get("key",""))' "$CONF")"
+    [ -n "$NK" ] || { NK="$("$B" token)$("$B" token)"; python3 - "$CONF" "$NK" <<'PYEOF'
+import json, sys
+c = json.load(open(sys.argv[1])); c['node'] = {'key': sys.argv[2]}; json.dump(c, open(sys.argv[1], 'w'), indent=1)
+PYEOF
+      systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2; }
+    RP="$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("raw") or ":").rsplit(":",1)[1])' "$CONF")"
+    [ -n "$RP" ] || die "This server has no raw port; run the install again."
+    fwopen "$RP/tcp"
+    # node --join PANEL_ADDRESS --key API_KEY [--name NAME]: it adds itself to the panel (an API key from API keys)
+    if [ "${2:-}" = --join ]; then
+      JU="${3:-}"; JK=""; JN="$(hostname -s 2>/dev/null || echo node)"; shift 3 || true
+      while [ $# -gt 0 ]; do case "$1" in --key) JK="$2"; shift 2 ;; --name) JN="$2"; shift 2 ;; *) shift ;; esac; done
+      [ -n "$JU" ] && [ -n "$JK" ] || die "node --join https://PANEL:PORT/PATH --key vfk_… [--name de1]"
+      JN="$(printf '%s' "$JN" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-32)"
+      BODY="$(printf '{"name":"%s","api":"http://%s:%s","key":"%s","cores":true}' "$JN" "$(myip | cut -d, -f1)" "$RP" "$NK")"
+      if curl -fsSk --max-time 30 -H "Authorization: Bearer $JK" -H 'Content-Type: application/json' -d "$BODY" "${JU%/}/api/nodes" >/dev/null; then
+        say "This server is now the node «$JN» of the panel; users arrive within a minute."
+      else
+        die "The panel did not accept it: check the address and that the API key belongs to an admin with the Nodes permission."
+      fi
+      exit 0
+    fi
+    say "This server is ready to be a node. In the panel: Servers › Nodes › New node:"
+    echo "  API address:  http://$(myip | cut -d, -f1):$RP"
+    echo "  Node key:     $NK"
+    exit 0 ;;
   link) [ -s "$CONF" ] || die "VFall is not installed."; links "${2:-}"; exit 0 ;;
   users) [ -s "$CONF" ] || die "VFall is not installed."; "$B" users -c "$CONF"; exit 0 ;;
   adduser) [ -s "$CONF" ] || die "VFall is not installed."; [ -n "${2:-}" ] || die "bash $0 adduser NAME [--days 30] [--gb 50] [--devices 2] [--mbps 20]"
@@ -175,7 +421,8 @@ def keyed():
     k = json.loads(subprocess.check_output([B, 'keygen']))['key']; t = subprocess.check_output([B, 'token']).decode().strip()
     return k, t
 xui = [x for x in ('/etc/x-ui/x-ui.db', '/usr/local/x-ui/bin/x-ui.db', '/etc/3x-ui/x-ui.db') if os.path.exists(x)]
-mz = [x for x in ('/var/lib/marzban/db.sqlite3', '/var/lib/marzban/db.sqlite') if os.path.exists(x)]
+mz = [x for x in ('/var/lib/marzban/db.sqlite3', '/var/lib/marzban/db.sqlite', '/var/lib/pasarguard/db.sqlite3', '/var/lib/pasarguard/db.sqlite', '/var/lib/marzneshin/db.sqlite3', '/var/lib/marzneshin/db.sqlite') if os.path.exists(x)]
+d = os.path.dirname(conf)
 if src in ('auto', 'xui') and xui:
     db = sqlite3.connect('file:' + xui[0] + '?mode=ro', uri=True); traf = {}
     try:
@@ -190,30 +437,112 @@ if src in ('auto', 'xui') and xui:
             if exp > 0 and exp / 1000 < now: continue
             left = total - traf.get(x.get('email'), 0) if total > 0 else 0
             if total > 0 and left <= 0: continue
-            found.append((x.get('email') or x.get('id'), left, int(exp / 1000) if exp > 0 else 0, int(x.get('limitIp') or 0)))
-if src in ('auto', 'marzban') and mz and not found:
-    db = sqlite3.connect('file:' + mz[0] + '?mode=ro', uri=True)
-    for name, lim, exp, used, st in db.execute('SELECT username, data_limit, expire, used_traffic, status FROM users'):
-        if st not in ('active', 'on_hold'): continue
+            found.append((x.get('email') or x.get('id'), left, int(exp / 1000) if exp > 0 else 0, int(x.get('limitIp') or 0), x.get('subId') or ''))
+    # the panel's subscription settings: «takeover-sub» later answers the same addresses from VFall
+    try:
+        st = dict(db.execute("SELECT key, value FROM settings WHERE key IN ('subEnable','subPort','subPath','subCertFile','subKeyFile','subDomain')").fetchall())
+        if st: json.dump(st, open(os.path.join(d, 'oldsub.json'), 'w'))
+    except Exception: pass
+# MySQL / MariaDB (Marzban, PasarGuard, Marzneshin in docker): from «import mysql://user:pass@host:port/db», or the
+# panel's own .env; read with the mysql client, here or inside the database's container
+my = None
+if src.startswith('mysql://') or src.startswith('mariadb://'): my = src
+elif src in ('auto', 'marzban', 'pasarguard', 'marzneshin') and not mz:
+    for env in ('/opt/marzban/.env', '/opt/pasarguard/.env', '/etc/opt/marzneshin/.env', '/opt/marzneshin/.env'):
+        if os.path.exists(env):
+            for line in open(env, errors='ignore'):
+                m = re.match(r'\s*SQLALCHEMY_DATABASE_URL\s*=\s*["\']?([^"\'\s]+)', line)
+                if m and ('mysql' in m.group(1) or 'mariadb' in m.group(1)): my = m.group(1)
+            if my: break
+class MyDB:
+    def __init__(self, url):
+        from urllib.parse import urlparse, unquote
+        u = urlparse(re.sub(r'^[a-z]+(\+[a-z]+)?://', 'mysql://', url))
+        self.a = ['-u', unquote(u.username or 'root'), '-p' + unquote(u.password or ''), '-h', u.hostname or '127.0.0.1', '-P', str(u.port or 3306), (u.path or '/').strip('/'), '-B', '-N', '-e']
+        self.pre = []
+        if subprocess.run(['sh', '-c', 'command -v mysql'], capture_output=True).returncode != 0:
+            ids = subprocess.run(['sh', '-c', "docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -Ei 'mysql|mariadb' | head -1 | cut -d' ' -f1"], capture_output=True, text=True).stdout.strip()
+            if not ids: sys.exit('MySQL: no mysql client here and no database container found. apt install mysql-client, then run again.')
+            self.pre = ['docker', 'exec', '-i', ids]; self.a[4] = '127.0.0.1'
+    def execute(self, sql):
+        r = subprocess.run(self.pre + ['mysql'] + self.a + [sql], capture_output=True, text=True)
+        if r.returncode != 0: sys.exit('MySQL: ' + r.stderr.strip()[-300:])
+        return [tuple(None if x == 'NULL' else x for x in l.split('\t')) for l in r.stdout.splitlines()]
+if (mz or my) and src in ('auto', 'marzban', 'pasarguard', 'marzneshin') + ((my,) if my else ()) and not found:
+    # Marzban and the panels made from it (PasarGuard, Marzneshin): the columns are read by name, dates as numbers or text
+    import datetime
+    if my:
+        db = MyDB(my); cols = [r[0] for r in db.execute('SHOW COLUMNS FROM users')]
+    else:
+        db = sqlite3.connect('file:' + mz[0] + '?mode=ro', uri=True); cols = [r[1] for r in db.execute('PRAGMA table_info(users)')]
+    pick = lambda *ns: next((n for n in ns if n in cols), None)
+    cu, cl, ce, cus, cs = pick('username'), pick('data_limit'), pick('expire', 'expire_date'), pick('used_traffic'), pick('status', 'enabled', 'activated')
+    ch = pick('on_hold_expire_duration')
+    def ts(v):
+        if not v: return 0
+        if isinstance(v, (int, float)): return int(v)
+        try: return int(datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00')).replace(tzinfo=datetime.timezone.utc).timestamp())
+        except Exception: return 0
+    for row in db.execute('SELECT %s, %s, %s, %s, %s, %s FROM users' % (cu, cl or 'NULL', ce or 'NULL', cus or 'NULL', cs or "'active'", ch or 'NULL')):
+        name, lim, exp, used, st, hold = row
+        if str(st) not in ('active', 'on_hold', '1', 'True', 'true'): continue
+        lim, used = int(float(lim or 0)), int(float(used or 0))
+        exp = ts(int(float(exp)) if str(exp or '').replace('.', '', 1).isdigit() else exp)
         if exp and exp < now: continue
-        left = (lim or 0) - (used or 0) if lim else 0
+        left = lim - used if lim else 0
         if lim and left <= 0: continue
-        found.append((name, left, int(exp or 0), 0))
-if not found: sys.exit('No active users found in 3x-ui / x-ui / Marzban on this server.')
+        if str(st) == 'on_hold' and hold and not exp: exp = -max(1, round(int(float(hold)) / 86400))  # days that start at the first connection
+        found.append((name, left, exp, 0, ''))
+if not found: sys.exit('No active users found in 3x-ui / x-ui / Marzban / PasarGuard / Marzneshin on this server (MySQL: bash v2fall-vfall.sh import mysql://user:pass@127.0.0.1:3306/marzban).')
 seen = set(); out = []
-for name, left, exp, dev in found:
+for name, left, exp, dev, subid in found:
     if name in seen: continue  # one client in several inbounds of 3x-ui
     seen.add(name); k, t = keyed(); u = {'name': clean(name), 'key': k, 'token': t}
     if left > 0: u['quota'] = int(left)
     if exp > 0: u['expire'] = exp
+    if exp < 0: u['hold_days'] = -exp
     if dev > 0: u['devices'] = dev
+    if subid and len(str(subid)) >= 10: u['alias'] = [str(subid)]  # the old subscription address keeps working
     c['users'].append(u); out.append(u['name'])
 json.dump(c, open(conf, 'w'), indent=1)
 print(f'Imported {len(out)} users: ' + ', '.join(out[:30]) + (' …' if len(out) > 30 else ''))
 PYEOF
     reload; sleep 1
     say "Each user's new subscription address (send it to them; their old one keeps working while the panel runs):"
-    "$B" users -c "$CONF" | grep -v -E "^me " || true; exit 0 ;;
+    "$B" users -c "$CONF" | grep -v -E "^me " || true
+    [ -s "$DIR/oldsub.json" ] && say "3x-ui users can also keep their OLD subscription address: bash $0 takeover-sub   (their apps then get VFall at the next update)"
+    exit 0 ;;
+  takeover-sub) [ -s "$CONF" ] || die "VFall is not installed."
+    # the old 3x-ui subscription addresses answered by VFall: the panel's subscription server is turned off, VFall
+    # listens on its port (with its certificate), and every imported user's app gets VFall at its next update.
+    # «takeover-sub off» gives the port back to the panel.
+    [ -s "$DIR/oldsub.json" ] || die "Run «import» first (from 3x-ui)."
+    MODE="${2:-on}"
+    XDB=""; for x in /etc/x-ui/x-ui.db /usr/local/x-ui/bin/x-ui.db /etc/3x-ui/x-ui.db; do [ -f "$x" ] && { XDB="$x"; break; }; done
+    python3 - "$CONF" "$DIR/oldsub.json" "$MODE" "$XDB" <<'PYEOF' || exit 1
+import json, sqlite3, sys
+conf, old, mode, xdb = sys.argv[1:]
+c = json.load(open(conf)); o = json.load(open(old))
+port = str(o.get('subPort') or '2096')
+if mode == 'off': c.pop('sub_ports', None)
+else:
+    sp = {'listen': ':' + port}
+    if o.get('subCertFile') and o.get('subKeyFile'): sp.update(cert=o['subCertFile'], key=o['subKeyFile'])
+    c['sub_ports'] = [sp]
+json.dump(c, open(conf, 'w'), indent=1)
+if xdb:
+    db = sqlite3.connect(xdb)
+    v = 'true' if mode == 'off' else 'false'
+    if db.execute("SELECT 1 FROM settings WHERE key='subEnable'").fetchone(): db.execute("UPDATE settings SET value=? WHERE key='subEnable'", (v,))
+    else: db.execute("INSERT INTO settings (key, value) VALUES ('subEnable', ?)", (v,))
+    db.commit()
+print('Port %s back to the panel.' % port if mode == 'off' else 'VFall answers the old subscription addresses on port %s%s.' % (port, " (https, the panel's certificate)" if o.get('subCertFile') else ''))
+PYEOF
+    systemctl restart x-ui 2>/dev/null || systemctl restart 3x-ui 2>/dev/null || true
+    sleep 2; systemctl restart v2fall-vfall; sleep 2
+    systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 10 --no-pager | tail -10; die "VFall did not start."; }
+    [ "$MODE" = off ] || fwopen "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("subPort") or 2096)' "$DIR/oldsub.json")/tcp"
+    say "Done."; exit 0 ;;
   bot) [ -s "$CONF" ] || die "VFall is not installed."
     # the seller's own Telegram bot on this server (users, add, renew, limits, links, notice); «bot off» removes it
     if [ "${2:-}" = off ]; then systemctl disable --now v2fall-vfall-bot 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-vfall-bot.service "$DIR/bot.json"; systemctl daemon-reload 2>/dev/null || true; say "Bot removed."; exit 0; fi
@@ -368,8 +697,13 @@ users = old.get('users') or [{'name': 'me', 'key': key}]
 for i, u in enumerate(users):
     if not u.get('token'): u['token'] = tok if i == 0 else os.urandom(16).hex()
 sub = ('https://%s:%s' % (cdn, wsport)) if cdn else ('http://%s:%s' % (ip, rawport))
-c = {'users': users, 'public': dict({'addr': addr, 'name': (old.get('public') or {}).get('name') or 'VFall', 'sub': sub}, **{k: v for k, v in (old.get('public') or {}).items() if k in ('announce', 'support', 'renew') and v}),
-     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport}
+opub = dict(old.get('public') or {})
+if opub.get('sub') and not opub['sub'].startswith('http://') and not cdn: sub = opub['sub']  # a name set in the panel stays
+opub.update({'addr': addr, 'name': opub.get('name') or 'VFall', 'sub': sub})
+# what the panel set up (panel, cores, nodes, groups, tunnel, hosts…) stays; this script owns only the paths below
+c = {k: v for k, v in old.items() if k not in ('reality', 'raw', 'udp', 'quic', 'ws', 'dns')}
+c.update({'users': users, 'public': opub,
+     'reality': {'listen': ':' + port, 'dest': sni + ':443', 'sni': [sni], 'key': priv, 'sid': [sid]}, 'raw': ':' + rawport})
 if udpok == '1': c['udp'] = ':' + port
 if qkey: c['quic'] = {'listen': ':' + qport, 'key': qkey}
 if qkey and hop: c['quic']['hop'] = hop
