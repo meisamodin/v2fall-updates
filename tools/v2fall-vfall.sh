@@ -11,6 +11,9 @@
 #   bash v2fall-vfall.sh --quic-hop on   --v6 on   --sni-alt a.com,b.com   harder to block: QUIC over a port range,
 #        any address of the server's IPv6 /64, more cover sites the clients move to when one is blocked
 #
+#   bash v2fall-vfall.sh --all            everything at once: VFall, the web panel and every other protocol (VMess,
+#        Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, OpenVPN, L2TP/IKEv2, Telegram proxy); prints the panel's
+#        address, password and a QR to open it on the phone
 #   bash v2fall-vfall.sh                  again with no options: the same options; links and QR again (and an update)
 #   vfall                                 after installing, the short command: a menu of everything (vfall update,
 #                                         vfall panel url, vfall users, …)
@@ -31,6 +34,14 @@
 #        hosts, inbounds, the tunnel, bots' API…): prints its address and the admin's password
 #   bash v2fall-vfall.sh node [--join PANEL --key API_KEY]   make this server a node of a panel on another server
 #        (prints its API and key, or adds itself to the panel)
+#   bash v2fall-vfall.sh forward SERVER_IP [--ports 443,8443 | --all]   on an IRANIAN server: the simplest Iran
+#        relay; the kernel hands every connection (TCP and UDP) on those ports to the server abroad (iptables NAT)
+#   bash v2fall-vfall.sh gre PEER_IP --side iran|abroad   a GRE tunnel between the two servers (10.77.0.1 abroad,
+#        10.77.0.2 Iran); then on Iran: forward 10.77.0.1 --all (traffic between them rides the tunnel)
+#   bash v2fall-vfall.sh standby --main MAIN_IP --key KEY   this server keeps a copy of the main panel and takes over
+#        when the main is silent for 10 minutes (the key and the command are on the main panel: Settings › Backup)
+#   bash v2fall-vfall.sh probe --panel URL --key KEY   on an IRANIAN server: tells the panel every 10 minutes which
+#        paths open from this network (the command with its key is on the panel's «Reach from Iran» page)
 #   bash v2fall-vfall.sh tunnel [--look tls|ws|tcp] [--reverse IRAN_IP]   VFall's own Iran ⇄ abroad tunnel (prints the
 #        command for the Iranian server: … relay --server …); then «tunnel add IRAN_IP» puts it into every link
 #
@@ -43,6 +54,9 @@
 set -euo pipefail
 
 TOOLS="${TOOLS_URL:-https://github.com/meisamodin/v2fall-updates/raw/main/tools}"
+# the install counter: one tiny file of the «stats» release is downloaded on a new install, an update or a new web
+# panel, and GitHub counts the downloads; nothing about this server or anyone is sent
+counted() { [ "${V2F_TEST:-}" = 1 ] || (curl -fsSL -o /dev/null --max-time 8 "https://github.com/meisamodin/v2fall-updates/releases/download/stats/$1" >/dev/null 2>&1 &) ; }
 DIR="${VFALL_DIR:-/usr/local/v2fall-vfall}"
 CONF="$DIR/server.json"
 say() { printf '\033[1;36m%s\033[0m\n' "$*"; }
@@ -50,7 +64,10 @@ die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
 B="$DIR/vfall"
 
 if [ "${1:-}" = "uninstall" ]; then
-  systemctl disable --now v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk 2>/dev/null || true
+  systemctl disable --now v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk v2fall-probe 2>/dev/null || true
+  rm -f /etc/systemd/system/v2fall-probe.service
+  systemctl disable --now v2fall-forward v2fall-gre 2>/dev/null || true; ip link del vfgre 2>/dev/null || true
+  rm -f /etc/systemd/system/v2fall-forward.service /etc/systemd/system/v2fall-gre.service /usr/local/sbin/v2fall-forward /usr/local/sbin/v2fall-gre
   rm -f /usr/local/bin/vfall
   rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service /etc/systemd/system/v2fall-vfall-trunk.service
   systemctl daemon-reload 2>/dev/null || true
@@ -192,10 +209,14 @@ case "${1:-}" in
 
   vfall panel url        the web panel's address (https://IP:PORT/secret-path; the IP alone shows nothing, on purpose)
   vfall panel            turn the web panel on and print its address and password
-  vfall panel pass       a new password for the panel's admin
+  vfall panel pass       a new password for the panel's admin   (vfall panel open: clear the address allowlist)
   vfall users            every user with usage      vfall link NAME     a user's link and QR
   vfall adduser NAME --days 30 --gb 50              vfall renew NAME --days 30 --reset
   vfall deluser NAME     vfall import (from Marzban, PasarGuard, Marzneshin, 3x-ui)
+  vfall forward IP       (on an Iranian server) hand connections to the server abroad (kernel NAT, fastest)
+  vfall gre IP --side    a GRE tunnel between Iran and abroad; vfall tunnel: VFall's own encrypted tunnel
+  vfall all              add every protocol this server lacks (VMess, Trojan, Shadowsocks, Hysteria2, TUIC,
+                         WireGuard, OpenVPN, L2TP/IKEv2, Telegram proxy) to every user's subscription
   vfall update           update VFall, keeping every setting and user
   vfall logs             the last lines of VFall's log      vfall restart
   vfall uninstall        remove VFall
@@ -204,6 +225,126 @@ MENU
   logs) journalctl -u v2fall-vfall -n "${2:-40}" --no-pager; exit 0 ;;
   restart) systemctl restart v2fall-vfall && sleep 2 && { systemctl is-active --quiet v2fall-vfall && say "VFall restarted." || { journalctl -u v2fall-vfall -n 15 --no-pager | tail -15; die "VFall did not start."; }; }; exit 0 ;;
   update) shift ;;
+  standby) shift; SMAIN=""; SKEY=""; SAFTER=10
+    while [ $# -gt 0 ]; do case "$1" in --main) SMAIN="$2"; shift 2 ;; --key) SKEY="$2"; shift 2 ;; --after) SAFTER="$2"; shift 2 ;; off) SMAIN=off; shift ;; *) die "Unknown option $1" ;; esac; done
+    [ -s "$CONF" ] || die "Install VFall here first:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh)   then run this again."
+    if [ "$SMAIN" = off ]; then python3 -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c.pop("standby_of",None); json.dump(c,open(p,"w"),indent=1)' "$CONF"; reload; say "No longer a standby."; exit 0; fi
+    [[ "$SMAIN" =~ ^[0-9A-Za-z.:-]+$ ]] && [[ "$SKEY" =~ ^[A-Za-z0-9_-]{16,}$ ]] && [[ "$SAFTER" =~ ^[0-9]+$ ]] || die "bash $0 standby --main MAIN_IP --key KEY [--after 10]"
+    RAWP="$(python3 - "$CONF" "$SMAIN" "$SKEY" "$SAFTER" <<'PYEOF'
+import json, sys
+p, main, key, after = sys.argv[1:]
+c = json.load(open(p))
+checks = [main if ':' in main else main + ':443']
+c['standby_of'] = {'key': key, 'check': checks, 'after': int(after)}
+json.dump(c, open(p, 'w'), indent=1)
+print((c.get('raw') or ':24873').rsplit(':', 1)[1])
+PYEOF
+)" || exit 1
+    chmod 600 "$CONF"; reload; fwopen "$RAWP/tcp" 2>/dev/null || true
+    say "✅ This server is now the standby of $SMAIN (takes over after $SAFTER minutes of silence)."
+    echo "On the main panel (Settings › Backup › Standby server), the standby's address: http://$(myip | cut -d, -f1):$RAWP"
+    exit 0 ;;
+  forward) shift; FTO="${1:-}"; [ $# -gt 0 ] && shift; FPORTS=""; FALL=0
+    [ "$FTO" = off ] && { systemctl disable --now v2fall-forward 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-forward.service /usr/local/sbin/v2fall-forward; say "Forwarding off."; exit 0; }
+    while [ $# -gt 0 ]; do case "$1" in --ports) FPORTS="$2"; shift 2 ;; --all) FALL=1; shift ;; *) die "Unknown option $1" ;; esac; done
+    [[ "$FTO" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "bash $0 forward SERVER_IP [--ports 443,8443 | --all]   (SERVER_IP: the server abroad, or 10.77.0.1 over GRE)"
+    [ -n "$FPORTS" ] || [ "$FALL" = 1 ] || FPORTS="443,2053,2082,2083,2087,2096,8080,8388,8443,8444,24873,1194,51820"
+    [ -z "$FPORTS" ] || [[ "$FPORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--ports: numbers with commas"
+    SSHP="$(ss -Htlnp 2>/dev/null | awk '/sshd/ {n=split($4,a,":"); print a[n]; exit}')"; SSHP="${SSHP:-22}"
+    cat > /usr/local/sbin/v2fall-forward <<FWD
+#!/bin/sh
+# V2Fall: this Iranian server hands connections to $FTO (made by v2fall-vfall.sh forward)
+sysctl -qw net.ipv4.ip_forward=1
+iptables -t nat -N VF_FWD 2>/dev/null; iptables -t nat -F VF_FWD
+iptables -t nat -C PREROUTING -j VF_FWD 2>/dev/null || iptables -t nat -A PREROUTING -j VF_FWD
+iptables -t nat -C POSTROUTING -d $FTO -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -d $FTO -j MASQUERADE
+FWD
+    if [ "$FALL" = 1 ]; then
+      for pr in tcp udp; do echo "iptables -t nat -A VF_FWD -p $pr -m multiport ! --dports $SSHP -j DNAT --to-destination $FTO" >> /usr/local/sbin/v2fall-forward; done
+    else
+      for pr in tcp udp; do echo "iptables -t nat -A VF_FWD -p $pr -m multiport --dports $FPORTS -j DNAT --to-destination $FTO" >> /usr/local/sbin/v2fall-forward; done
+    fi
+    chmod 755 /usr/local/sbin/v2fall-forward
+    cat > /etc/systemd/system/v2fall-forward.service <<UNIT
+[Unit]
+Description=V2Fall forward to the server abroad
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v2fall-forward
+ExecStop=-/bin/sh -c 'iptables -t nat -F VF_FWD'
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload; systemctl enable v2fall-forward >/dev/null 2>&1; systemctl restart v2fall-forward || die "iptables refused (the lines above say why)"
+    MYIP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
+    say "✅ Connections on $( [ "$FALL" = 1 ] && echo "every port but SSH ($SSHP)" || echo "ports $FPORTS" ) go to $FTO."
+    echo "In the panel (Hosts), add this server's IP${MYIP:+ ($MYIP)} as a «Direct / relay» host; users' links take it at their next update. Off: bash $0 forward off"
+    exit 0 ;;
+  gre) shift; PEER="${1:-}"; [ $# -gt 0 ] && shift; SIDE=""
+    [ "$PEER" = off ] && { systemctl disable --now v2fall-gre 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-gre.service /usr/local/sbin/v2fall-gre; ip link del vfgre 2>/dev/null || true; say "GRE off."; exit 0; }
+    while [ $# -gt 0 ]; do case "$1" in --side) SIDE="$2"; shift 2 ;; *) die "Unknown option $1" ;; esac; done
+    [[ "$PEER" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && [[ "$SIDE" =~ ^(iran|abroad)$ ]] || die "bash $0 gre PEER_IP --side iran|abroad   (run it on both servers, each with the other's IP)"
+    ME="$(ip -4 route get "$PEER" | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    [ "$SIDE" = abroad ] && LOC=10.77.0.1 || LOC=10.77.0.2
+    cat > /usr/local/sbin/v2fall-gre <<GRE
+#!/bin/sh
+ip link del vfgre 2>/dev/null
+ip tunnel add vfgre mode gre remote $PEER local $ME ttl 255
+ip addr add $LOC/30 dev vfgre
+ip link set vfgre mtu 1436 up
+GRE
+    chmod 755 /usr/local/sbin/v2fall-gre
+    cat > /etc/systemd/system/v2fall-gre.service <<UNIT
+[Unit]
+Description=V2Fall GRE tunnel to $PEER
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v2fall-gre
+ExecStop=-/sbin/ip link del vfgre
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload; systemctl enable v2fall-gre >/dev/null 2>&1; systemctl restart v2fall-gre || die "The GRE tunnel did not come up"
+    command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow proto gre from "$PEER" >/dev/null 2>&1 || true
+    say "✅ GRE up: this side is $LOC."
+    if [ "$SIDE" = abroad ]; then echo "Now on the Iranian server: bash $0 gre $ME --side iran   then: bash $0 forward 10.77.0.1 --all"
+    else ping -c 2 -W 2 10.77.0.1 >/dev/null 2>&1 && say "The server abroad answers over the tunnel." || echo "No answer from 10.77.0.1 yet: run the gre command abroad too (and allow GRE in its firewall)."; echo "Then: bash $0 forward 10.77.0.1 --all"; fi
+    exit 0 ;;
+  probe) shift; PPANEL=""; PKEY=""
+    while [ $# -gt 0 ]; do case "$1" in --panel) PPANEL="$2"; shift 2 ;; --key) PKEY="$2"; shift 2 ;; off) PPANEL=off; shift ;; *) die "Unknown option $1" ;; esac; done
+    if [ "$PPANEL" = off ]; then systemctl disable --now v2fall-probe 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-probe.service; say "The probe is off."; exit 0; fi
+    [[ "$PPANEL" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] && [[ "$PKEY" =~ ^[A-Za-z0-9_-]{20,}$ ]] || die "bash $0 probe --panel https://IP:PORT/PATH --key KEY   (both from the panel's «Reach from Iran» page)"
+    mkdir -p "$DIR"
+    case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
+    say "Downloading VFall..."
+    curl -fL --connect-timeout 20 -o "$B.new" "$TOOLS/vfall-server-linux-$A" || die "Could not download VFall (is GitHub reachable from here?)"
+    chmod 755 "$B.new" && mv -f "$B.new" "$B"
+    cat > /etc/systemd/system/v2fall-probe.service <<UNIT
+[Unit]
+Description=V2Fall VFall probe (which paths open from this network)
+After=network-online.target
+[Service]
+ExecStart=$B probe -panel $PPANEL -key $PKEY
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
+UNIT
+    chmod 600 /etc/systemd/system/v2fall-probe.service
+    systemctl daemon-reload; systemctl enable --now v2fall-probe >/dev/null 2>&1; systemctl restart v2fall-probe; sleep 4
+    journalctl -u v2fall-probe -n 3 --no-pager 2>/dev/null | tail -3 || true
+    say "✅ The probe runs here; its results show on the panel within a few minutes. Off: bash $0 probe off"
+    exit 0 ;;
+  all) [ -s "$CONF" ] || die "VFall is not installed. Everything at once:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) --all"
+    say "Adding every protocol this server lacks (a few minutes: the cores download)…"
+    "$B" all-protocols -c "$CONF" || die "It did not work (the lines above say why)."
+    systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2
+    say "✅ Done. Every user's subscription now carries them all. If your provider has a firewall of its own, open the ports above there too."
+    exit 0 ;;
   tunnel) [ -s "$CONF" ] || die "VFall is not installed."
     # VFall's own Iran ⇄ abroad tunnel (no GRE, Rathole or other tools). On THIS server (abroad): the end that hands the
     # relay's connections to VFall's own ports. It prints the one command to run on the Iranian server.
@@ -355,7 +496,7 @@ PYEOF
     PPORT=""; PCERT=""; PKEY=""
     while [ $# -gt 0 ]; do case "$1" in --port) PPORT="$2"; shift 2 ;; --cert) PCERT="$2"; shift 2 ;; --key) PKEY="$2"; shift 2 ;; *) die "Unknown option $1" ;; esac; done
     [ -z "$PPORT" ] || [[ "$PPORT" =~ ^[0-9]{2,5}$ ]] || die "--port: a number"
-    case "$OP" in on|url|pass|2fa-off|off) ;; *) die "bash $0 panel [on|url|pass|2fa-off|off]" ;; esac
+    case "$OP" in on|url|pass|2fa-off|off|open) ;; *) die "bash $0 panel [on|url|pass|2fa-off|open|off]" ;; esac
     PASS=""; [ "$OP" = on ] || [ "$OP" = pass ] && PASS="$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 14)"
     HASH=""; [ -n "$PASS" ] && HASH="$(printf '%s\n' "$PASS" | "$B" panel-hash)"
     OUT="$(python3 - "$CONF" "$OP" "$PPORT" "$PCERT" "$PKEY" "$HASH" "$("$B" token)$("$B" token)" "$("$B" token)" <<'PYEOF'
@@ -377,6 +518,7 @@ if h:
     if main: main['hash'] = h
     else: adm.insert(0, {'user': 'admin', 'hash': h, 'sudo': True}); main = adm[0]
 if op == '2fa-off' and main: main.pop('totp', None)
+if op == 'open': p.pop('allow_ips', None)  # locked out by the address allowlist
 c['panel'] = p; json.dump(c, open(conf, 'w'), indent=1)
 print('%s %s %s %s' % (p['listen'].rsplit(':', 1)[1], p['path'], main['user'] if main else 'admin', 'new' if h else 'same'))
 PYEOF
@@ -384,15 +526,18 @@ PYEOF
     chmod 600 "$CONF"
     if [ "$OUT" = off ]; then systemctl restart v2fall-vfall 2>/dev/null || true; say "Panel off."; exit 0; fi
     read -r PP PPATH PUSER PNEW <<< "$OUT"
+    [ "$OP" = on ] && [ ! -e "$DIR/.panel-counted" ] && { counted vfall-panel; touch "$DIR/.panel-counted"; }
     [ "$PNEW" = new ] || PASS=""
     case "$OP" in
       on) fwopen "$PP/tcp"; systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2 ;;
       pass) reload ;;
       2fa-off) reload; say "2FA of $PUSER is off." ;;
+      open) reload; say "The panel answers every address again." ;;
     esac
     H="$(myip | cut -d, -f1)"; [ -z "$PCERT" ] || H="YOUR_DOMAIN"
     shortcmd
     say "Panel:  https://$H:$PP$PPATH"
+    [ "$OP" = url ] || [ "$OP" = on ] && { echo "Open it on your phone with this QR:"; qr "https://$H:$PP$PPATH"; }
     echo "(Open exactly this address, with https:// and the port; the IP alone shows nothing. Later: vfall panel url)"
     [ -n "$PASS" ] && { echo "User:   $PUSER"; echo "Pass:   $PASS"; echo "(Change it in the panel: Settings › My account. Keep the address secret: it is the panel's lock too.)"; }
     [ -z "$PASS" ] && echo "User:   $PUSER   (password unchanged; a new one: bash $0 panel pass)"
@@ -653,6 +798,7 @@ while [ $# -gt 0 ]; do
     --quic-hop) QHOP="$2"; shift 2 ;;   # on | off | 30000-32000: QUIC connections spread over a UDP port range
     --v6) V6="$2"; shift 2 ;;           # on | off: connections may go to any address of this server's IPv6 /64
     --sni-alt) SNIALT="$2"; shift 2 ;;  # a.com,b.com: more cover sites; clients move to the next when one is blocked
+    --all) ALL=1; shift ;;               # the web panel and every other protocol too
     *) die "Unknown option $1" ;;
   esac
 done
@@ -686,6 +832,7 @@ if [ "${V2F_TEST:-}" != 1 ]; then
   fi
 fi
 echo "$SAVED_OPTS" > "$DIR/opts"
+[ -s "$CONF" ] && WASHERE=1 || WASHERE=0
 
 if [ "${V2F_TEST:-}" != 1 ]; then
   say "Downloading VFall..."
@@ -833,6 +980,7 @@ systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 15 -
 [ -z "$CDN" ] || echo "CDN path: $CDN must be on Cloudflare with the orange cloud and SSL/TLS mode «Full» (it uses port $WSPORT)."
 [ -z "$DNSZ" ] || echo "DNS path: $DNSZ needs an NS record pointing to a name whose A record is this server."
 shortcmd
+[ "$WASHERE" = 1 ] && counted vfall-update || counted vfall-install
 links
 if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("panel") else 1)' "$CONF" 2>/dev/null; then
   say "Web panel: vfall panel url   (the IP alone shows nothing: the panel has its own port and a secret path)"
@@ -840,3 +988,8 @@ else
   say "Web panel (users, plans, nodes, bots…): vfall panel"
 fi
 echo "Every command: vfall"
+if [ "${ALL:-}" = 1 ] && [ "${V2F_TEST:-}" != 1 ]; then
+  echo; say "Every other protocol (a few minutes: the cores download)…"
+  "$B" all-protocols -c "$CONF" || echo "(some did not install; the panel's Inbounds page can try again)"
+  echo; bash "$DIR/vfall.sh" panel on
+fi
