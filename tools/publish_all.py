@@ -2,6 +2,7 @@
 """Publish a stable V2Fall build: sign APKs from the newest draft build-N release, replace download/,
 split into parts, commit, then write latest.json + experimental/latest.json (copy, stable:true).
 usage: publish_all.py VERSION NOTES_FA NOTES_EN"""
+import time
 import sys, os, re, json, subprocess, hashlib, glob, shutil, datetime
 # The signer lives here (tools/apksign.py); only the key is outside the repo. Always sign with THIS tool: it
 # re-compresses deterministically, and switching signers between releases makes every file "changed", so the
@@ -172,10 +173,20 @@ for k, newname, oldname in (('windows', f'V2Fall-{V}-Windows-x64-portable.zip', 
         if size > min(15_000_000, full * 0.6): os.remove(dp); continue
         DELTA[k] = {'from': '', 'fromv': old['version'], 'file': dn, 'sha256': hashlib.sha256(open(dp, 'rb').read()).hexdigest(), 'size': size}
     except Exception as e: print('desktop delta', k, 'skipped:', e)
+def sync_push():
+    # other jobs (the shorts queue, the site) may push while this runs: rebase onto them and try again
+    for i in range(5):
+        sh('git', '-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com', 'pull', '-q', '--rebase', cwd=U)
+        if subprocess.run(['git', 'push', '-q'], cwd=U).returncode == 0:
+            return
+        time.sleep(10 + 10 * i)
+    raise SystemExit('push failed five times')
+
+
 sh('git', 'add', '-A', 'download', cwd=U)
 sh('git', '-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com', 'commit', '-qm',
    f'V2Fall {V}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01WgJmrnMdYo7ybEAikyer79', cwd=U)
-sh('git', 'pull', '-q', '--rebase', cwd=U); sh('git', 'push', '-q', cwd=U)
+sync_push()
 sha = sh('git', 'rev-parse', 'HEAD', cwd=U, out=True).strip()
 
 def ent(k, f):
@@ -205,5 +216,5 @@ json.dump(e, open(f'{U}/experimental/latest.json', 'w'), ensure_ascii=False, ind
 sh('git', 'add', 'latest.json', 'experimental/latest.json', cwd=U)
 sh('git', '-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com', 'commit', '-qm',
    f'V2Fall {V}: manifest (stable and experimental)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01WgJmrnMdYo7ybEAikyer79', cwd=U)
-sh('git', 'pull', '-q', '--rebase', cwd=U); sh('git', 'push', '-q', cwd=U)
+sync_push()
 print('DONE', V, vcode, sha)
