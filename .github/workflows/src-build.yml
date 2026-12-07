@@ -212,7 +212,7 @@ jobs:
           # VFall: V2Fall's own protocol (tools/vfall) — the client helper for every platform + the server for v2fall-vfall.sh
           (cd tools/vfall && rm -f go.sum && go mod tidy && go vet ./... && go test -count=1 .)
           helper tools/vfall . libvfall.so vfall
-          for a in amd64 arm64; do (cd tools/vfall && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/vfall-server-linux-$a" .); done
+          for a in amd64 arm64; do (cd tools/vfall && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -tags vfdb -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/vfall-server-linux-$a" .); done
           # VFall for home routers (OpenWrt, v2fall-openwrt.sh): small flash, so packed with UPX; the plain one beside it
           # for the few MIPS kernels that cannot run packed programs
           sudo apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
