@@ -1,0 +1,27 @@
+name: Install counter
+# How many VFall servers were installed: the installer downloads one tiny file of the «stats» release on a new
+# install, one on an update and one when the web panel is turned on; GitHub counts the downloads. Nothing about anyone
+# is sent or kept. Run it to see the numbers (and to make the release the first time).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+permissions:
+  contents: write
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          R=${{ github.repository }}
+          if ! gh release view stats -R $R >/dev/null 2>&1; then
+            for n in vfall-install vfall-update vfall-panel; do echo "counted, nothing else" > $n; done
+            gh release create stats -R $R --title "Install counter" --latest=false \
+              --notes "Tiny files the VFall installer downloads once per new install, update and web panel; GitHub counts the downloads. Nothing about anyone is sent or kept." \
+              vfall-install vfall-update vfall-panel
+          fi
+          echo "## VFall" >> $GITHUB_STEP_SUMMARY
+          gh api repos/$R/releases/tags/stats --jq '.assets[] | "- \(.name): \(.download_count)"' | tee -a $GITHUB_STEP_SUMMARY
