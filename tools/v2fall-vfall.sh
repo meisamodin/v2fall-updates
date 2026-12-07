@@ -12,6 +12,8 @@
 #        any address of the server's IPv6 /64, more cover sites the clients move to when one is blocked
 #
 #   bash v2fall-vfall.sh                  again with no options: the same options; links and QR again (and an update)
+#   vfall                                 after installing, the short command: a menu of everything (vfall update,
+#                                         vfall panel url, vfall users, …)
 #   bash v2fall-vfall.sh link [name]      a user's subscription address and link again
 #   bash v2fall-vfall.sh users            every user with usage, limits and subscription address
 #   bash v2fall-vfall.sh adduser NAME [--days 30] [--gb 50] [--devices 2] [--mbps 20]
@@ -49,10 +51,25 @@ B="$DIR/vfall"
 
 if [ "${1:-}" = "uninstall" ]; then
   systemctl disable --now v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk 2>/dev/null || true
+  rm -f /usr/local/bin/vfall
   rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service /etc/systemd/system/v2fall-vfall-trunk.service
   systemctl daemon-reload 2>/dev/null || true
   say "VFall removed."; exit 0
 fi
+
+# the short command «vfall»: always the latest script, or the copy here when GitHub can't be reached
+shortcmd() { [ "${V2F_TEST:-}" != 1 ] || return 0
+  curl -fsSL --connect-timeout 15 "$TOOLS/v2fall-vfall.sh" -o "$DIR/vfall.sh.new" 2>/dev/null && mv -f "$DIR/vfall.sh.new" "$DIR/vfall.sh" || rm -f "$DIR/vfall.sh.new"
+  cat > /usr/local/bin/vfall <<SHORT
+#!/bin/sh
+# VFall's short command (v2fall-vfall.sh): «vfall» alone shows the menu
+T="\$(mktemp)"
+if curl -fsSL --connect-timeout 10 "$TOOLS/v2fall-vfall.sh" -o "\$T" 2>/dev/null && [ -s "\$T" ]; then mv -f "\$T" "$DIR/vfall.sh"; else rm -f "\$T"; fi
+[ \$# -gt 0 ] || set -- menu
+exec bash "$DIR/vfall.sh" "\$@"
+SHORT
+  chmod 755 /usr/local/bin/vfall
+}
 
 myip() { [ -s "$DIR/addr" ] && { cat "$DIR/addr"; return; }
   curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}'; }
@@ -165,6 +182,28 @@ UNIT
 fwopen() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active" && for x in "$@"; do ufw allow "$x" >/dev/null; done; return 0; }
 
 case "${1:-}" in
+  menu|help|-h|--help)
+    say "VFall — the short command"
+    if [ -s "$CONF" ]; then
+      systemctl is-active --quiet v2fall-vfall 2>/dev/null && echo "State:  running" || echo "State:  NOT running (vfall logs)"
+      python3 -c 'import json,sys; p=json.load(open(sys.argv[1])).get("panel"); print("Panel:  on, port " + p["listen"].rsplit(":",1)[1] + "   (its address: vfall panel url)" if p else "Panel:  off   (turn it on: vfall panel)")' "$CONF" 2>/dev/null || true
+    else echo "VFall is not installed here yet: vfall update"; fi
+    cat <<'MENU'
+
+  vfall panel url        the web panel's address (https://IP:PORT/secret-path; the IP alone shows nothing, on purpose)
+  vfall panel            turn the web panel on and print its address and password
+  vfall panel pass       a new password for the panel's admin
+  vfall users            every user with usage      vfall link NAME     a user's link and QR
+  vfall adduser NAME --days 30 --gb 50              vfall renew NAME --days 30 --reset
+  vfall deluser NAME     vfall import (from Marzban, PasarGuard, Marzneshin, 3x-ui)
+  vfall update           update VFall, keeping every setting and user
+  vfall logs             the last lines of VFall's log      vfall restart
+  vfall uninstall        remove VFall
+MENU
+    exit 0 ;;
+  logs) journalctl -u v2fall-vfall -n "${2:-40}" --no-pager; exit 0 ;;
+  restart) systemctl restart v2fall-vfall && sleep 2 && { systemctl is-active --quiet v2fall-vfall && say "VFall restarted." || { journalctl -u v2fall-vfall -n 15 --no-pager | tail -15; die "VFall did not start."; }; }; exit 0 ;;
+  update) shift ;;
   tunnel) [ -s "$CONF" ] || die "VFall is not installed."
     # VFall's own Iran ⇄ abroad tunnel (no GRE, Rathole or other tools). On THIS server (abroad): the end that hands the
     # relay's connections to VFall's own ports. It prints the one command to run on the Iranian server.
@@ -352,7 +391,9 @@ PYEOF
       2fa-off) reload; say "2FA of $PUSER is off." ;;
     esac
     H="$(myip | cut -d, -f1)"; [ -z "$PCERT" ] || H="YOUR_DOMAIN"
+    shortcmd
     say "Panel:  https://$H:$PP$PPATH"
+    echo "(Open exactly this address, with https:// and the port; the IP alone shows nothing. Later: vfall panel url)"
     [ -n "$PASS" ] && { echo "User:   $PUSER"; echo "Pass:   $PASS"; echo "(Change it in the panel: Settings › My account. Keep the address secret: it is the panel's lock too.)"; }
     [ -z "$PASS" ] && echo "User:   $PUSER   (password unchanged; a new one: bash $0 panel pass)"
     [ -z "$PCERT" ] && echo "The browser warns about the certificate the first time (it is this server's own): choose «Advanced › Proceed». With a domain: panel on --cert /path/fullchain.pem --key /path/privkey.pem"
@@ -791,4 +832,11 @@ sleep 2
 systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 15 --no-pager 2>/dev/null | tail -15; die "VFall did not start (the lines above say why). Send them to us, or try another port: --port 2053"; }
 [ -z "$CDN" ] || echo "CDN path: $CDN must be on Cloudflare with the orange cloud and SSL/TLS mode «Full» (it uses port $WSPORT)."
 [ -z "$DNSZ" ] || echo "DNS path: $DNSZ needs an NS record pointing to a name whose A record is this server."
+shortcmd
 links
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("panel") else 1)' "$CONF" 2>/dev/null; then
+  say "Web panel: vfall panel url   (the IP alone shows nothing: the panel has its own port and a secret path)"
+else
+  say "Web panel (users, plans, nodes, bots…): vfall panel"
+fi
+echo "Every command: vfall"
