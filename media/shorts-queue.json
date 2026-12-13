@@ -15,6 +15,51 @@
  ],
  "items": [
   {
+   "file": "VFall-guide-inusage.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: مصرف به تفکیک اینباند — کدام کانفیگ واقعاً مصرف می‌شود",
+   "description": "مصرف به تفکیک اینباند\nکدام کانفیگ واقعاً مصرف می‌شود\n\n۱. آمار: مصرف هر اینباند\n   هر روز جدا، تا ۳۰ روز\n   VFall، Xray، sing-box، WireGuard، OpenVPN…\n   سهم هر کدام از کل\n۲. رنگ: هر اینباند یک رنگ\n   روی مربع رنگی کنار اسمش بزن\n   رنگ در نمودار ذخیره می‌شود\n   همه‌ی ادمین‌ها همان را می‌بینند\n۳. بازه: ۷، ۱۴ یا ۳۰ روز\n   اینباند بی‌مصرف را پیدا کن\n   پرمصرف‌ها را قوی‌تر کن\n   با آپدیت پنل شمارش شروع می‌شود\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,پاسارگارد,مرزبان"
+  },
+  {
+   "file": "VFall-guide-migrate.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: انتقال از پاسارگارد، مرزبان و سنایی — کاربرها، اینباندها و روتینگ با یک کلیک",
+   "description": "انتقال از پاسارگارد، مرزبان و سنایی\nکاربرها، اینباندها و روتینگ با یک کلیک\n\n۱. کاربرها: کاربرها با آدرس پنل\n   پاسارگارد، مرزبان، مرزنشین، رمناویو، سنایی\n   حجم و روز باقی‌مانده می‌آید\n   لینک اشتراک قبلی کار می‌کند\n۲. هسته: اینباندها و روتینگ هم\n   VLESS، VMess، Trojan، Shadowsocks\n   همان کلیدها و همان پورت‌ها\n   اوت‌باندها و قانون‌های روتینگ هم\n۳. کپی: یا کانفیگ را بچسبان\n   کانفیگ هسته را از هر پنلی کپی کن\n   پیش‌نمایش، بعد «ساختن اینباندها»\n   چیزی از قبل پاک نمی‌شود\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,پاسارگارد,مرزبان"
+  },
+  {
+   "file": "VFall-guide-userlinks.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: لینک بیرونی و انتقال حجم — اشتراک دیگر در اشتراک کاربر",
+   "description": "لینک بیرونی و انتقال حجم\nاشتراک‌های دیگر در اشتراک کاربر؛ حجم و روز از یک کاربر به دیگری\n\n۱. لینک: کانفیگ‌های خودت\n   vless، vmess، trojan، ss، hy2\n   با اسم دلخواه در برنامه\n   داخل همان لینک اشتراک\n۲. اشتراک: اشتراک یک سرویس دیگر\n   لینک ساب سرویس دیگر را بده\n   سرور هر ۳۰ دقیقه آن را می‌گیرد\n   کاربر یک لینک برای همه دارد\n۳. انتقال: حجم و روز به کاربر دیگر\n   منوی کاربر › انتقال\n   بیشتر از باقی‌مانده نمی‌شود\n   برای خانواده یا گوشی تازه\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,پاسارگارد,مرزبان"
+  },
+  {
+   "file": "VFall-guide-balancer.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: بالانسر و اوت‌باند HTTPS — ترافیک بین چند خروجی، سریع‌ترین اول",
+   "description": "بالانسر و اوت‌باند HTTPS\nترافیک بین چند خروجی، سریع‌ترین اول\n\n۱. خروجی‌ها: چند خروجی\n   لینک vless، trojan و…\n   پروکسی socks، http و https با TLS\n   هر کدام یک اسم\n۲. بالانسر: بقیه‌ی ترافیک روی بالانسر\n   هر دقیقه سریع‌ترین انتخاب می‌شود\n   یکی قطع شد، بقیه کار می‌کنند\n   با WARP هم پخش می‌شود\n۳. قانون: یک سایت روی بالانسر\n   مثلاً ChatGPT از سریع‌ترین خروجی\n   سایت‌های ایرانی مسدود\n   بقیه مستقیم\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,پاسارگارد,مرزبان"
+  },
+  {
+   "file": "VFall-guide-paneladdr.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: آدرس پنل، نام نماینده و حذف کامل — خبر آپدیت و حذف تمیز",
+   "description": "آدرس پنل، نام نماینده و حذف کامل\nپورت و مسیر پنل از خود پنل، خبر آپدیت و حذف تمیز\n\n۱. آدرس: پورت و مسیر پنل\n   تنظیمات › آدرس خود پنل\n   مسیر فوراً، پورت با چند ثانیه ری‌استارت\n   یا: vfall panel port 3000\n۲. آپدیت: آپدیت تازه؟ خبرت می‌کند\n   کنار اسم پنل: «آپدیت موجود»\n   یک دستور: vfall update\n   چیزی خودکار عوض نمی‌شود\n۳. نماینده: تغییر نام نماینده\n   کاربرها و کلیدهایش با او می‌آیند\n   از این به بعد با اسم تازه وارد می‌شود\n   بیشتر › ادمین‌ها\n۴. حذف: حذف کامل با یک دستور\n   vfall uninstall\n   اول بکاپ در /root، بعد همه‌چیز\n   برگشت: vfall restore\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,پاسارگارد,مرزبان"
+  },
+  {
    "date": "2026-11-30",
    "file": "V2Fall-short-timed.mp4",
    "caption": "⏰ VPN خودش سر ساعت وصل شه؟\n\nمثلاً روزهای کاری ساعت ۸ وصل، شب‌ها قطع؛ روی اندروید حتی با برنامهٔ بسته\n\n۱. ابزارها › اتصال هوشمند\n۲. «اتصال زمان‌دار» را روشن کن\n۳. ساعت و روزها را بچین؛ + ساعت وصل / + ساعت قطع\n\nهمه‌چیز فقط روی گوشی خودت می‌ماند.\n\nآموزش‌های بیشتر: @v2fall · دانلود رایگان: v2fall.com",
