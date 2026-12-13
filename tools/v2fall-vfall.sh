@@ -98,6 +98,171 @@ qr() { command -v qrencode >/dev/null || { [ "${V2F_TEST:-}" = 1 ] || apt-get in
 reload() { [ "${V2F_TEST:-}" = 1 ] && { pkill -HUP -f "$B server" 2>/dev/null || true; return 0; }
   systemctl reload v2fall-vfall 2>/dev/null || systemctl restart v2fall-vfall; }
 
+# ---- the doctor: everything that has stopped installs or connections on real servers, found and fixed by itself ----
+#   pre   before an install: root, apt locks and half-done upgrades, missing tools, DNS, the clock, the disk, swap, GitHub
+#   post  after an install or update: the service, the panel, ports in the firewalls, kernel settings, reachability
+#   full  both (vfall doctor)
+D_FIX=0; D_WARN=0
+dok()  { printf '  \033[1;32m✔\033[0m %s\n' "$*"; }
+dfix() { printf '  \033[1;33m🔧\033[0m %s\n' "$*"; D_FIX=$((D_FIX+1)); }
+dwarn(){ printf '  \033[1;31m⚠\033[0m %s\n' "$*"; D_WARN=$((D_WARN+1)); }
+apt_ok() { # wait for another apt (unattended upgrades on a new VPS) and finish a half-done dpkg
+  command -v apt-get >/dev/null || return 0
+  local i=0
+  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1; do
+    [ $i -eq 0 ] && echo "  … another package install is running (often the server's first automatic update); waiting for it"
+    i=$((i+1)); sleep 5; [ $i -gt 60 ] && { dwarn "apt stayed busy for 5 minutes: reboot the server and run this again"; return 1; }
+  done
+  if dpkg --audit 2>/dev/null | grep -q .; then DEBIAN_FRONTEND=noninteractive dpkg --configure -a >/dev/null 2>&1 && dfix "a half-finished package install was completed (dpkg --configure -a)"; fi
+  return 0
+}
+need() { # command, package
+  command -v "$1" >/dev/null && return 0
+  apt_ok || return 1
+  { DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$2" >/dev/null 2>&1 || { apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$2" >/dev/null 2>&1; }; } && dfix "installed $2" || dwarn "could not install $2 (apt-get install $2)"
+}
+d_dns() {
+  getent hosts github.com >/dev/null 2>&1 && return 0
+  ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 || curl -s -o /dev/null --max-time 5 https://1.1.1.1 || { dwarn "this server has no internet at all (no answer from 1.1.1.1)"; return; }
+  if [ -e /run/systemd/resolve/stub-resolv.conf ]; then
+    mkdir -p /etc/systemd/resolved.conf.d; printf '[Resolve]\nDNS=1.1.1.1 8.8.8.8\nFallbackDNS=9.9.9.9\n' > /etc/systemd/resolved.conf.d/v2fall.conf
+    systemctl restart systemd-resolved 2>/dev/null
+  else
+    cp -f /etc/resolv.conf /etc/resolv.conf.v2fall-bak 2>/dev/null; printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
+  fi
+  getent hosts github.com >/dev/null 2>&1 && dfix "the server could not resolve names: public DNS added" || dwarn "the server cannot resolve names and public DNS did not help (no internet on this server?)"
+}
+d_clock() {
+  local web now off
+  web=$(curl -sI --max-time 8 https://www.cloudflare.com 2>/dev/null | awk -F': ' 'tolower($1)=="date"{print $2}' | tr -d '\r' || true)
+  [ -n "$web" ] || return 0
+  now=$(date -u +%s); off=$(( $(date -u -d "$web" +%s 2>/dev/null || echo "$now") - now )); off=${off#-}
+  if [ "$off" -gt 30 ]; then timedatectl set-ntp true 2>/dev/null; date -u -s "$web" >/dev/null 2>&1 && dfix "the clock was ${off}s off (REALITY and TLS fail on a wrong clock): set, and NTP turned on"
+  else dok "the clock"; fi
+}
+d_disk() {
+  local p; p=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
+  [ "${p:-0}" -lt 90 ] && { dok "disk ($p% used)"; return; }
+  journalctl --vacuum-size=100M >/dev/null 2>&1; apt-get clean >/dev/null 2>&1
+  ls -1t "$DIR"/backups/vfall-*.json 2>/dev/null | tail -n +4 | xargs -r rm -f
+  dfix "the disk was $p% full: old logs, package caches and old backups cleared (now $(df -P / | awk 'NR==2{print $5}'))"
+}
+d_swap() { # a 512 MB–1 GB VPS runs out of memory while cores download and start
+  local mem; mem=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+  [ "$mem" -ge 1500 ] && return 0
+  swapon --show 2>/dev/null | grep -q . && return 0
+  [ "$(df -P / | awk 'NR==2{print $4}')" -gt 1500000 ] || return 0
+  { fallocate -l 1G /swapfile-v2fall 2>/dev/null || dd if=/dev/zero of=/swapfile-v2fall bs=1M count=1024 status=none; } && chmod 600 /swapfile-v2fall && mkswap /swapfile-v2fall >/dev/null && swapon /swapfile-v2fall \
+    && { grep -q swapfile-v2fall /etc/fstab || echo '/swapfile-v2fall none swap sw 0 0' >> /etc/fstab; dfix "only ${mem} MB of memory and no swap: 1 GB of swap added"; }
+}
+d_github() {
+  curl -fsI --max-time 10 https://github.com >/dev/null 2>&1 && { dok "GitHub reachable"; return 0; }
+  dwarn "this server cannot reach github.com: downloads (VFall, the cores) fail. Some providers block it; check the provider's firewall, or use another server"
+}
+d_ports() { # name port proto lines of every listener VFall should have
+  python3 - "$CONF" <<'PYEOF' 2>/dev/null
+import json, sys
+c = json.load(open(sys.argv[1]))
+def port(l):
+    try: return int(str(l).rsplit(':', 1)[1])
+    except Exception: return 0
+out = []
+r = c.get('reality') or {}
+if r.get('listen'): out.append(('REALITY', port(r['listen']), 'tcp'))
+if c.get('udp'): out.append(('UDP path', port(c['udp']), 'udp'))
+if (c.get('quic') or {}).get('listen'): out.append(('QUIC', port(c['quic']['listen']), 'udp'))
+if c.get('raw'): out.append(('raw', port(c['raw']), 'tcp'))
+if (c.get('ws') or {}).get('listen'): out.append(('CDN', port(c['ws']['listen']), 'tcp'))
+p = c.get('panel') or {}
+if p.get('listen'): out.append(('panel', port(p['listen']), 'tcp'))
+for x in (c.get('xray') or {}).get('inbounds') or []:
+    if not x.get('disabled'): out.append(('Xray ' + x.get('tag', ''), x.get('port', 0), 'both' if x.get('protocol') == 'shadowsocks' else 'tcp'))
+h = c.get('hysteria') or {}
+if h and not h.get('disabled') and h.get('port'): out.append(('Hysteria2', h['port'], 'udp'))
+for x in (c.get('singbox') or {}).get('inbounds') or []:
+    if not x.get('disabled'): out.append(('sing-box ' + x.get('tag', ''), x.get('port', 0), 'udp' if x.get('protocol') == 'tuic' else 'tcp'))
+w = c.get('wg') or {}
+if w and not w.get('disabled') and w.get('port'): out.append(('WireGuard', w['port'], 'udp'))
+o = c.get('ovpn') or {}
+if o and not o.get('disabled') and o.get('port'): out.append(('OpenVPN', o['port'], o.get('proto') or 'udp'))
+o = c.get('cisco') or {}
+if o and not o.get('disabled') and o.get('port'): out.append(('Cisco', o['port'], 'both'))
+if (c.get('ipsec') or {}) and not (c.get('ipsec') or {}).get('disabled'): out += [('IPsec', 500, 'udp'), ('IPsec', 4500, 'udp')]
+t = c.get('tunnel') or {}
+if t.get('listen'):
+    out.append(('tunnel', port(t['listen']), 'tcp'))
+    if t.get('look') == 'multi': out.append(('tunnel', port(t['listen']) + 1, 'tcp'))
+for n, pt, pr in out:
+    if pt: print(n.replace(' ', '_'), pt, pr)
+PYEOF
+}
+d_firewall() { # every port of this server open in ufw, firewalld and a DROP-by-default iptables
+  [ -s "$CONF" ] || return 0
+  local n pt pr opened=0
+  while read -r n pt pr; do
+    for q in $( [ "$pr" = both ] && echo "tcp udp" || echo "$pr" ); do
+      if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active" && ! ufw status 2>/dev/null | grep -qE "^$pt/$q|^$pt "; then ufw allow "$pt/$q" >/dev/null 2>&1 && opened=$((opened+1)); fi
+      if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1 && ! firewall-cmd --query-port="$pt/$q" >/dev/null 2>&1; then firewall-cmd --permanent --add-port="$pt/$q" >/dev/null 2>&1 && opened=$((opened+1)); fi
+      if iptables -S INPUT 2>/dev/null | head -1 | grep -q -- "-P INPUT DROP" && ! iptables -C INPUT -p "$q" --dport "$pt" -j ACCEPT 2>/dev/null; then iptables -I INPUT -p "$q" --dport "$pt" -j ACCEPT 2>/dev/null && opened=$((opened+1)); fi
+    done
+  done < <(d_ports)
+  command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1 && [ $opened -gt 0 ] && firewall-cmd --reload >/dev/null 2>&1
+  [ $opened -gt 0 ] && dfix "$opened port(s) were closed in this server's firewall: opened" || dok "this server's firewall"
+}
+d_kernel() {
+  [ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null)" = 1 ] || { sysctl -qw net.ipv4.ip_forward=1 2>/dev/null; echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/91-v2fall-forward.conf; dfix "IP forwarding was off (WireGuard, OpenVPN, L2TP and forwards need it): on"; }
+  local cc; cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)
+  if [ "$cc" != bbr ]; then modprobe tcp_bbr 2>/dev/null; if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+    printf 'net.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n' > /etc/sysctl.d/92-v2fall-bbr.conf; sysctl -q -p /etc/sysctl.d/92-v2fall-bbr.conf 2>/dev/null && dfix "BBR was off ($cc): on, faster on long routes"; fi; fi
+}
+d_service() {
+  [ -s "$CONF" ] || return 0
+  if ! systemctl is-active --quiet v2fall-vfall; then
+    systemctl restart v2fall-vfall 2>/dev/null; sleep 3
+    if systemctl is-active --quiet v2fall-vfall; then dfix "VFall was not running: started"
+    else
+      journalctl -u v2fall-vfall -n 8 --no-pager 2>/dev/null | tail -8
+      dwarn "VFall does not start (the lines above say why); vfall logs shows more"
+      return
+    fi
+  else dok "VFall is running"; fi
+  # every listener answering; a port another program holds is named
+  local n pt pr who bad=0
+  while read -r n pt pr; do
+    [ "$pr" = udp ] && continue
+    if ! ss -Hltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$pt\$"; then bad=$((bad+1)); continue; fi
+    who=$(ss -Hltnp 2>/dev/null | awk -v p=":$pt\$" '$4 ~ p {print $6}' | grep -o '"[^"]*"' | head -1 | tr -d '"')
+    case "$who" in ""|vfall|xray|sing-box|hysteria|mtg|ocserv|openvpn) ;; *) dwarn "port $pt (${n//_/ }) is held by «$who», not VFall: stop it or give that inbound another port";; esac
+  done < <(d_ports)
+  if [ $bad -gt 0 ]; then systemctl restart v2fall-vfall; sleep 3; dfix "$bad listener(s) did not answer: VFall restarted"; fi
+}
+d_reach() { # the panel from outside: works here but not from the internet = the provider's own firewall
+  [ -s "$CONF" ] || return 0
+  local pp pa ip
+  pp=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])).get("panel") or {}; print((p.get("listen") or ":").rsplit(":",1)[1], p.get("path",""))' "$CONF" 2>/dev/null) || return 0
+  read -r pp pa <<< "$pp"; [ -n "$pp" ] || return 0
+  ip=$(myip | cut -d, -f1); [ -n "$ip" ] || return 0
+  if curl -sk -o /dev/null --max-time 6 "https://127.0.0.1:$pp$pa/" ; then
+    if curl -sk -o /dev/null --max-time 8 "https://$ip:$pp$pa/"; then dok "the panel answers on https://$ip:$pp (the address: vfall panel url)"
+    else dwarn "the panel works on this server but not from the internet: open TCP port $pp in your provider's own firewall (its website: Firewall / Security group)"; fi
+  fi
+  command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active" && ! ufw status | grep -qE "^(22|ssh)" && { ufw allow 22/tcp >/dev/null; dfix "SSH (22) was not allowed in ufw: allowed, so you are not locked out"; }
+}
+doctor() { # pre | post | full
+  set +e +o pipefail # a check that fails is a finding, not the end of the install
+  D_FIX=0; D_WARN=0
+  [ "$1" = post ] || { say "Checking this server…"; [ "$(id -u)" = 0 ] || die "Run as root (sudo -i first)."
+    grep -qiE 'ubuntu|debian' /etc/os-release 2>/dev/null || dwarn "this is not Ubuntu or Debian: VFall is tested on Ubuntu 20.04+ and Debian 11+"
+    apt_ok; need curl curl; need python3 python3; need ss iproute2; need openssl openssl; need iptables iptables; need fuser psmisc
+    [ -s /etc/ssl/certs/ca-certificates.crt ] || need update-ca-certificates ca-certificates
+    d_dns; d_clock; d_disk; d_swap; d_github
+    ip -4 route get 1.1.1.1 >/dev/null 2>&1 || dwarn "this server has no IPv4 route: IPv6-only servers are not reachable from most Iranian networks"; }
+  [ "$1" = pre ] || { [ "$1" = full ] && say "Checking VFall…"; d_service; d_firewall; d_kernel; d_reach; [ -x /usr/local/bin/vfall ] || { shortcmd; dfix "the short command «vfall» was missing: made"; }; }
+  if [ $D_FIX -eq 0 ] && [ $D_WARN -eq 0 ]; then dok "everything is fine"
+  else echo "  fixed: $D_FIX   needs you: $D_WARN"; fi
+  set -e -o pipefail
+}
+
 jsonget() { python3 -c 'import json,sys
 d = json.load(sys.stdin)
 for k in sys.argv[1:]:
@@ -222,10 +387,12 @@ case "${1:-}" in
                          WireGuard, OpenVPN, L2TP/IKEv2, Telegram proxy) to every user's subscription
   vfall update           update VFall, keeping every setting and user
   vfall logs             the last lines of VFall's log      vfall restart
+  vfall doctor           check this server and fix by itself whatever stops installs or connections
   vfall uninstall        remove VFall
 MENU
     exit 0 ;;
   logs) journalctl -u v2fall-vfall -n "${2:-40}" --no-pager; exit 0 ;;
+  doctor|fix) doctor full; exit 0 ;;
   restart) systemctl restart v2fall-vfall && sleep 2 && { systemctl is-active --quiet v2fall-vfall && say "VFall restarted." || { journalctl -u v2fall-vfall -n 15 --no-pager | tail -15; die "VFall did not start."; }; }; exit 0 ;;
   update) shift ;;
   standby) shift; SMAIN=""; SKEY=""; SAFTER=10
@@ -895,6 +1062,7 @@ done
 [ -z "${SNIALT:-}" ] || [[ "$SNIALT" =~ ^[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+){0,5}$ ]] || die "Bad --sni-alt (up to 6 names, with commas)"
 [ "${V2F_TEST:-}" = 1 ] || [ "$(id -u)" = 0 ] || die "Run as root."
 case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
+[ "${V2F_TEST:-}" = 1 ] || doctor pre
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
 mkdir -p "$DIR"; chmod 700 "$DIR"
 UDPOK=1
@@ -919,7 +1087,10 @@ echo "$SAVED_OPTS" > "$DIR/opts"
 
 if [ "${V2F_TEST:-}" != 1 ]; then
   say "Downloading VFall..."
-  curl -fL --connect-timeout 15 -o "$B.new" "$TOOLS/vfall-server-linux-$A" || die "Could not download VFall"
+  curl -fL --connect-timeout 15 --retry 3 --retry-delay 3 -o "$B.new" "$TOOLS/vfall-server-linux-$A" \
+    || curl -fL --connect-timeout 15 --retry 2 -o "$B.new" "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@main/tools/vfall-server-linux-$A" \
+    || { [ -x "$B" ] && "$B" version >/dev/null 2>&1 && say "GitHub is not reachable: keeping the VFall already here." && cp -f "$B" "$B.new"; } \
+    || die "Could not download VFall: this server cannot reach GitHub (vfall doctor checks why)"
   chmod 755 "$B.new" && mv -f "$B.new" "$B"
 else
   cp -f "${VFALL_BIN:?}" "$B"
@@ -1059,10 +1230,12 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active
   ufw allow "$PORT"/tcp >/dev/null; ufw allow "$PORT"/udp >/dev/null; ufw allow "$RAWPORT"/tcp >/dev/null; ufw allow "$QPORT"/udp >/dev/null; [ -z "$CDN" ] || ufw allow "$WSPORT"/tcp >/dev/null; [ -z "$DNSZ" ] || { ufw allow 53/udp >/dev/null; ufw allow "$DNSPORT"/udp >/dev/null; }
 fi
 sleep 2
+systemctl is-active --quiet v2fall-vfall || { [ "${V2F_TEST:-}" = 1 ] || { set +e; d_swap; systemctl restart v2fall-vfall; sleep 3; set -e; }; }
 systemctl is-active --quiet v2fall-vfall || { journalctl -u v2fall-vfall -n 15 --no-pager 2>/dev/null | tail -15; die "VFall did not start (the lines above say why). Send them to us, or try another port: --port 2053"; }
 [ -z "$CDN" ] || echo "CDN path: $CDN must be on Cloudflare with the orange cloud and SSL/TLS mode «Full» (it uses port $WSPORT)."
 [ -z "$DNSZ" ] || echo "DNS path: $DNSZ needs an NS record pointing to a name whose A record is this server."
 shortcmd
+[ "${V2F_TEST:-}" = 1 ] || doctor post
 [ "$WASHERE" = 1 ] && counted vfall-update || counted vfall-install
 links
 if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("panel") else 1)' "$CONF" 2>/dev/null; then
