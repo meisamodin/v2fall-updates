@@ -12,3 +12,15 @@ jobs:
               -d '{"lang":"fa","text":"OS: Ubuntu 24.04\n- [bad] x-ui is not running (failed)\nLogs:\nx-ui: failed to start: listen tcp :443: bind: address already in use"}' -w '\nHTTP %{http_code}\n'
             break
           done
+      - name: V2Fall AI (/ai/agent) — app and panel plans
+        run: |
+          h=https://dl.v2fall.com
+          T='[{"n":"connect","d":"Connect. server best = automatic fastest; a name = that server","a":"{\"server\": \"best\"|name}"},{"n":"set_option","d":"Change one setting from OPTIONS","a":"{\"key\",\"value\"}"},{"n":"set_theme","d":"Look: mode dark|light, idle/conn accent colours #RRGGBB, bg warm|ocean|violet|glass|black|custom with bgColor","a":"{mode?,idle?,conn?,bg?,bgColor?,name?}"},{"n":"routing","d":"Domains sent direct, via VPN or blocked","a":"{direct?:[..],proxy?:[..],block?:[..]}"}]'
+          S='connection: idle\nservers (2): Germany [vless 82ms]; Turkey [trojan fail]\nOPTIONS (key=current; kind; label; values):\nfragment=false; bool; TLS Fragment\ntheme=\"dark\"; list; Theme; dark:Dark|light:Light'
+          for q in 'به بهترین سرور وصلم کن، فرگمنت رو روشن کن و یه تم بنفش تیره بساز' 'بانک‌ها و دیجی‌کالا مستقیم باشن، اینستاگرام از VPN'; do
+            curl -sS -m 90 -X POST "$h/ai/agent" -H 'Content-Type: application/json' \
+              --data "$(jq -nc --arg t "$q" --argjson tools "$T" --arg s "$S" '{lang:"fa",kind:"app",text:$t,tools:$tools,state:$s}')" -w '\nHTTP %{http_code}\n'
+          done
+          P='[{"n":"get_users","d":"READ: Every user","a":"{\"q\": {page,size,q,status}}"},{"n":"post_users","d":"Make a user (count: several at once)","a":"{\"b\": {name:str, count:int, days:num, gb:num, note:str}}"}]'
+          curl -sS -m 90 -X POST "$h/ai/agent" -H 'Content-Type: application/json' \
+            --data "$(jq -nc --argjson tools "$P" '{lang:"fa",kind:"panel",text:"برای علی ۲۰ کاربر ۳۰ روزه ۵۰ گیگی بساز",tools:$tools,state:"admin: admin (main admin)"}')" -w '\nHTTP %{http_code}\n'
