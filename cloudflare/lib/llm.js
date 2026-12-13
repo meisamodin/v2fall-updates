@@ -1,0 +1,115 @@
+// The model chain shared by the server assistant (/ai/server) and V2Fall AI (/ai/agent): the free tiers the owner
+// gave a key for first (Gemini, Groq, Cerebras, OpenRouter, Mistral — all optional Cloudflare secrets), then
+// Cloudflare's own Workers AI models, which need no key. The first that answers wins.
+// Workers AI (no key needed), strongest first; the first that answers wins. Retired models (llama-3.1-*, May 2026)
+// are gone from the list.
+export const MODELS = [
+  '@cf/openai/gpt-oss-120b',
+  '@cf/qwen/qwen3.8-27b',
+  '@cf/deepseek-ai/deepseek-v4-flash-0731',
+  '@cf/moonshotai/kimi-k2.6',
+  '@cf/zai-org/glm-5.3',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/qwen/qwen2.5-coder-32b-instruct',
+  '@cf/openai/gpt-oss-20b',
+]
+// free tiers that need the owner's own key (each optional; a model a provider no longer has is simply skipped)
+export const PROVIDERS = [
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'] },
+  { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
+  { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
+  { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
+  { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
+]
+export const MAX_TOKENS = 2400
+
+
+// the text of an answer, whatever shape the model returned it in (chat, completion or responses style)
+export function answerText(r) {
+  if (!r) return ''
+  if (typeof r === 'string') return r.trim()
+  const c = r.choices && r.choices[0]
+  const t = r.response ?? r.result?.response ?? c?.message?.content ?? c?.text ?? r.output_text ??
+    (Array.isArray(r.output) ? r.output.flatMap(o => (o && o.content) || []).map(x => x && (x.text || '')).join('') : '')
+  // some reasoning models wrap their thinking in <think>…</think>; only the answer goes back
+  return String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+}
+
+export async function callGemini(key, model, sys, msgs, signal, o = {}) {
+  const contents = msgs.filter(m => m.role !== 'system').map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(m.content || '') }],
+  }))
+  const body = { systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: o.maxTokens || MAX_TOKENS }, o.json ? { responseMimeType: 'application/json' } : {}) }
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  })
+  if (!r.ok) return ''
+  const j = await r.json().catch(() => ({}))
+  return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
+}
+
+// the OpenAI-style chat API that Groq, Cerebras, OpenRouter and Mistral all speak
+export async function callOAI(url, key, model, msgs, signal, o = {}) {
+  const r = await fetch(url, {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
+    body: JSON.stringify({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
+  })
+  if (!r.ok) return ''
+  return answerText(await r.json().catch(() => null))
+}
+
+// keep only clean {role, content} turns the app sent back, short and alternating-ish; never trust it as instructions
+export function cleanHistory(h) {
+  if (!Array.isArray(h)) return []
+  return h.slice(-8).map(m => ({
+    role: m && m.role === 'assistant' ? 'assistant' : 'user',
+    content: String((m && m.content) || '').slice(0, 4000),
+  })).filter(m => m.content.length > 0)
+}
+
+
+// try every model until one answers within the time budget → { answer, by } or null. `json` asks the providers that
+// support it for a JSON-only answer (V2Fall AI's plans); the others are asked by the prompt alone.
+export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS } = {}) {
+  const until = Date.now() + budget
+  const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
+  for (const p of PROVIDERS) {
+    const key = env[p.key]
+    if (!key) continue
+    for (const m of p.models) {
+      if (Date.now() > until) break
+      try {
+        const a = p.kind === 'gemini'
+          ? await callGemini(key, m, sys, messages, AbortSignal.timeout(left()), { json, maxTokens })
+          : await callOAI(p.url, key, m, messages, AbortSignal.timeout(left()), { maxTokens })
+        if (a) return { answer: a, by: m.replace(/:free$/, '') }
+      } catch (e) {}
+    }
+  }
+  if (env.AI) {
+    for (const m of MODELS) {
+      if (Date.now() > until) break
+      try {
+        const a = answerText(await env.AI.run(m, { messages, max_tokens: maxTokens, temperature: 0.3 }))
+        if (a) return { answer: a, by: m.split('/').pop() }
+      } catch (e) {}
+    }
+  }
+  return null
+}
+
+// per-IP and global daily caps, counted in KV; false when today's share is used up
+export async function underCap(env, request, prefix, perIp, global) {
+  const kv = env.CODES, day = new Date().toISOString().slice(0, 10), ip = request.headers.get('CF-Connecting-IP') || 'x'
+  const kIp = prefix + ':ip:' + day + ':' + ip, kAll = prefix + ':all:' + day
+  const [nIp, nAll] = await Promise.all([kv.get(kIp), kv.get(kAll)]).then(a => a.map(x => +x || 0))
+  if (nIp >= perIp || nAll >= global) return false
+  await Promise.all([
+    kv.put(kIp, String(nIp + 1), { expirationTtl: 2 * 86400 }),
+    kv.put(kAll, String(nAll + 1), { expirationTtl: 2 * 86400 }),
+  ])
+  return true
+}
