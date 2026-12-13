@@ -15,6 +15,24 @@
  ],
  "items": [
   {
+   "file": "V2Fall-short-ai.mp4",
+   "date": "2026-12-14",
+   "title": "V2Fall AI: اپ را با یک جمله عوض کن — وصل شو، تم بساز، مسیر سایت‌ها #Shorts",
+   "description": "V2Fall AI: اپ با یک جمله\n\nبگو چه می‌خواهی؛ خودش انجام می‌دهد:\n۱. «به بهترین سرور وصلم کن» (بدون اینترنت هم)\n۲. «یه تم بنفش تیره بساز» — اول پیش‌نمایش\n۳. «بانک‌ها مستقیم، اینستاگرام از VPN»\n۴. «چرا کنده؟» — علت را پیدا و درست می‌کند\n۵. هر تغییر با «برگردان» برمی‌گردد\n\nمدل‌های رایگان، یا کلید API خودت.\nدانلود رایگان: https://v2fall.com\nتلگرام: https://t.me/v2fall\n\n#V2Fall #هوش_مصنوعی #فیلترشکن #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,V2Fall AI,هوش مصنوعی,فیلترشکن,VPN,v2ray,اپ VPN"
+  },
+  {
+   "file": "VFall-guide-aipanel.mp4",
+   "date": "2026-12-14",
+   "title": "آموزش پنل VFall: V2Fall AI — یک جمله بگو، پنل خودش انجامش می‌دهد",
+   "description": "V2Fall AI در پنل VFall\nیک جمله بگو؛ پنل خودش انجامش می‌دهد\n\n۱. دکمه‌ی V2Fall AI بالای منو\n   کاربر، نود، اینباند، نماینده، بکاپ…\n۲. «۵ کاربر ۳۰ روزه ۵۰ گیگی بساز»\n   کارها اول فهرست می‌شوند، با «انجام بده» اجرا\n۳. «کی تمام می‌شود؟»\n   خودش از پنل می‌خواند و جواب می‌دهد\n۴. مدل رایگان یا کلید خودت\n   OpenAI، Gemini، Claude، OpenRouter — کلید فقط روی سرور تو\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #هوش_مصنوعی",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,V2Fall AI,هوش مصنوعی,پنل فروش VPN,مرزبان,پاسارگارد"
+  },
+  {
    "file": "VFall-guide-inusage.mp4",
    "date": "2026-12-13",
    "title": "آموزش پنل VFall: مصرف به تفکیک اینباند — کدام کانفیگ واقعاً مصرف می‌شود",
@@ -385,6 +403,15 @@
    "caption": "",
    "tg": false,
    "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-autopilot.mp4",
+   "date": "2026-12-14",
+   "title": "آموزش پنل VFall: گزارش صبح، چکاپ امنیت و پلن ساعتی",
+   "description": "پنل خودکار برای فروشنده\n\n۱. گزارش صبح: هر روز ساعت ۹ در تلگرام\n   دیشب چه شد، پنل خودش چه درست کرد، کارهای منتظر تو\n۲. چکاپ امنیت پنل روی داشبورد\n   آدرس قابل حدس، رمز ضعیف، بدون 2FA، SSH با رمز root، بدون بکاپ\n۳. پلن ساعتی و روزانه\n   در فرم کاربر: «ساعت»\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,پنل فروش"
   }
  ],
  "every_days": 2,
