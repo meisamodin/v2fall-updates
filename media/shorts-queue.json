@@ -99,6 +99,15 @@
    "description": "فروشنده‌ای؟ همه رو یکجا تمدید کن\n\nروز و حجم اضافه برای چند خریدار با هم؛ یا فقط «رو به اتمام»ها با یک دکمه\n\n۱. ابزارها › لینک فروش\n۲. در «فروش‌های من» «تمدید گروهی» را بزن\n۳. خریدارها را تیک بزن، روز و حجم را بنویس، «تمدید»\n\nدانلود رایگان: https://v2fall.com\nتلگرام: https://t.me/v2fall\n\n#V2Fall #فیلترشکن #VPN #Shorts"
   },
   {
+   "file": "VFall-guide-selfheal.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: خودترمیم سرور — قطعی را خودش پیدا و درست می‌کند، بدون این‌که بیدار باشی",
+   "description": "خودترمیم سرور\nقطعی را خودش پیدا و درست می‌کند، بدون این‌که بیدار باشی\n\n۱. هر ۵ دقیقه: همه‌ی راه‌ها بررسی می‌شوند\n   Reality، CDN، Xray، sing-box، Hysteria2\n   WireGuard، OpenVPN، L2TP، پنل و تانل\n   بدون نیاز به سرور ایران\n۲. درمان: خودش درست می‌کند\n   هسته‌ی گیرکرده ری‌استارت می‌شود\n   ساعت غلط سرور تنظیم می‌شود (REALITY)\n   DNS خراب، دیسک و رم پر\n۳. خبر: هر کار به تلگرامت خبر داده می‌شود\n   کارهایی که خودش کرده با ساعت\n   اگر VFall گیر کند خودش را ری‌استارت می‌کند\n   با یک کلید خاموش می‌شود\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
+  },
+  {
    "file": "VFall-guide-install.mp4",
    "date": "2026-12-13",
    "title": "آموزش پنل VFall: نصب پنل VFall با یک دستور — VFall، پنل و همه‌ی پروتکل‌ها با هم",
@@ -108,11 +117,29 @@
    "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن"
   },
   {
+   "file": "VFall-guide-multitunnel.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: تانل چندمسیره — چند تانل همزمان؛ هر کدام قطع شد، سریع از بقیه",
+   "description": "تانل چندمسیره\nچند تانل همزمان؛ هر کدام قطع شد، سریع از بقیه\n\n۱. چندمسیره: TLS و TCP با هم\n   اتصال‌های تازه از سریع‌ترین مسیر\n   قطعی یک مسیر در چند ثانیه جبران می‌شود\n   با جهت «هر دو»، قوی‌تر\n۲. تست مسیر: قبل از ساختن، تست کن\n   روی سرور ایران: vfall pathtest IP\n   پینگ، TCP و TLS تا سرور خارج\n   می‌گوید کدام تانل را بسازی\n۳. میکروتیک: میکروتیک به جای سرور ایران\n   IP میکروتیک و پورت‌ها را بده\n   اسکریپت RouterOS آماده (NAT یا GRE)\n   در Terminal روتر بچسبان\n۴. همه‌ی پنل‌ها: برای هر پنلی\n   مرزبان، پاسارگارد، سنایی، هیدیفای…\n   anytunnel --ports 443 --look multi\n   بدون نصب VFall\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
+  },
+  {
    "date": "2026-12-12",
    "file": "V2Fall-short-guard.mp4",
    "caption": "🛡️ ابیوز خوردی؟ DDoS شدی؟\n\nتورنت، اسپم و اسکن بسته؛ در برابر DDoS محافظ هسته، محدودیت آی‌پی، fail2ban و فایروال\n\n۱. ابزارها › SSH، روی سرور سه‌نقطه\n۲. «محافظ سرور»\n۳. موارد را تیک بزن و «روشن کردن»؛ هر وقت خواستی خاموش\n\nراهنمای «حمله شد؛ چه کنم؟» و «ابیوز آمد؛ چه کنم؟» هم همان‌جاست.\n\nآموزش‌های بیشتر: @v2fall · دانلود رایگان: v2fall.com",
    "title": "ابیوز و DDoS روی سرور VPN — محافظ سرور V2Fall #Shorts",
    "description": "ابیوز خوردی؟ DDoS شدی؟\n\nتورنت، اسپم و اسکن بسته؛ در برابر DDoS محافظ هسته، محدودیت آی‌پی، fail2ban و فایروال\n\n۱. ابزارها › SSH، روی سرور سه‌نقطه\n۲. «محافظ سرور»\n۳. موارد را تیک بزن و «روشن کردن»؛ هر وقت خواستی خاموش\n\nراهنمای «حمله شد؛ چه کنم؟» و «ابیوز آمد؛ چه کنم؟» هم همان‌جاست.\n\nدانلود رایگان: https://v2fall.com\nتلگرام: https://t.me/v2fall\n\n#V2Fall #فیلترشکن #VPN #Shorts"
+  },
+  {
+   "file": "VFall-guide-dnstun.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: تانل DNS برای قطعی — وقتی فقط DNS باز است، کاربرها وصل می‌مانند",
+   "description": "تانل DNS برای قطعی\nوقتی فقط DNS باز است، کاربرها وصل می‌مانند\n\n۱. تانل DNS: از پنل نصب کن\n   DNSTT، MasterDnsVPN یا Soar\n   دامنه‌ی تانل را بده\n   با توکن کلادفلر، رکوردها خودکار\n۲. لینک: لینک در ساب همه\n   یک کلید: لینک در اشتراک همه\n   V2Fall خودش وصل می‌شود\n   کند است، ولی وقتی هیچ راهی نیست کار می‌کند\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
   },
   {
    "file": "VFall-guide-users.mp4",
@@ -124,11 +151,29 @@
    "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن"
   },
   {
+   "file": "VFall-guide-outbounds.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: اوت‌باند و مسیریابی — ترافیک از سرور دیگر یا یک کشور خاص بیرون برود",
+   "description": "اوت‌باند و مسیریابی\nترافیک از سرور دیگر یا یک کشور خاص بیرون برود\n\n۱. اوت‌باند: خروجی دیگر\n   لینک vless، vmess، trojan، ss\n   یا پروکسی socks و http\n   هر کدام یک اسم\n۲. قانون: هر سایت از یک خروجی\n   ChatGPT از آلمان\n   سایت‌های ایرانی مسدود\n   گوگل از WARP\n۳. همه: همه‌ی ترافیک از سرور دیگر\n   «بقیه‌ی ترافیک از کجا برود»\n   سرور خارج پشت یک سرور دیگر\n   برای Xray و خود VFall\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
+  },
+  {
    "date": "2026-12-13",
    "file": "V2Fall-short-onetap.mp4",
    "caption": "⚡ سرور VPN با یک لمس\n\nXray رسمی با VLESS + Reality نصب می‌شود و لینکش مستقیم به سرورهایت اضافه می‌شود\n\n۱. سرورت را در ابزارها › SSH اضافه کن\n۲. «راه‌اندازی» › سایت پوششی و پورت\n۳. «ساخت سرور»، بعد «افزودن به سرورهای من»\n\nتورنت و شبکهٔ داخلی دیتاسنتر از اول بسته‌اند. فیلتر شد؟ با یک دکمه پورت و سایت پوششی عوض می‌شود.\n\nآموزش‌های بیشتر: @v2fall · دانلود رایگان: v2fall.com",
    "title": "ساخت سرور VPN با یک لمس (Reality) — V2Fall #Shorts",
    "description": "سرور VPN با یک لمس\n\nXray رسمی با VLESS + Reality نصب می‌شود و لینکش مستقیم به سرورهایت اضافه می‌شود\n\n۱. سرورت را در ابزارها › SSH اضافه کن\n۲. «راه‌اندازی» › سایت پوششی و پورت\n۳. «ساخت سرور»، بعد «افزودن به سرورهای من»\n\nتورنت و شبکهٔ داخلی دیتاسنتر از اول بسته‌اند. فیلتر شد؟ با یک دکمه پورت و سایت پوششی عوض می‌شود.\n\nدانلود رایگان: https://v2fall.com\nتلگرام: https://t.me/v2fall\n\n#V2Fall #فیلترشکن #VPN #Shorts"
+  },
+  {
+   "file": "VFall-guide-mirza.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: اتصال ربات میرزا به پنل — ربات فروش، کاربر را روی VFall می‌سازد و تمدید می‌کند",
+   "description": "اتصال ربات میرزا به پنل\nربات فروش، کاربر را روی VFall می‌سازد و تمدید می‌کند\n\n۱. کلید: یک کلید API بساز\n   بیشتر › کلیدهای API › کلید جدید\n   هر نماینده کلید خودش\n   کیف پول نماینده کم می‌شود\n۲. ربات: در ربات: پنل سفارشی\n   آدرس پنل VFall\n   API Key همان کلید\n   ساخت، تمدید، حجم و زمان اضافه\n۳. ربات‌های دیگر: مرزبان و سنایی هم\n   بات‌های مرزبان: آدرس پنل + /m\n   بات‌های سنایی: آدرس پنل + /x\n   بدون تغییر در ربات\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
   },
   {
    "file": "VFall-guide-protocols.mp4",
@@ -138,6 +183,15 @@
    "caption": "",
    "tg": false,
    "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-password.mp4",
+   "date": "2026-12-13",
+   "title": "آموزش پنل VFall: رمز پنل یادت رفته؟ — رمز تازه یا رمز دلخواه با یک دستور",
+   "description": "رمز پنل یادت رفته؟\nرمز تازه یا رمز دلخواه با یک دستور\n\n۱. رمز تازه: یک دستور، رمز تازه\n   روی سرور: vfall panel pass\n   نام کاربری معمولاً admin\n   رمز در یک کادر زرد چاپ می‌شود\n۲. رمز دلخواه: رمز خودت\n   vfall panel pass رمز_جدید\n   ۸ حرف یا بیشتر\n   یا در پنل: تنظیمات › حساب من\n۳. آدرس: آدرس پنل یادت رفته؟\n   vfall panel url\n   IP خالی چیزی نشان نمی‌دهد\n   بیرون ماندی؟ vfall panel open\n\nآپدیت سرور: vfall update\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nدستورها: https://v2fall.com/guide/panel-commands\nمشکلات رایج: https://v2fall.com/guide/panel-problems\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,v2ray,فیلترشکن,تانل"
   },
   {
    "date": "2026-12-14",
