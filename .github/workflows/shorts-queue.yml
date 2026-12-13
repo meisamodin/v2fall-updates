@@ -1,4 +1,4 @@
-name: Shorts queue (one a day)
+name: Shorts queue (one every few days)
 
 # Every evening (Tehran time) the next due item of media/shorts-queue.json goes to the channel @v2fall and to
 # YouTube (through yt-upload.yml), then it is marked as posted. One item per run: Telegram is never flooded and
@@ -33,10 +33,15 @@ jobs:
           q = json.load(open('media/shorts-queue.json', encoding='utf-8'))
           today = (datetime.datetime.utcnow() + datetime.timedelta(hours=3, minutes=30)).date().isoformat()
           due = [x for x in q['items'] if x['file'] not in q['posted'] and x['date'] <= today]
-          print('file=' + (due[0]['file'] if due else ''))
+          last, every = q.get('last_date', ''), int(q.get('every_days', 1))
+          if last and datetime.date.fromisoformat(today) < datetime.date.fromisoformat(last) + datetime.timedelta(days=every):
+              due = []  # a quiet day: one item every «every_days» days, so YouTube and the channel are never flooded
+          x = due[0] if due else {}
+          print('file=' + x.get('file', ''))
+          print('tg=' + ('yes' if x.get('tg', True) else 'no'))
           PY
       - name: Post to the channel
-        if: steps.pick.outputs.file != ''
+        if: steps.pick.outputs.file != '' && steps.pick.outputs.tg == 'yes'
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           FILE: ${{ steps.pick.outputs.file }}
@@ -68,7 +73,7 @@ jobs:
           import json, os
           q = json.load(open('media/shorts-queue.json', encoding='utf-8'))
           x = [i for i in q['items'] if i['file'] == os.environ['FILE']][0]
-          print(json.dumps({'ref': 'main', 'inputs': {'file': 'media/' + x['file'], 'title': x['title'][:100], 'description': x['description'], 'tags': 'V2Fall,VPN,v2ray,فیلترشکن,Shorts', 'privacy': 'public'}}))
+          print(json.dumps({'ref': 'main', 'inputs': {'file': 'media/' + x['file'], 'title': x['title'][:100], 'description': x['description'], 'tags': x.get('tags', 'V2Fall,VPN,v2ray,فیلترشکن,Shorts'), 'privacy': 'public'}}))
           PY
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/yt-upload.yml/dispatches" --input yt.json
       - name: Mark as posted
@@ -79,7 +84,9 @@ jobs:
           python3 - <<'PY'
           import json, os
           p = 'media/shorts-queue.json'; q = json.load(open(p, encoding='utf-8'))
-          q['posted'].append(os.environ['FILE']); json.dump(q, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          q['posted'].append(os.environ['FILE'])
+          import datetime; q['last_date'] = (datetime.datetime.utcnow() + datetime.timedelta(hours=3, minutes=30)).date().isoformat()
+          json.dump(q, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
           PY
           git config user.name "odin"; git config user.email "odin@users.noreply.github.com"
           git add media/shorts-queue.json && git commit -qm "shorts queue: posted $FILE" && git pull -q --rebase && git push -q
