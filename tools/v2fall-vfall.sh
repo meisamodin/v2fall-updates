@@ -64,14 +64,115 @@ die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
 B="$DIR/vfall"
 
 if [ "${1:-}" = "uninstall" ]; then
-  systemctl disable --now v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk v2fall-probe 2>/dev/null || true
-  rm -f /etc/systemd/system/v2fall-probe.service
-  systemctl disable --now v2fall-forward v2fall-gre 2>/dev/null || true; ip link del vfgre 2>/dev/null || true
-  rm -f /etc/systemd/system/v2fall-forward.service /etc/systemd/system/v2fall-gre.service /usr/local/sbin/v2fall-forward /usr/local/sbin/v2fall-gre
-  rm -f /usr/local/bin/vfall
-  rm -rf "$DIR" /etc/systemd/system/v2fall-vfall.service /etc/systemd/system/v2fall-vfall-bot.service /etc/systemd/system/v2fall-vfall-trunk.service
+  # Everything VFall put on this server, in one command: services, tunnels and relays, DNS tunnels, the classic VPNs
+  # it set up (WireGuard/OpenVPN/Cisco/L2TP/IKEv2) with their NAT rules, the firewall openings, its tuning files and
+  # swap, and the «vfall» command. A backup of users and settings is kept in /root first (unless --no-backup).
+  # Packages VFall installed with apt are removed too (only those: it keeps a list); what the server had stays.
+  #   vfall uninstall [--yes] [--no-backup]
+  shift; YES=0; NOBK=0
+  for a in "$@"; do case "$a" in --yes|-y) YES=1 ;; --no-backup) NOBK=1 ;; esac; done
+  [ "$(id -u)" = 0 ] || die "Run as root."
+  if [ "$YES" != 1 ]; then
+    printf '\033[1;31mThis removes VFall completely: the panel, every user and setting, tunnels and relays on this server.\033[0m\n'
+    [ "$NOBK" = 1 ] || echo "(A backup of users and settings is saved in /root first.)"
+    if [ -t 0 ]; then read -r -p "Type YES to remove: " ans; else ans=""; fi
+    [ "$ans" = YES ] || die "Nothing removed. (Without a question: vfall uninstall --yes)"
+  fi
+  # 0. a backup first: users and settings can come back with «vfall restore» on a new install
+  if [ "$NOBK" != 1 ] && [ -s "$CONF" ]; then
+    BK="/root/vfall-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
+    ( cd "$DIR" && tar czf "$BK" --exclude='./cores' --exclude='./*.log' --exclude='./vfall' --exclude='./vfall.sh' . 2>/dev/null ) && chmod 600 "$BK" && say "Backup: $BK"
+  fi
+  # 1. what the config says was opened or routed (read before it is deleted)
+  SUBNETS=""; PORTS=""
+  if [ -s "$CONF" ] && command -v python3 >/dev/null; then
+    read -r SUBNETS PORTS <<< "$(python3 - "$CONF" <<'PYEOF' 2>/dev/null
+import json, sys, re
+c = json.load(open(sys.argv[1]))
+nets = []
+for k, d in (('wg', '10.66.0.0/16'), ('ovpn', '10.67.0.0/16'), ('cisco', '10.68.0.0/16')):
+    if c.get(k): nets.append(c[k].get('subnet') or d)
+if c.get('ipsec'):
+    nets.append(c['ipsec'].get('subnet') or '10.69.0.0/16'); nets.append(c['ipsec'].get('subnet2') or '10.70.0.0/16')
+ports = set()
+def walk(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ('listen', 'port') and isinstance(x, (str, int)):
+                m = re.search(r'(\d{2,5})$', str(x))
+                if m and 1 <= int(m.group(1)) <= 65535: ports.add(m.group(1))
+            else: walk(x)
+    elif isinstance(v, list):
+        for x in v: walk(x)
+walk(c)
+ports.discard('22')
+print(','.join(nets) or '-', ','.join(sorted(ports, key=int)) or '-')
+PYEOF
+)"
+  fi
+  # 2. services: VFall itself, its bot, tunnels, relays, forwards, GRE, the probe, DNS tunnels
+  for u in v2fall-vfall v2fall-vfall-bot v2fall-vfall-trunk v2fall-anytrunk v2fall-relay v2fall-probe v2fall-forward v2fall-gre \
+           v2fall-dnstt v2fall-dnstt-socks v2fall-mdv v2fall-soar; do
+    systemctl disable --now "$u" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.service"
+  done
+  ip link del vfgre 2>/dev/null || true
+  # 3. the classic VPNs VFall set up: its own units and files only; a config it replaced goes back
+  systemctl disable --now openvpn-server@vfall >/dev/null 2>&1 || true; rm -f /etc/openvpn/server/vfall.conf
+  ip link del vf0 2>/dev/null || true
+  if [ -f /etc/ocserv/ocserv.conf.vfall ] || grep -qs "VFall" /etc/ocserv/ocserv.conf; then
+    systemctl disable --now ocserv >/dev/null 2>&1 || true; rm -f /etc/ocserv/ocserv.conf.vfall
+    [ -f /etc/ocserv/ocserv.conf.before-vfall ] && mv -f /etc/ocserv/ocserv.conf.before-vfall /etc/ocserv/ocserv.conf
+  fi
+  if [ -f /etc/swanctl/conf.d/vfall.conf ]; then
+    rm -f /etc/swanctl/conf.d/vfall.conf /etc/swanctl/x509/vfall.crt /etc/swanctl/private/vfall.key 2>/dev/null
+    (swanctl --load-all >/dev/null 2>&1 || systemctl restart strongswan >/dev/null 2>&1) || true
+  fi
+  for f in /etc/xl2tpd/xl2tpd.conf /etc/ppp/chap-secrets; do
+    if [ -f "$f.before-vfall" ]; then mv -f "$f.before-vfall" "$f"; elif grep -qs "managed by VFall" "$f"; then rm -f "$f"; fi
+  done
+  grep -qs "managed by VFall" /etc/xl2tpd/xl2tpd.conf || systemctl restart xl2tpd >/dev/null 2>&1 || true
+  # 4. NAT and forward rules VFall added for those VPNs' address ranges
+  if command -v iptables >/dev/null && [ -n "$SUBNETS" ] && [ "$SUBNETS" != - ]; then
+    for n in ${SUBNETS//,/ }; do
+      while iptables -t nat -D POSTROUTING -s "$n" -j MASQUERADE 2>/dev/null; do :; done
+      for d in "-s $n" "-d $n"; do while iptables -D FORWARD $d -j ACCEPT 2>/dev/null; do :; done; done
+      for p in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do while iptables -D FORWARD -s "$n" -d "$p" -j DROP 2>/dev/null; do :; done; done
+    done
+    command -v netfilter-persistent >/dev/null && netfilter-persistent save >/dev/null 2>&1 || true
+  fi
+  # 5. the firewall openings for its ports (SSH stays open)
+  if [ -n "$PORTS" ] && [ "$PORTS" != - ]; then
+    if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+      for p in ${PORTS//,/ }; do ufw delete allow "$p/tcp" >/dev/null 2>&1 || true; ufw delete allow "$p/udp" >/dev/null 2>&1 || true; done
+    fi
+    if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+      for p in ${PORTS//,/ }; do firewall-cmd --permanent --remove-port="$p/tcp" >/dev/null 2>&1; firewall-cmd --permanent --remove-port="$p/udp" >/dev/null 2>&1; done
+      firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+  fi
+  # 6. packages VFall itself installed for the classic VPNs (listed when it installed them; never what the server
+  #    had before). An older VFall kept no list: then the ones it may have added are named for removing by hand.
+  if [ -s "$DIR/apt-installed.txt" ] && command -v apt-get >/dev/null; then
+    PK=""; for x in $(cat "$DIR/apt-installed.txt"); do case "$x" in repo:*) ;; *) dpkg-query -W -f='${Status}' "$x" 2>/dev/null | grep -q "ok installed" && PK="$PK $x" ;; esac; done
+    if [ -n "$PK" ]; then say "Removing what VFall installed:$PK"; DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq $PK >/dev/null 2>&1 || echo "(apt could not remove some of them:$PK)"; fi
+    for x in $(grep '^repo:' "$DIR/apt-installed.txt"); do add-apt-repository -y --remove "${x#repo:}" >/dev/null 2>&1 || true; done
+    PKG_DONE=1
+  fi
+  # 7. its tuning files and swap (the running kernel keeps today's values until the next reboot)
+  rm -f /etc/sysctl.d/90-v2fall-net.conf /etc/sysctl.d/91-v2fall-forward.conf /etc/sysctl.d/92-v2fall-bbr.conf
+  if [ -f /swapfile-v2fall ]; then swapoff /swapfile-v2fall 2>/dev/null || true; rm -f /swapfile-v2fall; sed -i '/swapfile-v2fall/d' /etc/fstab 2>/dev/null || true; fi
+  # 8. its files and the «vfall» command
+  rm -f /usr/local/bin/vfall /usr/local/sbin/v2fall-forward /usr/local/sbin/v2fall-gre
+  rm -rf /usr/local/v2fall-relay /usr/local/v2fall-trunk /usr/local/v2fall-dnstt /usr/local/v2fall-mdv /usr/local/v2fall-soar /usr/local/v2fall-bridge
+  rm -rf "$DIR"
   systemctl daemon-reload 2>/dev/null || true
-  say "VFall removed."; exit 0
+  say "VFall removed completely."
+  if [ -z "${PKG_DONE:-}" ]; then
+    LEFT=""; for x in wireguard-tools amneziawg openvpn ocserv strongswan-swanctl charon-systemd xl2tpd; do dpkg-query -W -f='${Status}' "$x" 2>/dev/null | grep -q "ok installed" && LEFT="$LEFT $x"; done
+    [ -n "$LEFT" ] && { echo "These VPN packages are still installed (this VFall was set up before it kept a list, so they may predate it):$LEFT"; echo "If nothing else on this server uses them:  apt purge$LEFT"; }
+  fi
+  [ -n "${BK:-}" ] && [ -f "$BK" ] && echo "Back later with the same users:  install VFall, then  vfall restore $BK"
+  exit 0
 fi
 
 # the short command «vfall»: always the latest script, or the copy here when GitHub can't be reached
@@ -374,6 +475,7 @@ case "${1:-}" in
 
   vfall panel url        the web panel's address (https://IP:PORT/secret-path; the IP alone shows nothing, on purpose)
   vfall panel            turn the web panel on and print its address and password
+  vfall panel port N    move the panel to port N   ·   vfall panel path   a new secret address
   vfall panel pass       forgot the password? a new one for the panel's admin   (vfall panel pass MYPASS: your own)
   vfall panel open       locked out by the address allowlist? clear it        vfall panel 2fa-off: turn 2FA off
   vfall users            every user with usage      vfall link NAME     a user's link and QR
@@ -382,13 +484,15 @@ case "${1:-}" in
   vfall forward IP       (on an Iranian server) hand connections to the server abroad (kernel NAT, fastest)
   vfall gre IP --side    a GRE tunnel between Iran and abroad; vfall tunnel: VFall's own encrypted tunnel
   vfall pathtest IP      (on an Iranian server) which way to the server abroad is open today, and what to use
+  vfall spoof-test       can this data centre forge a packet's source? (experimental «direct return» saving, run on two servers)
   vfall anytunnel --ports 443,8443   VFall's multi-path tunnel for ANY panel (Marzban, PasarGuard, 3x-ui…) on this server
   vfall all              add every protocol this server lacks (VMess, Trojan, Shadowsocks, Hysteria2, TUIC,
                          WireGuard, OpenVPN, L2TP/IKEv2, Telegram proxy) to every user's subscription
   vfall update           update VFall, keeping every setting and user
   vfall logs             the last lines of VFall's log      vfall restart
   vfall doctor           check this server and fix by itself whatever stops installs or connections
-  vfall uninstall        remove VFall
+  vfall uninstall        remove VFall completely (everything it set up; a backup is kept in /root)
+  vfall restore [FILE]   bring that backup back on a fresh install (the same users and panel)
 MENU
     exit 0 ;;
   logs) journalctl -u v2fall-vfall -n "${2:-40}" --no-pager; exit 0 ;;
@@ -436,6 +540,26 @@ PYEOF
       echo "  or a server abroad in another data centre."
     fi
     exit 0 ;;
+  spoof-test) shift
+    # can this data centre send a packet with a forged source IP, and does the other side get it that way?
+    # that is the one thing «direct return» (letting downloads come straight from abroad, so the Iran server's
+    # traffic drops ~90%) depends on — and it only works on some data centres. This just tests it between two
+    # of your servers; it sends a handful of tiny test packets and changes nothing.
+    [ "$(id -u)" = 0 ] || die "Run as root (raw sockets need it)."
+    case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
+    SD=/usr/local/v2fall-relay; SB="$SD/vfall"
+    if [ ! -x "$SB" ] || ! "$SB" version >/dev/null 2>&1; then
+      mkdir -p "$SD"; chmod 700 "$SD"; say "Downloading VFall..."
+      if curl -fL --connect-timeout 15 -o "$SB.new" "$TOOLS/vfall-server-linux-$A"; then chmod 755 "$SB.new" && mv -f "$SB.new" "$SB"
+      else rm -f "$SB.new"; die "Could not download VFall (GitHub not reachable? vfall doctor checks why)."; fi
+    fi
+    if [ "${1:-}" = "" ]; then
+      echo "On the FIRST server:   vfall spoof-test listen --port 2390"
+      echo "On the SECOND server:  vfall spoof-test send --peer <FIRST-server-IP> --port 2390 --spoof auto"
+      echo "Open UDP 2390 between the two servers first. Read the result on the LISTENER."
+      exit 0
+    fi
+    exec "$SB" spoof-test "$@" ;;
   forward) shift; FTO="${1:-}"; [ $# -gt 0 ] && shift; FPORTS=""; FALL=0
     [ "$FTO" = off ] && { systemctl disable --now v2fall-forward 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-forward.service /usr/local/sbin/v2fall-forward; say "Forwarding off."; exit 0; }
     while [ $# -gt 0 ]; do case "$1" in --ports) FPORTS="$2"; shift 2 ;; --all) FALL=1; shift ;; *) die "Unknown option $1" ;; esac; done
@@ -737,9 +861,10 @@ PYEOF
     MYPASS=""; if [ "$OP" = pass ] && [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then MYPASS="$1"; shift; fi
     [ -z "$MYPASS" ] || [ ${#MYPASS} -ge 8 ] || die "The password needs 8 characters or more."
     PPORT=""; PCERT=""; PKEY=""
+    if [ "$OP" = port ]; then PPORT="${1:-}"; [ $# -gt 0 ] && shift; [ -n "$PPORT" ] || die "vfall panel port NEW_PORT"; fi
     while [ $# -gt 0 ]; do case "$1" in --port) PPORT="$2"; shift 2 ;; --cert) PCERT="$2"; shift 2 ;; --key) PKEY="$2"; shift 2 ;; *) die "Unknown option $1" ;; esac; done
     [ -z "$PPORT" ] || [[ "$PPORT" =~ ^[0-9]{2,5}$ ]] || die "--port: a number"
-    case "$OP" in on|url|pass|2fa-off|off|open) ;; *) die "bash $0 panel [on|url|login|pass [NEW_PASSWORD]|2fa-off|open|off]" ;; esac
+    case "$OP" in on|url|pass|2fa-off|off|open|port|path) ;; *) die "bash $0 panel [on|url|login|pass [NEW_PASSWORD]|port NEW_PORT|path|2fa-off|open|off]" ;; esac
     PASS=""; [ "$OP" = on ] || [ "$OP" = pass ] && PASS="$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 14)"
     [ -z "$MYPASS" ] || PASS="$MYPASS"
     HASH=""; [ -n "$PASS" ] && HASH="$(printf '%s\n' "$PASS" | "$B" panel-hash)"
@@ -763,6 +888,7 @@ if h:
     else: adm.insert(0, {'user': 'admin', 'hash': h, 'sudo': True}); main = adm[0]
 if op == '2fa-off' and main: main.pop('totp', None)
 if op == 'open': p.pop('allow_ips', None)  # locked out by the address allowlist
+if op == 'path': p['path'] = '/' + path[:24]  # a new secret address; the old one stops working
 c['panel'] = p; json.dump(c, open(conf, 'w'), indent=1)
 print('%s %s %s %s' % (p['listen'].rsplit(':', 1)[1], p['path'], main['user'] if main else 'admin', 'new' if h else 'same'))
 PYEOF
@@ -777,7 +903,10 @@ PYEOF
       pass) reload ;;
       2fa-off) reload; say "2FA of $PUSER is off." ;;
       open) reload; say "The panel answers every address again." ;;
+      path) reload; say "New panel address (the old one no longer works):" ;;
     esac
+    # a new port only takes once the panel listens again: open it and restart, whatever the command was
+    if [ -n "$PPORT" ] && [ "$OP" != on ]; then fwopen "$PP/tcp"; systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2; say "Panel moved to port $PP."; fi
     H="$(myip | cut -d, -f1)"; [ -z "$PCERT" ] || H="YOUR_DOMAIN"
     shortcmd
     say "Panel:  https://$H:$PP$PPATH"
@@ -840,6 +969,16 @@ PYEOF
   limit) [ -s "$CONF" ] || die "VFall is not installed."; [ -n "${2:-}" ] || die "bash $0 limit NAME [--devices 2] [--mbps 20]"
     N="$2"; shift 2; numopt --devices "$@"; numopt --mbps "$@"; users_py limit "$N" "$@" || exit 1; reload
     sleep 1; "$B" users -c "$CONF" | grep -E "^$N " || true; exit 0 ;;
+  restore) # the backup «vfall uninstall» left in /root: the same users, settings and panel on a fresh install
+    F="${2:-}"; [ -n "$F" ] || F="$(ls -1t /root/vfall-backup-*.tar.gz 2>/dev/null | head -1)"
+    [ -n "$F" ] && [ -f "$F" ] || die "vfall restore /root/vfall-backup-….tar.gz"
+    [ -s "$CONF" ] || die "Install VFall first, then run this again."
+    tar tzf "$F" 2>/dev/null | grep -q '^\./server\.json$' || die "$F is not a VFall backup."
+    systemctl stop v2fall-vfall 2>/dev/null || true
+    cp -f "$CONF" "$CONF.before-restore" 2>/dev/null || true
+    tar xzf "$F" -C "$DIR" || die "Could not unpack $F"
+    chmod 600 "$CONF"; systemctl restart v2fall-vfall 2>/dev/null || true; sleep 2
+    say "Restored from $F: users, settings and the panel are back."; echo "The panel's address:  vfall panel url"; exit 0 ;;
   import) [ -s "$CONF" ] || die "VFall is not installed."
     # every active user of 3x-ui / x-ui / Marzban on this server becomes a VFall user with what is left of their data,
     # the same end date and device limit; the panel itself is not touched (both keep working side by side)
