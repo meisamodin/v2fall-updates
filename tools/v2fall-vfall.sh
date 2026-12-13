@@ -209,12 +209,15 @@ case "${1:-}" in
 
   vfall panel url        the web panel's address (https://IP:PORT/secret-path; the IP alone shows nothing, on purpose)
   vfall panel            turn the web panel on and print its address and password
-  vfall panel pass       a new password for the panel's admin   (vfall panel open: clear the address allowlist)
+  vfall panel pass       forgot the password? a new one for the panel's admin   (vfall panel pass MYPASS: your own)
+  vfall panel open       locked out by the address allowlist? clear it        vfall panel 2fa-off: turn 2FA off
   vfall users            every user with usage      vfall link NAME     a user's link and QR
   vfall adduser NAME --days 30 --gb 50              vfall renew NAME --days 30 --reset
   vfall deluser NAME     vfall import (from Marzban, PasarGuard, Marzneshin, 3x-ui)
   vfall forward IP       (on an Iranian server) hand connections to the server abroad (kernel NAT, fastest)
   vfall gre IP --side    a GRE tunnel between Iran and abroad; vfall tunnel: VFall's own encrypted tunnel
+  vfall pathtest IP      (on an Iranian server) which way to the server abroad is open today, and what to use
+  vfall anytunnel --ports 443,8443   VFall's multi-path tunnel for ANY panel (Marzban, PasarGuard, 3x-ui…) on this server
   vfall all              add every protocol this server lacks (VMess, Trojan, Shadowsocks, Hysteria2, TUIC,
                          WireGuard, OpenVPN, L2TP/IKEv2, Telegram proxy) to every user's subscription
   vfall update           update VFall, keeping every setting and user
@@ -243,6 +246,28 @@ PYEOF
     chmod 600 "$CONF"; reload; fwopen "$RAWP/tcp" 2>/dev/null || true
     say "✅ This server is now the standby of $SMAIN (takes over after $SAFTER minutes of silence)."
     echo "On the main panel (Settings › Backup › Standby server), the standby's address: http://$(myip | cut -d, -f1):$RAWP"
+    exit 0 ;;
+  pathtest) shift; PT="${1:-}"; [ $# -gt 0 ] && shift; PTP="${1:-}"
+    # run on the Iranian server: which way to the server abroad is open from this data centre today
+    [[ "$PT" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "vfall pathtest SERVER_ABROAD_IP [TUNNEL_PORT]   (run it on the Iranian server)"
+    ok() { printf '  \033[1;32m✔\033[0m %s\n' "$*"; }; no() { printf '  \033[1;31m✘\033[0m %s\n' "$*"; }
+    tcp() { timeout 4 bash -c "exec 3<>/dev/tcp/$PT/$1" 2>/dev/null; }
+    say "Testing the way from here to $PT …"
+    P_ICMP=0; P_TCP=""; P_TLS=0
+    if ping -c 2 -W 2 "$PT" >/dev/null 2>&1; then ok "ping"; P_ICMP=1; else no "ping (often closed; not a problem by itself)"; fi
+    for p in 443 80 22 8443 2053 ${PTP}; do if tcp "$p"; then ok "TCP $p"; P_TCP="$P_TCP $p"; else no "TCP $p"; fi; done
+    if command -v openssl >/dev/null && echo | timeout 6 openssl s_client -connect "$PT:443" -servername www.speedtest.net >/dev/null 2>&1; then ok "TLS on 443 (looks like a website)"; P_TLS=1; else no "TLS on 443"; fi
+    T0=$(date +%s%N); tcp 443 && T1=$(date +%s%N) && echo "  time to connect: $(( (T1-T0)/1000000 )) ms"
+    echo
+    if [ -n "$P_TCP" ]; then
+      say "Way out is open (TCP:$P_TCP)."
+      echo "  Fastest: plain forward      vfall forward $PT --all"
+      echo "  If a port gets filtered:    VFall's own tunnel with a TLS look (Panel › Tunnel), or GRE: vfall gre $PT --side iran"
+    else
+      say "Nothing gets out from this server to $PT."
+      echo "  Use the reverse tunnel: the server abroad dials this one (Panel › Tunnel › Direction: abroad → Iran),"
+      echo "  or a server abroad in another data centre."
+    fi
     exit 0 ;;
   forward) shift; FTO="${1:-}"; [ $# -gt 0 ] && shift; FPORTS=""; FALL=0
     [ "$FTO" = off ] && { systemctl disable --now v2fall-forward 2>/dev/null || true; rm -f /etc/systemd/system/v2fall-forward.service /usr/local/sbin/v2fall-forward; say "Forwarding off."; exit 0; }
@@ -382,7 +407,7 @@ PYEOF
     esac
     LOOK=tls; REV=""; BOTH=""
     while [ $# -gt 0 ]; do case "$1" in --look) LOOK="$2"; shift 2 ;; --reverse) REV="$2"; shift 2 ;; --both) REV="$2"; BOTH=1; shift 2 ;; *) die "Unknown option $1" ;; esac; done
-    [[ "$LOOK" =~ ^(tls|ws|tcp)$ ]] || die "--look tls, ws or tcp"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
     [ -z "$REV" ] || [[ "$REV" =~ ^[0-9A-Za-z.-]+$ ]] || die "--reverse IRAN_IP"
     [ "$LOOK" != ws ] || [ -z "$REV" ] || die "ws works only one way (Iran → abroad, through a CDN): leave out --reverse"
     eval "$(python3 - "$CONF" <<'PYEOF'
@@ -408,6 +433,7 @@ PYEOF
 )
     svc v2fall-vfall-trunk "$B trunk -c $DIR/trunk.json"
     [ -n "$REV" ] && [ -z "$BOTH" ] || fwopen "$TP/tcp"
+    [ "$LOOK" != multi ] || { [ -n "$REV" ] && [ -z "$BOTH" ]; } || fwopen "$((TP+1))/tcp"
     sleep 1; systemctl is-active --quiet v2fall-vfall-trunk || { journalctl -u v2fall-vfall-trunk -n 10 --no-pager | tail -10; die "The tunnel end did not start."; }
     IP="$(myip | cut -d, -f1)"
     say "✅ This end of the tunnel is ready ($LOOK$( [ -n "$REV" ] && echo ", reverse: this server dials $REV" ))."
@@ -427,6 +453,50 @@ PYEOF
     echo
     echo "Then, back here:  bash $0 tunnel add IRAN_IP     (every user's link then has the Iranian address too)"
     exit 0 ;;
+  anytunnel)
+    # VFall's tunnel for ANY panel (Marzban, PasarGuard, Marzneshin, 3x-ui, Hiddify, a plain Xray…): on the server
+    # ABROAD, the end that hands the Iranian relay's connections to the panel's own inbound ports. Nothing of the panel
+    # is touched; VFall itself is not installed.
+    #   bash v2fall-vfall.sh anytunnel --ports 443,8443,2053/udp [--look multi|tls|tcp] [--both IRAN_IP | --reverse IRAN_IP]
+    #   bash v2fall-vfall.sh anytunnel off
+    shift
+    TD=/usr/local/v2fall-trunk; TB="$TD/vfall"
+    if [ "${1:-}" = off ]; then systemctl disable --now v2fall-anytrunk 2>/dev/null || true; rm -rf "$TD" /etc/systemd/system/v2fall-anytrunk.service; systemctl daemon-reload 2>/dev/null || true; say "Tunnel end removed."; exit 0; fi
+    [ "$(id -u)" = 0 ] || die "Run as root."
+    LOOK=multi; REV=""; BOTH=""; APORTS=""
+    while [ $# -gt 0 ]; do case "$1" in --ports) APORTS="$2"; shift 2 ;; --look) LOOK="$2"; shift 2 ;; --reverse) REV="$2"; shift 2 ;; --both) REV="$2"; BOTH=1; shift 2 ;; *) die "Unknown option $1" ;; esac; done
+    [[ "$APORTS" =~ ^[0-9]{1,5}(/(tcp|udp))?(,[0-9]{1,5}(/(tcp|udp))?)*$ ]] || die "--ports: the panel's inbound ports, like 443,8443,2053/udp   (Marzban/PasarGuard: Inbounds; 3x-ui: each inbound's port)"
+    [[ "$LOOK" =~ ^(tls|tcp|multi)$ ]] || die "--look multi, tls or tcp"
+    [ -z "$REV" ] || [[ "$REV" =~ ^[0-9A-Za-z.-]+$ ]] || die "--reverse IRAN_IP"
+    case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
+    command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
+    mkdir -p "$TD"; chmod 700 "$TD"
+    say "Downloading VFall's tunnel..."
+    if curl -fL --connect-timeout 15 -o "$TB.new" "$TOOLS/vfall-server-linux-$A"; then chmod 755 "$TB.new" && mv -f "$TB.new" "$TB"
+    elif [ -x "$TB" ]; then rm -f "$TB.new"; else rm -f "$TB.new"; die "Could not download VFall from GitHub."; fi
+    [ -s "$TD/key" ] || (umask 077; "$TB" token > "$TD/key"); TK="$(cat "$TD/key")"
+    TP="$( [ -s "$TD/port" ] && cat "$TD/port" || (echo $((20000 + RANDOM % 20000)) | tee "$TD/port") )"
+    (umask 077; python3 - "$TD/trunk.json" "$TK" "$LOOK" "$TP" "$REV" "$APORTS" "$BOTH" <<'PYEOF'
+import json, sys
+p, key, look, tp, rev, ports, both = sys.argv[1:]
+c = {'key': key, 'look': look, 'sni': 'www.speedtest.net', 'allow': sorted({int(x.split('/')[0]) for x in ports.split(',')})}
+if rev: c.update(mode='both' if both else 'reverse', relays=['%s:%s' % (rev, tp)])
+if not rev or both: c['listen'] = ':' + tp
+json.dump(c, open(p, 'w'), indent=1)
+PYEOF
+)
+    DIR="$TD"; B="$TB"; svc v2fall-anytrunk "$TB trunk -c $TD/trunk.json"
+    if [ -z "$REV" ] || [ -n "$BOTH" ]; then fwopen "$TP/tcp"; [ "$LOOK" != multi ] || fwopen "$((TP+1))/tcp"; fi
+    sleep 2; systemctl is-active --quiet v2fall-anytrunk || { journalctl -u v2fall-anytrunk -n 10 --no-pager | tail -10; die "The tunnel end did not start."; }
+    IP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    say "✅ The tunnel end is ready ($LOOK$( [ -n "$REV" ] && echo ", this server also dials $REV" ))."
+    echo "Now on the IRANIAN server (as root):"; echo
+    if [ -n "$BOTH" ]; then R="--server $IP:$TP --reverse $TP"; elif [ -n "$REV" ]; then R="--reverse $TP"; else R="--server $IP:$TP"; fi
+    echo "  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) relay $R --look $LOOK --key $TK --ports $APORTS"
+    echo
+    echo "Last, in your panel's host settings put the Iranian server's IP as the address (Marzban/PasarGuard: Hosts;"
+    echo "3x-ui: the inbound's external address), so the users' links point to Iran. Remove:  … anytunnel off"
+    exit 0 ;;
   relay)
     # the IRANIAN side of VFall's own tunnel: users connect here, it carries them to the server abroad. Nothing else
     # of VFall is installed here.   bash v2fall-vfall.sh relay off | relay stats
@@ -443,8 +513,8 @@ PYEOF
       --reverse) REVP="$2"; shift 2 ;; --sni) RSNI="$2"; shift 2 ;; --ws-path) WSP="$2"; shift 2 ;; --ws-ip) WSA="$2"; shift 2 ;; --pool) POOL="$2"; shift 2 ;;
       *) die "Unknown option $1" ;; esac; done
     [[ "$KEY" =~ ^[A-Za-z0-9_-]{16,64}$ ]] || die "--key is missing (copy the whole command the server printed)"
-    [[ "$PORTS" =~ ^[0-9]{1,5}(/(tcp|udp))?(,[0-9]{1,5}(/(tcp|udp))?)*$ ]] || die "--ports like 443,31744/udp,24873/tcp"
-    [[ "$LOOK" =~ ^(tls|ws|tcp)$ ]] || die "--look tls, ws or tcp"
+    [[ "$PORTS" =~ ^[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?(,[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?)*$ ]] || die "--ports like 443,31744/udp,24873/tcp   (a port taken here by another tunnel? 2443:443 = users connect to 2443 here, it goes to 443 there)"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
     [[ "$POOL" =~ ^[0-9]{1,2}$ ]] || die "--pool 1..32"
     [ -z "$REVP" ] || [[ "$REVP" =~ ^[0-9]{1,5}$ ]] || die "--reverse PORT"
     [ -z "$SRV" ] || [[ "$SRV" =~ ^[0-9A-Za-z.-]+:[0-9]{1,5}$ ]] || die "--server HOST:PORT"
@@ -452,9 +522,9 @@ PYEOF
     case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) die "Unsupported CPU: $(uname -m)" ;; esac
     command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; } || die "Please install python3"
     # nothing already running is touched: a port in use stops here
-    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && pr=both
+    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pn="${pn%%:*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && pr=both
       if ! systemctl is-active --quiet v2fall-relay 2>/dev/null; then
-        [ "$pr" = udp ] || ! ss -Hltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$pn\$" || die "TCP port $pn is already in use on this server (another tunnel or panel?)."
+        [ "$pr" = udp ] || ! ss -Hltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$pn\$" || die "TCP port $pn is already in use on this server (another tunnel?). Keep both: take another port here, e.g. --ports 2$pn:$pn (users then use port 2$pn with this server's IP: in the panel's Hosts write IRAN_IP:2$pn)."
       fi; done
     mkdir -p "$RD"; chmod 700 "$RD"
     say "Downloading VFall..."
@@ -467,7 +537,9 @@ p, key, look, srv, revp, sni, wsp, wsa, pool, ports = sys.argv[1:]
 c = {'key': key, 'look': look, 'pool': int(pool), 'ports': []}
 for x in ports.split(','):
     n, _, pr = x.partition('/')
+    n, _, to = n.partition(':')
     e = {'port': int(n)}
+    if to and int(to) != int(n): e['to'] = int(to)
     if pr: e['proto'] = pr
     c['ports'].append(e)
 if revp: c.update(mode='both' if srv else 'reverse', trunk_listen=':' + revp)
@@ -479,8 +551,9 @@ json.dump(c, open(p, 'w'), indent=1)
 PYEOF
 )
     DIR="$RD"; svc v2fall-relay "$RB relay -c $RD/relay.json"
-    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && fwopen "$pn/tcp" "$pn/udp" || fwopen "$pn/$pr"; done
+    for x in ${PORTS//,/ }; do pn="${x%%/*}"; pn="${pn%%:*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && fwopen "$pn/tcp" "$pn/udp" || fwopen "$pn/$pr"; done
     [ -z "$REVP" ] || fwopen "$REVP/tcp"
+    [ -z "$REVP" ] || [ "$LOOK" != multi ] || fwopen "$((REVP+1))/tcp"
     sleep 4
     systemctl is-active --quiet v2fall-relay || { journalctl -u v2fall-relay -n 10 --no-pager | tail -10; die "The relay did not start."; }
     journalctl -u v2fall-relay -n 6 --no-pager 2>/dev/null | tail -6 || true
@@ -493,11 +566,15 @@ PYEOF
     # address; nobody without the address sees anything but nginx's 404
     #   panel [on] [--port 2087] [--cert FILE --key FILE]   panel url   panel pass   panel 2fa-off   panel off
     shift; OP="${1:-on}"; [ $# -gt 0 ] && shift
+    [ "$OP" = login ] && OP=url
+    MYPASS=""; if [ "$OP" = pass ] && [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then MYPASS="$1"; shift; fi
+    [ -z "$MYPASS" ] || [ ${#MYPASS} -ge 8 ] || die "The password needs 8 characters or more."
     PPORT=""; PCERT=""; PKEY=""
     while [ $# -gt 0 ]; do case "$1" in --port) PPORT="$2"; shift 2 ;; --cert) PCERT="$2"; shift 2 ;; --key) PKEY="$2"; shift 2 ;; *) die "Unknown option $1" ;; esac; done
     [ -z "$PPORT" ] || [[ "$PPORT" =~ ^[0-9]{2,5}$ ]] || die "--port: a number"
-    case "$OP" in on|url|pass|2fa-off|off|open) ;; *) die "bash $0 panel [on|url|pass|2fa-off|open|off]" ;; esac
+    case "$OP" in on|url|pass|2fa-off|off|open) ;; *) die "bash $0 panel [on|url|login|pass [NEW_PASSWORD]|2fa-off|open|off]" ;; esac
     PASS=""; [ "$OP" = on ] || [ "$OP" = pass ] && PASS="$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 14)"
+    [ -z "$MYPASS" ] || PASS="$MYPASS"
     HASH=""; [ -n "$PASS" ] && HASH="$(printf '%s\n' "$PASS" | "$B" panel-hash)"
     OUT="$(python3 - "$CONF" "$OP" "$PPORT" "$PCERT" "$PKEY" "$HASH" "$("$B" token)$("$B" token)" "$("$B" token)" <<'PYEOF'
 import json, os, random, sys
@@ -539,8 +616,14 @@ PYEOF
     say "Panel:  https://$H:$PP$PPATH"
     [ "$OP" = url ] || [ "$OP" = on ] && { echo "Open it on your phone with this QR:"; qr "https://$H:$PP$PPATH"; }
     echo "(Open exactly this address, with https:// and the port; the IP alone shows nothing. Later: vfall panel url)"
-    [ -n "$PASS" ] && { echo "User:   $PUSER"; echo "Pass:   $PASS"; echo "(Change it in the panel: Settings › My account. Keep the address secret: it is the panel's lock too.)"; }
-    [ -z "$PASS" ] && echo "User:   $PUSER   (password unchanged; a new one: bash $0 panel pass)"
+    if [ -n "$PASS" ]; then
+      printf '\n\033[1;33m┌──────────────────────────────────────────┐\n│  User:      %-29s│\n│  Password:  %-29s│\n└──────────────────────────────────────────┘\033[0m\n' "$PUSER" "$PASS"
+      echo "Write the password down now: it is not shown again. Forgot it later?  vfall panel pass   (a new one)"
+      echo "Your own password instead:  vfall panel pass YOUR_PASSWORD   (8+ characters)"
+      echo "(Keep the address secret: it is the panel's lock too.)"
+    else
+      echo "User:   $PUSER   (password unchanged. Forgot it?  vfall panel pass   gives a new one; vfall panel pass YOUR_PASSWORD sets yours)"
+    fi
     [ -z "$PCERT" ] && echo "The browser warns about the certificate the first time (it is this server's own): choose «Advanced › Proceed». With a domain: panel on --cert /path/fullchain.pem --key /path/privkey.pem"
     exit 0 ;;
   node) [ -s "$CONF" ] || die "Install VFall here first:  bash <(curl -fsSL $TOOLS/v2fall-vfall.sh)   then run this again."
