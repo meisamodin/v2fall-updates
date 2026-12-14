@@ -17,7 +17,7 @@ export const MODELS = [
 ]
 // free tiers that need the owner's own key (each optional; a model a provider no longer has is simply skipped)
 export const PROVIDERS = [
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'] },
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
