@@ -21,3 +21,7 @@ env = { CODES: kv(), AI: { run: async () => ({ response: '{}' }) } }
 for (let i = 0; i < 80; i++) await onRequestPost({ request: req({ text: 'q', tools }, '7.7.7.7'), env })
 assert.equal((await onRequestPost({ request: req({ text: 'q', tools }, '7.7.7.7'), env })).status, 429)
 console.log('agent-test: all passed')
+import { parsePlan as pp2 } from '../functions/ai/agent.js'
+{ const a = pp2('{"search":"رضا ساقی پابجی"}', []); if (a.search !== 'رضا ساقی پابجی' || a.actions.length) throw new Error('search not kept')
+  const b = pp2('{"say":"hi","search":"x"}', []); if (b.search) throw new Error('search kept with an answer')
+  console.log('search ok') }

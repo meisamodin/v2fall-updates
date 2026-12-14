@@ -3,12 +3,13 @@
 // Cloudflare's own Workers AI models, which need no key. The first that answers wins.
 // Workers AI (no key needed), strongest first; the first that answers wins. Retired models (llama-3.1-*, May 2026)
 // are gone from the list.
+// the strongest conversational models first (better Persian, better judgement), then the rest
 export const MODELS = [
-  '@cf/openai/gpt-oss-120b',
-  '@cf/qwen/qwen3.8-27b',
-  '@cf/deepseek-ai/deepseek-v4-flash-0731',
   '@cf/moonshotai/kimi-k2.6',
+  '@cf/deepseek-ai/deepseek-v4-flash-0731',
+  '@cf/openai/gpt-oss-120b',
   '@cf/zai-org/glm-5.3',
+  '@cf/qwen/qwen3.8-27b',
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/qwen/qwen2.5-coder-32b-instruct',
