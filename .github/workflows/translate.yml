@@ -1,0 +1,72 @@
+name: Translate the app
+# New app languages from the English strings (the same set Russian and Chinese translate), with the Gemini key:
+# every string the app translates goes out in batches, comes back as JSON, and is checked (same count, the same
+# {0} placeholders and tags). The result is an artifact (i18n-<lang>.json) to put into the app.
+on:
+  workflow_dispatch:
+    inputs:
+      langs: { description: 'Languages (codes and names)', default: 'vi:Vietnamese,my:Burmese (Myanmar)' }
+      ref: { default: 'main' }
+jobs:
+  tr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: meisamodin/v2fall
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: web
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: The English strings
+        run: |
+          cat > x.cjs <<'EOF'
+          const { chromium } = require('playwright');
+          (async () => { const b = await chromium.launch(); const p = await b.newPage();
+            await p.goto('file://' + process.cwd() + '/web/index.html'); await p.waitForTimeout(3000);
+            const k = await p.evaluate(() => [...new Set(I18N_K)].filter(x => typeof x === 'string' && x.trim()));
+            require('fs').writeFileSync('keys.json', JSON.stringify(k)); console.log(k.length, 'strings'); await b.close(); })();
+          EOF
+          node x.cjs
+      - name: Translate
+        env: { GEMINI_KEY: '${{ secrets.GEMINI_KEY }}', LANGS: '${{ inputs.langs }}' }
+        run: |
+          cat > t.mjs <<'EOF'
+          import fs from 'fs'
+          const keys = JSON.parse(fs.readFileSync('keys.json', 'utf8'))
+          const ph = s => (String(s).match(/\{\d\}|<\/?[a-z]+[^>]*>/g) || []).sort().join('|')
+          const sleep = ms => new Promise(r => setTimeout(r, ms))
+          const MODELS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash']
+          async function ask(prompt) {
+            for (let t = 0; t < 6; t++) for (const m of MODELS) {
+              const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${process.env.GEMINI_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 32000 } }) }).catch(() => null)
+              if (r && r.ok) { const j = await r.json(); const txt = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); try { const a = JSON.parse(txt); if (Array.isArray(a)) return a } catch (e) {} }
+              if (r && r.status === 429) await sleep(20000)
+            }
+            return null
+          }
+          for (const pair of process.env.LANGS.split(',')) {
+            const [code, name] = pair.split(':').map(x => x.trim()); if (!code) continue
+            const out = {}; let bad = 0
+            for (let i = 0; i < keys.length; i += 70) {
+              const part = keys.slice(i, i + 70)
+              const prompt = `Translate these user-interface strings of V2Fall, a free VPN / anti-censorship app, from English into ${name}. Natural, short, everyday wording a non-technical user understands.\nKeep exactly: placeholders like {0} {1}, HTML tags, emojis, numbers, units, and names (V2Fall, VFall, V2Fall AI, WARP, Telegram, Instagram, WhatsApp, YouTube, Psiphon, Tor, Ashflake, Cloudflare, Xray, sing-box, Hysteria2, VLESS, VMess, Trojan, REALITY, CDN, DNS, SNI, TLS, IP, VPN, QR, Wi-Fi).\nAnswer with ONE JSON array of ${part.length} strings, the translations in the same order and nothing else.\n\n${JSON.stringify(part)}`
+              let a = await ask(prompt)
+              if (!a || a.length !== part.length) a = await ask(prompt)
+              if (a && a.length === part.length) part.forEach((k, j) => { const v = String(a[j] || ''); if (v && ph(v) === ph(k)) out[k] = v; else bad++ })
+              else bad += part.length
+              console.log(code, i + part.length, '/', keys.length, 'skipped', bad)
+              await sleep(6000)
+            }
+            fs.writeFileSync(`i18n-${code}.json`, JSON.stringify(out))
+            console.log(code, Object.keys(out).length, 'translated,', bad, 'left in English')
+          }
+          EOF
+          node t.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: i18n, path: 'i18n-*.json', retention-days: 14 }
