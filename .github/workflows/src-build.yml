@@ -719,7 +719,7 @@ jobs:
   macos:
     name: macOS app (both arches, one runner)
     needs: [dnstt, web, lab]
-    runs-on: macos-latest
+    runs-on: macos-15  # macos-latest jobs sat in the queue for hours (14 Dec 2026)
     steps:
       - uses: actions/checkout@v4
         with:
