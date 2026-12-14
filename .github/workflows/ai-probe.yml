@@ -29,5 +29,11 @@ jobs:
           h=https://dl.v2fall.com
           for q in 'رضا ساقی نوبه؟ بنظرت چطور پلیریه' 'یه جوک بگو' 'قیمت بیت کوین چنده؟' 'سلام خوبی؟'; do
             curl -sS -m 120 -X POST "$h/ai/agent" -H 'Content-Type: application/json' \
-              --data "$(jq -nc --arg t "$q" '{lang:"fa",kind:"app",text:$t,tools:[{"n":"connect","d":"Connect","a":"{server}"}],state:"connection: idle\nservers (2): Germany; Turkey"}')" -w '\nHTTP %{http_code}\n'
+              --data "$(jq -nc --arg t "$q" '{lang:"fa",kind:"app",debug:"web",text:$t,tools:[{"n":"connect","d":"Connect","a":"{server}"}],state:"connection: idle\nservers (2): Germany; Turkey"}')" -w '\nHTTP %{http_code}\n'
           done
+      - name: Workers AI text models on this account
+        env:
+          CF_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ID/ai/models/search?task=Text%20Generation&per_page=100" -H "Authorization: Bearer $CF_TOKEN" | jq -r '.result[]?.name' | sort | tr '\n' ' '

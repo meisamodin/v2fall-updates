@@ -54,7 +54,31 @@ export async function webSearch(q) {
       return out
     } catch (e) { return [] }
   }
-  const all = (await Promise.all([ddg(), wiki('fa'), wiki('en')])).flat()
+  // news headlines (Google News RSS answers servers, in Persian and English)
+  const news = async hl => {
+    try {
+      const x = await (await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${hl === 'fa' ? 'IR' : 'US'}&ceid=${hl === 'fa' ? 'IR:fa' : 'US:en'}`, { headers: UA, signal: AbortSignal.timeout(6000) })).text()
+      const out = []; const re = /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>/g; let m
+      while ((m = re.exec(x)) && out.length < 5) out.push(`[news ${m[2].slice(5, 16)}] ${strip(m[1].replace(/<!\[CDATA\[|\]\]>/g, ''))}`)
+      return out
+    } catch (e) { return [] }
+  }
+  // DuckDuckGo's instant answer (a short summary from its sources) and its light page
+  const ddgi = async () => {
+    try {
+      const j = await (await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q), { headers: UA, signal: AbortSignal.timeout(5000) })).json()
+      return [j.AbstractText && `[ddg] ${j.Heading}: ${j.AbstractText}`, j.Answer && `[ddg] ${j.Answer}`, ...(j.RelatedTopics || []).slice(0, 3).map(t => t.Text && `[ddg] ${t.Text}`)].filter(Boolean)
+    } catch (e) { return [] }
+  }
+  const lite = async () => {
+    try {
+      const h = await (await fetch('https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(q), { headers: UA, signal: AbortSignal.timeout(6000) })).text()
+      const out = []; const re = /class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g; let m
+      while ((m = re.exec(h)) && out.length < 6) out.push(`[web] ${strip(m[1])}`)
+      return out
+    } catch (e) { return [] }
+  }
+  const all = (await Promise.all([ddg(), lite(), ddgi(), news('fa'), news('en'), wiki('fa'), wiki('en')])).flat()
   return all.join('\n').slice(0, 6000)
 }
 
@@ -149,6 +173,7 @@ export async function onRequestPost({ request, env }) {
     const ctx2 = ctx + '\n\nSEARCH RESULTS for "' + plan.search + '":\n' + (found || '(nothing found)') + '\nNow answer the user from these results (and your knowledge); do not search again.'
     const r2 = await runChain(env, sys + '\n\n' + ctx2, [{ role: 'system', content: sys + '\n\n' + ctx2 }, ...cleanHistory(j.history), { role: 'user', content: text }], { json: true, budget: 35000, maxTokens: 2400 })
     if (r2) { r = r2; plan = parsePlan(r2.answer, tools.map(t => t.n)); delete plan.search; plan.web = !!found }
+    if (j.debug === 'web') plan.found = String(found || '').slice(0, 1500), plan.raw2 = r2 ? String(r2.answer).slice(0, 600) : ''
     if (!plan.say && !plan.actions.length) plan.say = lang === 'fa' ? 'چیزی درباره‌اش پیدا نکردم که مطمئن باشم.' : 'I could not find anything I am sure about.'
   }
   return Response.json({ ...plan, by: r.by }, { headers: { ...CORS, 'Cache-Control': 'no-store' } })
