@@ -37,10 +37,10 @@ const strip = t => String(t || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"
 // with the owner's free Gemini key: Google Search itself, through Gemini's grounding (the best source by far)
 async function googleGrounded(env, q) {
   if (!env.GEMINI_KEY) return ''
-  for (const m of ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash']) {
+  for (const m of ['gemini-3-flash-preview', 'gemini-flash-latest']) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(12000),
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Search the web and summarise the facts (with dates and numbers) about: ' + q }] }], tools: [{ google_search: {} }] }) })
       if (!r.ok) continue
       const j = await r.json()
@@ -105,7 +105,7 @@ export async function webSearch(q, env = {}) {
     } catch (e) { (webSearch.err ||= []).push('price ' + e.message); return [] }
   }
   const g = async () => { const t = await googleGrounded(env, q); return t ? [t] : [] }
-  const parts = await Promise.all([g(), price(), ddg(), lite(), ddgi(), news('fa'), news('en'), wiki('fa'), wiki('en')])
+  const parts = await Promise.all([g(), price(), ddgi(), news('fa'), news('en'), wiki('fa'), wiki('en')])
   webSearch.last = parts.map(x => x.length).join(',')
   return parts.flat().join('\n').slice(0, 6000)
 }
@@ -168,7 +168,11 @@ export function parseSupport(text) {
 
 export const onRequestOptions = () => new Response(null, { headers: CORS })
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost(ctx) {
+  try { return await handle(ctx) } catch (e) { return Response.json({ error: 'model', detail: String(e && e.message || e).slice(0, 200) }, { status: 502, headers: CORS }) }
+}
+
+async function handle({ request, env }) {
   if (!env.AI && !PROVIDERS.some(p => env[p.key])) return Response.json({ error: 'off' }, { status: 503, headers: CORS })
   let j; try { j = await request.json() } catch (e) { return new Response('bad', { status: 400, headers: CORS }) }
   const text = String(j.text || '').slice(0, 4000).trim()
@@ -192,7 +196,7 @@ export async function onRequestPost({ request, env }) {
   const sys = rules(kind, lang)
   const ctx = 'TOOLS:\n' + tools.map(t => `- ${t.n}: ${t.d}${t.a ? ' | args: ' + t.a : ''}`).join('\n') + '\n\nSTATE:\n' + (state || '(none)')
   const messages = [{ role: 'system', content: sys + '\n\n' + ctx }, ...cleanHistory(j.history), { role: 'user', content: text }]
-  let r = await runChain(env, sys + '\n\n' + ctx, messages, { json: true, budget: 50000, maxTokens: 2400 })
+  let r = await runChain(env, sys + '\n\n' + ctx, messages, { json: true, budget: 28000, maxTokens: 2400 })
   if (!r) return Response.json({ error: 'model' }, { status: 502, headers: CORS })
   let plan = parsePlan(r.answer, tools.map(t => t.n))
   // the model asked to look something up: the results go back to it once, and it answers from them
@@ -200,7 +204,7 @@ export async function onRequestPost({ request, env }) {
     const found = await webSearch(plan.search, env)
     const ctx2 = ctx + '\n\nSEARCH RESULTS for "' + plan.search + '":\n' + (found || '(nothing found)') + '\nNow answer with {"say": …} from these results and your knowledge — do not search again. If they do not cover it, still give a friendly, useful reply: say what you know and what you could not confirm (never invent facts about real people), and for an opinion question you may answer playfully without claiming facts.'
     const sys2 = rules(kind, lang, true)
-    const r2 = await runChain(env, sys2 + '\n\n' + ctx2, [{ role: 'system', content: sys2 + '\n\n' + ctx2 }, ...cleanHistory(j.history), { role: 'user', content: text }], { json: true, budget: 35000, maxTokens: 2400 })
+    const r2 = await runChain(env, sys2 + '\n\n' + ctx2, [{ role: 'system', content: sys2 + '\n\n' + ctx2 }, ...cleanHistory(j.history), { role: 'user', content: text }], { json: true, budget: 22000, maxTokens: 2400 })
     if (r2) { r = r2; plan = parsePlan(r2.answer, tools.map(t => t.n)); delete plan.search; plan.web = !!found }
     if (j.debug === 'web') plan.found = String(found || '').slice(0, 600), plan.raw2 = r2 ? String(r2.answer).slice(0, 300) : '', plan.n = webSearch.last, plan.err = (webSearch.err || []).slice(-4)
     if (!plan.say && !plan.actions.length) plan.say = lang === 'fa' ? 'چیزی درباره‌اش پیدا نکردم که مطمئن باشم.' : 'I could not find anything I am sure about.'
