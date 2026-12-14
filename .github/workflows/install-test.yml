@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 33, 35]
+        api: [30]   # the x86_64 Android images that run ARM apps through translation (33 and 35 refuse ARM-only APKs)
         variant: ['', '-arm64']
     steps:
       - name: KVM
@@ -50,7 +50,7 @@ jobs:
           set -x
           P=com.v2fall.app
           fail() { echo "::error::$*"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|PackageInstaller|v2fall' | tail -60; exit 1; }
-          alive() { sleep 25; adb shell pidof $P >/dev/null || fail "$1: the app is not running after start"; adb logcat -d | grep -q "FATAL EXCEPTION: .*" && adb logcat -d | grep -A5 "FATAL EXCEPTION" | grep -q "$P" && fail "$1: crash"; true; }
+          alive() { sleep 25; adb shell ps -A | grep -q "$P" || { adb logcat -d | grep -iE "has died|am_crash|DEBUG|libc|tombstone|$P" | tail -40; fail "$1: the app is not running after start"; }; adb logcat -d | grep -q "FATAL EXCEPTION: .*" && adb logcat -d | grep -A5 "FATAL EXCEPTION" | grep -q "$P" && fail "$1: crash"; true; }
           adb logcat -c
           # 1) fresh install of the new version
           adb install -r new.apk | tee r1.txt; grep -q Success r1.txt || fail "fresh install: $(cat r1.txt)"
