@@ -109,6 +109,13 @@ function kb(rows, map) {
   })) };
 }
 
+// is this person a member of the public channel? (the bot is an admin there); null when Telegram cannot say
+async function isMember(env, id) {
+  const r = await tg(env, 'getChatMember', { chat_id: '@v2fall', user_id: id });
+  if (!r || !r.ok) return true; // never lock people out because the check itself failed
+  const st = r.result && r.result.status;
+  return st === 'member' || st === 'administrator' || st === 'creator' || (st === 'restricted' && r.result.is_member);
+}
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try { return await r.json(); } catch (e) { return {}; }
@@ -222,6 +229,26 @@ export async function onRequestPost(ctx) {
         if (admin) await say(env, admin, `✅ ${fn} (${KIND_FA[k]}) در انبار ثبت شد.`);
       }
       return new Response('ok');
+    }
+    // forced join: the bot works for members of the Telegram channel; YouTube cannot be checked by a bot, so the
+    // button asks for it and the «I joined» check counts the Telegram channel only. Payments, the admin and group
+    // chats are never stopped, and if Telegram cannot answer the check the person is let through.
+    {
+      const chatType = (u.message && u.message.chat && u.message.chat.type) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.type) || '';
+      const chatId = (u.message && u.message.chat.id) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.id);
+      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment)) {
+        const recheck = u.callback_query && u.callback_query.data === 'jchk';
+        if (recheck || !(await kv.get('tgm:' + from.id))) {
+          const ok = await isMember(env, from.id);
+          if (ok) { await kv.put('tgm:' + from.id, '1', { expirationTtl: 6 * 3600 }); if (recheck) { await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id, text: isEn(lang) ? 'Thanks! 💙' : 'ممنون! 💙' }); await menu(chatId); return new Response('ok'); } }
+          else {
+            if (u.callback_query) await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id, text: recheck ? (isEn(lang) ? 'Not a member of @v2fall yet' : 'هنوز عضو کانال @v2fall نیستی') : '', show_alert: !!recheck });
+            await say(env, chatId, isEn(lang) ? '👋 To use the bot, please join our Telegram channel and subscribe on YouTube first. Then tap «I joined».' : '👋 برای استفاده از ربات، اول عضو کانال تلگرام و یوتیوب V2Fall شو، بعد «عضو شدم» را بزن.',
+              [[['📢', isEn(lang) ? 'Telegram channel' : 'کانال تلگرام', 'url:https://t.me/v2fall']], [['📺', isEn(lang) ? 'YouTube' : 'یوتیوب', 'url:https://www.youtube.com/@v2fall?sub_confirmation=1']], [['✅', isEn(lang) ? 'I joined' : 'عضو شدم', 'jchk']]], lang);
+            return new Response('ok');
+          }
+        }
+      }
     }
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
