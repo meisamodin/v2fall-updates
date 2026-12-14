@@ -24,3 +24,10 @@ jobs:
           P='[{"n":"get_users","d":"READ: Every user","a":"{\"q\": {page,size,q,status}}"},{"n":"post_users","d":"Make a user (count: several at once)","a":"{\"b\": {name:str, count:int, days:num, gb:num, note:str}}"}]'
           curl -sS -m 90 -X POST "$h/ai/agent" -H 'Content-Type: application/json' \
             --data "$(jq -nc --argjson tools "$P" '{lang:"fa",kind:"panel",text:"برای علی ۲۰ کاربر ۳۰ روزه ۵۰ گیگی بساز",tools:$tools,state:"admin: admin (main admin)"}')" -w '\nHTTP %{http_code}\n'
+      - name: V2Fall AI — free chat and a lookup
+        run: |
+          h=https://dl.v2fall.com
+          for q in 'رضا ساقی نوبه؟ بنظرت چطور پلیریه' 'یه جوک بگو' 'قیمت بیت کوین چنده؟' 'سلام خوبی؟'; do
+            curl -sS -m 120 -X POST "$h/ai/agent" -H 'Content-Type: application/json' \
+              --data "$(jq -nc --arg t "$q" '{lang:"fa",kind:"app",text:$t,tools:[{"n":"connect","d":"Connect","a":"{server}"}],state:"connection: idle\nservers (2): Germany; Turkey"}')" -w '\nHTTP %{http_code}\n'
+          done
