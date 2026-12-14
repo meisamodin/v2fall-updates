@@ -1,0 +1,14 @@
+name: Site check
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for h in https://v2fall.com https://www.v2fall.com https://v2fall-site.pages.dev; do
+            echo "== $h"; curl -sS -m 30 -D - -o page.html "$h/" | grep -i "^HTTP\|content-type\|cache"
+            grep -o '<script[^>]*src="[^"]*"\|<link[^>]*href="[^"]*\.css[^"]*"' page.html | head -10
+            for a in $(grep -o '\(src\|href\)="/[^"]*\.\(js\|css\)"' page.html | sed 's/.*="//;s/"$//' | head -8); do
+              printf '%s ' "$a"; curl -sS -m 30 -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$h$a"
+            done
+          done
