@@ -105,4 +105,5 @@ jobs:
           # and the site kept 19.0.2 for days — start them directly as well (both are safe to run twice)
           gh workflow run cloudflare.yml -R "$GITHUB_REPOSITORY" --ref main || true
           gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main || true
+          gh workflow run install-test.yml -R "$GITHUB_REPOSITORY" --ref main || true  # the new APKs installed and updated on emulators
           echo "### V2Fall $V published" >> "$GITHUB_STEP_SUMMARY"

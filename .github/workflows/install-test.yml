@@ -1,0 +1,80 @@
+name: Install and update test
+# The published APKs on real Android systems (emulators of several Android versions; ARM apps run there through
+# Android's ARM translation): a fresh install of each variant, then the previous version updated to this one through an
+# install session — the same way the in-app update installs — then the app is opened and must keep running.
+# Run after every publish (publish.yml starts it), or by hand for any two versions.
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'New version (empty = the one in latest.json)', default: '' }
+      from: { description: 'Version to update from (empty = the one before)', default: '' }
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.v.outputs.new }}
+      old: ${{ steps.v.outputs.old }}
+    steps:
+      - id: v
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          NEW="${{ inputs.version }}"; [ -n "$NEW" ] || NEW=$(curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/latest.json | jq -r .version)
+          OLD="${{ inputs.from }}"
+          if [ -z "$OLD" ]; then
+            OLD=$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '.[] | select(.draft==false) | .tag_name' | grep -E '^v[0-9]+\.[0-9]+$' | sed 's/^v//' | grep -vx "$NEW" | sort -t. -k1,1n -k2,2n | awk -v n="$NEW" -F. '{split(n,m,"."); if ($1<m[1] || ($1==m[1] && $2<m[2])) last=$0} END{print last}')
+          fi
+          echo "new=$NEW" >> $GITHUB_OUTPUT; echo "old=$OLD" >> $GITHUB_OUTPUT; echo "testing $OLD → $NEW"
+
+  android:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 35]
+        variant: ['', '-arm64']
+    steps:
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: APKs
+        run: |
+          R=https://github.com/${{ github.repository }}/releases/download
+          curl -fsSL -o new.apk "$R/v${{ needs.versions.outputs.new }}/V2Fall-${{ needs.versions.outputs.new }}${{ matrix.variant }}.apk"
+          curl -fsSL -o old.apk "$R/v${{ needs.versions.outputs.old }}/V2Fall-${{ needs.versions.outputs.old }}${{ matrix.variant }}.apk"
+          ls -la *.apk
+          cat > t.sh <<'EOF'
+          set -x
+          P=com.v2fall.app
+          fail() { echo "::error::$*"; adb logcat -d | grep -iE 'FATAL|AndroidRuntime|PackageInstaller|v2fall' | tail -60; exit 1; }
+          alive() { sleep 25; adb shell pidof $P >/dev/null || fail "$1: the app is not running after start"; adb logcat -d | grep -q "FATAL EXCEPTION: .*" && adb logcat -d | grep -A5 "FATAL EXCEPTION" | grep -q "$P" && fail "$1: crash"; true; }
+          adb logcat -c
+          # 1) fresh install of the new version
+          adb install -r new.apk | tee r1.txt; grep -q Success r1.txt || fail "fresh install: $(cat r1.txt)"
+          adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null; alive "fresh install"
+          adb uninstall $P
+          # 2) the old version, then the new one through an install session (as the in-app update does)
+          adb install old.apk | tee r2.txt; grep -q Success r2.txt || fail "old install: $(cat r2.txt)"
+          adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 15
+          adb push new.apk /data/local/tmp/new.apk
+          SZ=$(stat -c %s new.apk)
+          SID=$(adb shell pm install-create -r -S $SZ | grep -o '[0-9]\+' | head -1)
+          adb shell pm install-write -S $SZ $SID base.apk /data/local/tmp/new.apk || fail "session write"
+          adb shell pm install-commit $SID | tee r3.txt; grep -q Success r3.txt || fail "update through a session: $(cat r3.txt)"
+          adb shell dumpsys package $P | grep -m1 versionName
+          adb logcat -c
+          adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null; alive "after the update"
+          echo "OK: API $API, variant ${VARIANT:-universal}"
+          EOF
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { API: '${{ matrix.api }}', VARIANT: '${{ matrix.variant }}' }
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash t.sh
