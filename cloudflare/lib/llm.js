@@ -77,6 +77,7 @@ export function cleanHistory(h) {
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS } = {}) {
   const until = Date.now() + budget
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
+  const leftP = () => Math.max(3000, Math.min(14000, until - Date.now())) // a free-tier model that is busy or over its limit must not eat the whole wait
   for (const p of PROVIDERS) {
     const key = env[p.key]
     if (!key) continue
@@ -84,8 +85,8 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       if (Date.now() > until) break
       try {
         const a = p.kind === 'gemini'
-          ? await callGemini(key, m, sys, messages, AbortSignal.timeout(left()), { json, maxTokens })
-          : await callOAI(p.url, key, m, messages, AbortSignal.timeout(left()), { maxTokens })
+          ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens })
+          : await callOAI(p.url, key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
         if (a) return { answer: a, by: m.replace(/:free$/, '') }
       } catch (e) {}
     }
