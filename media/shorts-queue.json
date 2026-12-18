@@ -13,7 +13,8 @@
   "V2Fall-short-usage.mp4",
   "V2Fall-short-bulk.mp4",
   "V2Fall-short-ai21.mp4",
-  "VFall-guide-aipanel.mp4"
+  "VFall-guide-aipanel.mp4",
+  "V2Fall-short-safe.mp4"
  ],
  "items": [
   {
@@ -507,5 +508,5 @@
   }
  ],
  "every_days": 2,
- "last_date": "2026-12-17"
+ "last_date": "2026-12-19"
 }
