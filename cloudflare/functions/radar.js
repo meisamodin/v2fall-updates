@@ -13,7 +13,7 @@
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 import { globalCheck } from '../lib/global.js';
 import { national, nationalAlerts } from '../lib/national.js';
-import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts } from '../lib/radar2.js';
+import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
@@ -101,6 +101,13 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const res = J(await netSummary(db, nA), 200, 'public, max-age=900');
     await caches.default.put(ck, res.clone()); return res;
   }
+  // tunnel radar: VFall panels' «Iranian datacenter → foreign provider» tunnel minutes (?tr=) and the summary (?tun=1)
+  const trq = u.searchParams.get('tr');
+  if (trq) {
+    if (trq.length > 2000 || limited('tr:' + ip, 6, 3600)) return J({ error: 'too many' }, 429);
+    const nTr = await tunReport(db, trq); if (nTr && waitUntil) waitUntil(minorAlerts(env, SIGN2).catch(() => {}));
+    return J({ ok: 1, n: nTr });
+  }
   // the passport's active checks: datacenters answered directly, cover sites (TCP / TLS with their name)
   const ap = u.searchParams.get('ap');
   if (ap) {
@@ -120,6 +127,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const snq = parseInt(u.searchParams.get('sni') || '', 10);
   if (snq > 0) return cached('sni=' + snq, 1200, 'sn:', () => sniSummary(db, snq));
   if (u.searchParams.get('pv')) return cached('pv=1', 1200, 'pv:', () => pvSummary(db));
+  if (u.searchParams.get('tun')) return cached('tun=1', 900, 'tn:', () => tunSummary(db));
   const anA = parseInt(u.searchParams.get('an') || '', 10);
   if (anA > 0) return cached('an=' + anA, 600, 'an:', async () => ({ a: anA, an: await anomaly(db, anA) }));
   if (u.searchParams.get('daily')) return cached('daily=1', 1800, 'dy:', async () => ({ text: await dailyText(db) }));

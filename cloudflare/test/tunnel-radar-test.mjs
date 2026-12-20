@@ -1,0 +1,23 @@
+// Tunnel radar: panels' provider-pair minutes in, the summary out, a cut posted once.
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const R2 = await import(pathToFileURL(path.join(dir, '../lib/radar2.js')).href);
+const sql = new DatabaseSync(':memory:');
+const stmt = (q, args = []) => ({ bind: (...a) => stmt(q, a), first: async () => (sql.prepare(q).get(...args) ?? null), all: async () => ({ results: sql.prepare(q).all(...args) }), run: async () => { sql.prepare(q).run(...args); return {}; } });
+const db = { prepare: q => stmt(q), batch: async l => { for (const s of l) await s.run(); } };
+const kv = new Map(), K = { get: async k => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); }, delete: async k => kv.delete(k) };
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+ok(await R2.tunReport(db, b64({ v: 1, r: [[40, 1, 60, 60], [1, 40, 5, 5], [40, 99, 1, 1]] })) === 1, 'only valid Iran→foreign pairs kept');
+const h = Math.floor(Date.now() / 3600000);
+for (let k = 3; k < 70; k++) sql.prepare('INSERT INTO radar_tun VALUES (?,?,?,?,?) ON CONFLICT(h,ir,fo) DO UPDATE SET n=n+excluded.n, ok=ok+excluded.ok').run(h - k, 41, 1, 60, 59);
+sql.prepare('INSERT INTO radar_tun VALUES (?,?,?,?,?) ON CONFLICT(h,ir,fo) DO UPDATE SET n=n+excluded.n, ok=ok+excluded.ok').run(h - 1, 41, 1, 120, 20);
+const s = await R2.tunSummary(db);
+ok(s.rows.some(x => x.ir === 41 && x.fo === 1), 'summary has the pair');
+const posts = []; await R2.tunAlerts(db, K, async t => posts.push(t));
+ok(posts.length === 1 && posts[0].includes('رسپینا') && posts[0].includes('هتزنر'), 'cut posted');
+posts.length = 0; await R2.tunAlerts(db, K, async t => posts.push(t));
+ok(posts.length === 0, 'once');
+process.exit(fails ? 1 : 0);

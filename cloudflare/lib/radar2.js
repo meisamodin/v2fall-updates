@@ -205,10 +205,65 @@ export async function minorAlerts(env, sign) {
       posts.push(`📍 اختلال در استان ${pn}\n\nدر ۳ ساعت گذشته ${FAp(p1)} اتصال‌ها در ${pn} وصل شده؛ در سه روز قبل ${FAp(p0)} (${FA(x.n1)} اتصال).\n\nاستان از روی موقعیت تقریبی IP است.${tail}\n\n#رادار_فیلترینگ #اختلال_استانی ${tg(pn)}`);
     }
   }
+  // 5) tunnels between an Iranian datacenter and a foreign provider (VFall panels' tunnel radar)
+  await tunAlerts(db, kv, async t => { posts.push(t); }).catch(() => {});
   // at most 4 posts in one round, so a wide event does not flood the channel (the rest wait for the next round)
   for (const t of posts.slice(0, 4)) {
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chat, text: t + (sign ? '\n\n' + sign : ''), link_preview_options: { is_disabled: true } }) }).catch(() => {});
   }
   return posts.length;
+}
+
+// ---- tunnel radar: «Iranian datacenter → foreign provider» tunnels from VFall panels (provider numbers and minutes)
+let tunReady = false;
+async function tunInit(db) {
+  if (tunReady) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS radar_tun (h INTEGER NOT NULL, ir INTEGER NOT NULL, fo INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (h, ir, fo))').run();
+  tunReady = true;
+}
+// ?tr=<base64url {v:1, r:[[iran id, foreign id, minutes up, minutes]]}>
+export async function tunReport(db, d) {
+  let j; try { j = JSON.parse(atob(String(d).replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return 0; }
+  if (!j || j.v !== 1 || !Array.isArray(j.r)) return 0;
+  const h = Math.floor(Date.now() / 3600000), q = [];
+  await tunInit(db);
+  for (const r of j.r.slice(0, 30)) {
+    if (!Array.isArray(r) || r.length !== 4) continue;
+    const [ir, fo, up, n] = r;
+    if (![ir, fo, up, n].every(Number.isInteger) || ir < 40 || ir > 63 || fo < 1 || fo > 39 || !DC[ir] || !DC[fo] || n < 1 || n > 70 || up < 0 || up > n) continue;
+    q.push(db.prepare('INSERT INTO radar_tun (h, ir, fo, n, ok) VALUES (?, ?, ?, ?, ?) ON CONFLICT(h, ir, fo) DO UPDATE SET n = n + excluded.n, ok = ok + excluded.ok').bind(h - 1, ir, fo, n, up));
+  }
+  if (!q.length) return 0;
+  await db.batch(q);
+  if (Math.random() < 0.02) await db.prepare('DELETE FROM radar_tun WHERE h < ?').bind(h - 24 * 30).run();
+  return q.length;
+}
+// the last 24 h (and the 3 days before) of every pair: share of minutes up
+export async function tunSummary(db) {
+  await tunInit(db);
+  const h = Math.floor(Date.now() / 3600000);
+  const r = await db.prepare('SELECT ir, fo, SUM(CASE WHEN h > ? THEN n ELSE 0 END) AS n1, SUM(CASE WHEN h > ? THEN ok ELSE 0 END) AS ok1, SUM(CASE WHEN h <= ? THEN n ELSE 0 END) AS n0, SUM(CASE WHEN h <= ? THEN ok ELSE 0 END) AS ok0 FROM radar_tun WHERE h > ? GROUP BY ir, fo').bind(h - 24, h - 24, h - 24, h - 24, h - 96).all();
+  const rows = (r.results || []).filter(x => x.n1 >= 60).map(x => ({ ir: x.ir, fo: x.fo, p: Math.round(100 * x.ok1 / x.n1), p0: x.n0 >= 60 ? Math.round(100 * x.ok0 / x.n0) : null, n: x.n1 }))
+    .sort((a, b) => b.n - a.n);
+  return { p: DCL.p.map(([i, en, fa]) => ({ i, en, fa })), rows, at: Date.now() };
+}
+// a tunnel pair cut in the last 2 hours against the 3 days before (minutes up), for the channel
+export async function tunAlerts(db, kv, post) {
+  await tunInit(db);
+  const h = Math.floor(Date.now() / 3600000);
+  const r = await db.prepare('SELECT ir, fo, SUM(CASE WHEN h >= ? THEN n ELSE 0 END) AS n1, SUM(CASE WHEN h >= ? THEN ok ELSE 0 END) AS ok1, SUM(CASE WHEN h < ? THEN n ELSE 0 END) AS n0, SUM(CASE WHEN h < ? THEN ok ELSE 0 END) AS ok0 FROM radar_tun WHERE h > ? GROUP BY ir, fo').bind(h - 2, h - 2, h - 2, h - 2, h - 74).all();
+  const tail = '\n\n📡 رادار تانل: v2fall.com/radar\n🔒 از پنل‌های VFall، فقط شمارهٔ دیتاسنترها؛ بدون آدرس یا اسم سرور.';
+  for (const x of r.results || []) {
+    if (!DC[x.ir] || !DC[x.fo] || x.n1 < 60 || x.n0 < 300) continue;
+    const p1 = x.ok1 / x.n1, p0 = x.ok0 / x.n0, key = 'rad:tun:' + x.ir + ':' + x.fo, was = await kv.get(key);
+    const name = `${DC[x.ir][0]} ← ${DC[x.fo][0]}`;
+    if (!was && p0 >= 0.85 && p1 <= p0 - 0.3) {
+      await kv.put(key, String(Date.now()), { expirationTtl: 3 * 86400 });
+      await post(`🔴 اختلال در تانل ${name}\n\nتانل‌های بین دیتاسنتر ${DC[x.ir][0]} و ${DC[x.fo][0]} در دو ساعت گذشته فقط ${FA(Math.round(p1 * 100))}٪ وقت برقرار بوده‌اند؛ در سه روز قبل ${FA(Math.round(p0 * 100))}٪.\n\n💡 فروشنده‌ها: از دیتاسنتر ایرانی دیگری تانل بزنید یا مسیر را عوض کنید؛ جدول کامل در «رادار تانل».${tail}\n\n#رادار_تانل #${DC[x.ir][0].replace(/[\s‌/]+/g, '_')}`);
+    } else if (was && p1 >= 0.85 && Date.now() - +was > 30 * 60e3) {
+      await kv.delete(key);
+      await post(`🟢 تانل ${name} برگشت\n\nتانل‌های بین ${DC[x.ir][0]} و ${DC[x.fo][0]} دوباره ${FA(Math.round(p1 * 100))}٪ وقت برقرارند.${tail}\n\n#رادار_تانل`);
+    }
+  }
 }
