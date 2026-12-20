@@ -110,8 +110,7 @@ export async function anomaly(db, a) {
   const now = cur.ok / cur.n, z = (now - mean) / Math.max(sd, 0.04);
   return { now: Math.round(now * 100), usual: Math.round(mean * 100), z: Math.round(z * 10) / 10, days: past.length, n: cur.n };
 }
-// a daily text for a channel or a group, once a day after 21:00 Tehran, only when RADAR_DAILY_CHAT is set
-// (an opt-in: the main channel gets only the disruption posts). The same text is at /radar?daily=1 for anyone.
+// a daily text for the channel (or RADAR_DAILY_CHAT), once a day after 21:00 Tehran. The same text is at /radar?daily=1 for anyone.
 const FA = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 export async function dailyText(db) {
   const h = Math.floor(Date.now() / 3600000), today = dayOf(h);
@@ -139,7 +138,7 @@ export async function dailyText(db) {
     `\n\n📊 جزئیات، نقشهٔ استان‌ها و رادار دیتاسنتر: v2fall.com/radar\n🔒 از گزارش ناشناس کاربران V2Fall؛ فقط شمارنده.\n\n#رادار_فیلترینگ #گزارش_روزانه`;
 }
 export async function dailyPost(env, sign) {
-  const chat = env.RADAR_DAILY_CHAT, kv = env.CODES; if (!chat || !kv || !env.TELEGRAM_BOT_TOKEN) return;
+  const chat = env.RADAR_DAILY_CHAT || env.RADAR_CHANNEL || '@v2fall', kv = env.CODES; // the owner asked for it in the channel if (!chat || !kv || !env.TELEGRAM_BOT_TOKEN) return;
   if (new Date(Date.now() + 12600000).getUTCHours() < 21) return;
   const key = 'rad:daily:' + dayOf(Math.floor(Date.now() / 3600000)); if (await kv.get(key)) return;
   await kv.put(key, '1', { expirationTtl: 86400 * 2 });

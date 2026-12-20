@@ -12,6 +12,7 @@
 
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 import { globalCheck } from '../lib/global.js';
+import { national, nationalAlerts } from '../lib/national.js';
 import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
@@ -55,6 +56,10 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const db = env.STATS; if (!db) return J({ error: 'off' }, 503);
   const u = new URL(request.url), ip = request.headers.get('CF-Connecting-IP') || 'x';
   await init(db);
+  // the posts that must not wait for reports from inside (an outage stops those): every request to the radar may run
+  // them; each has its own 10-minute lock in KV, so this costs one KV read
+  if (waitUntil) { waitUntil(nationalAlerts(env, SIGN2).catch(() => {})); waitUntil(globalCheck(env, SIGN2).catch(() => {})); waitUntil(dailyPost(env, SIGN2).catch(() => {})); }
+  if (u.searchParams.get('nat')) return J(await national(env), 200, 'public, max-age=300');
   const d = u.searchParams.get('d');
   if (d) {
     // the address is only held in memory for the rate limit (a VPN exit is shared by many people: generous)
@@ -71,7 +76,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const tg = tagRows(db, h, list); if (tg.length) { await tagInit(db); await db.batch(tg); }
     const ex = extraRows(db, h, list); if (ex.length) { await init2(db); await db.batch(ex); }
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
-    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(dailyPost(env, SIGN2).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); waitUntil(globalCheck(env, SIGN2).catch(() => {})); }
+    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); }
     return J({ ok: 1, n: list.length });
   }
   // which operator the asker is on: the app asks this OUTSIDE its tunnel, with nothing else in the request, so the
