@@ -11,6 +11,7 @@
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
+import { globalCheck } from '../lib/global.js';
 import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
@@ -70,7 +71,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const tg = tagRows(db, h, list); if (tg.length) { await tagInit(db); await db.batch(tg); }
     const ex = extraRows(db, h, list); if (ex.length) { await init2(db); await db.batch(ex); }
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
-    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(dailyPost(env, SIGN2).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); }
+    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(dailyPost(env, SIGN2).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); waitUntil(globalCheck(env, SIGN2).catch(() => {})); }
     return J({ ok: 1, n: list.length });
   }
   // which operator the asker is on: the app asks this OUTSIDE its tunnel, with nothing else in the request, so the
