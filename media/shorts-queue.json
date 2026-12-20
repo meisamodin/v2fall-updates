@@ -129,6 +129,69 @@
    "tags": "V2Fall,فیلترشکن,VPN,v2ray,اپ VPN"
   },
   {
+   "file": "V2Fall-short-new220.mp4",
+   "date": "2026-12-21",
+   "title": "V2Fall ۲۲.۰: بزرگ‌ترین آپدیت — تانل، پنل، رادار و اپ",
+   "description": "آپدیت بزرگ ۲۲.۰\n\n۱. تانل QUIC و حالت خودکار، سرور ایران نامرئی، FoU و GRETAP و Geneve و L2TPv3\n۲. خروج از سرف‌شارک و هر VPN با یک چسباندن\n۳. مسیریاب مرزی، چک قبل از خرید، مانور هفتگی، جعبه‌سیاه تانل\n۴. اتاق بحران، نگهبان پنل، رشد و ریزش\n۵. سامانتل و آپتل در رادار، سلامت اتصال من\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-vpnexit.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: خروج از سرف‌شارک، وارپ و هر VPN با یک چسباندن",
+   "description": "خروج از VPN\n\n۱. فایل وایرگارد را از سایت VPN بگیر\n۲. پنل › اینباندها › مسیریابی › خروج از VPN\n۳. بچسبان، همه یا چند کاربر، وصل کن\n۴. Table = off خودکار؛ سرور قطع نمی‌شود\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-prebuy.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: چک قبل از خرید سرور، مانور هفتگی و جعبه‌سیاه تانل",
+   "description": "ابزارهای تازه‌ی تانل\n\n۱. چک قبل از خرید: دیتاسنتر، پایداری تانل، پینگ\n۲. مانور هفتگی خودکار\n۳. جعبه‌سیاه: افت و تأخیر ۲۴ ساعت\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-route.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: مسیریاب مرزی و دستور پخت تانل",
+   "description": "مسیریاب مرزی و دستور پخت\n\n۱. کدام دیتاسنتر ایران به کدام خارج بهتر وصل است\n۲. کد کوتاه تانل برای همکار، بدون کلید و IP\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-crisis.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: اتاق بحران روز قطعی",
+   "description": "اتاق بحران\n\n۱. چه چیزی قطع است در یک صفحه\n۲. حالت جنگ، جبران قطعی، پیام به همه با یک لمس\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-panelguard.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: تأیید دونفره و سوئیچ اضطراری",
+   "description": "نگهبان پنل\n\n۱. تأیید دونفره برای کارهای خطرناک\n۲. سوئیچ اضطراری اگر چند روز کسی وارد نشد\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
+   "file": "VFall-guide-growth.mp4",
+   "date": "2026-12-21",
+   "title": "آموزش پنل VFall: رشد و ریزش، شروع فروش و خرید سرور بعدی",
+   "description": "رشد و فروش\n\n۱. چه کسی دارد می‌رود\n۲. کد هدیه برای برگرداندن رفته‌ها\n۳. از صفر تا اولین فروش\n۴. رتبه‌ی ارائه‌دهنده‌ها با رادار\n\nراهنمای کامل پنل: https://v2fall.com/guide/panel\nتلگرام: https://t.me/v2fall\n\n#V2Fall #VFall #پنل #VPN",
+   "caption": "",
+   "tg": false,
+   "tags": "V2Fall,VFall,پنل VFall,آموزش پنل,VPN,تانل,فیلترشکن"
+  },
+  {
    "file": "V2Fall-short-new217.mp4",
    "date": "2026-12-20",
    "title": "V2Fall ۲۱.۷: کره‌ی سه‌بعدی، حالت جنگ، دکتر تانل، رادار تانل #Shorts",
