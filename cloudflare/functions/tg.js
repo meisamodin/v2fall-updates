@@ -289,6 +289,30 @@ export async function onRequestPost(ctx) {
       if (admin) await say(env, admin, `⭐ حمایت جدید: ${p.total_amount} ستاره از ${[w.first_name, w.username ? '@' + w.username : ''].filter(Boolean).join(' ') || 'کاربر'}`);
       return new Response('ok');
     }
+    // inline radar: «@v2fallbot ایرانسل» in any chat → a status card to send there (inline mode must be on in BotFather)
+    if (u.inline_query) {
+      const iq = u.inline_query, q = String(iq.query || '').trim().toLowerCase(), en = /^[a-z0-9 ]*$/.test(q) && q !== '';
+      const a = AL_OPS.find(x => q && ((ISP[x] || []).some(n => String(n).toLowerCase().includes(q)) || String(x) === q));
+      const text = env.STATS ? (a ? await botOpText(env.STATS, a, en) : await botText(env.STATS, en)) : '📡 v2fall.com/radar';
+      const title = a ? '📡 ' + ((ISP[a] || [])[en ? 1 : 0] || 'AS' + a) : (en ? '📡 Filter Radar — every operator' : '📡 رادار فیلترینگ — همهٔ اپراتورها');
+      await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 300, is_personal: false, results: [{ type: 'article', id: 'r' + (a || 0), title, description: en ? 'What works right now, from V2Fall users' : 'همین الان چه چیزی جواب می‌دهد، از گزارش کاربران V2Fall',
+        input_message_content: { message_text: String(text).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } } }] });
+      return new Response('ok');
+    }
+    // in a group the admins added it to: /radar (or /radar ایرانسل) and «@v2fallbot» mentions get the radar; nothing else
+    if (u.message && u.message.chat && (u.message.chat.type === 'group' || u.message.chat.type === 'supergroup')) {
+      const gm = u.message, gt = String(gm.text || '').trim();
+      if (/^\/(radar|qat|status)(@\w+)?\b/i.test(gt) || /@v2fallbot\b/i.test(gt)) {
+        const gch = gm.chat.id, now = Date.now(), gl = FLOOD.get('g' + gch) || { t: 0 };
+        if (now - gl.t < 60000) return new Response('ok'); // at most once a minute per group
+        FLOOD.set('g' + gch, { t: now });
+        const q = gt.replace(/^\/\w+(@\w+)?/, '').replace(/@v2fallbot/i, '').trim().toLowerCase();
+        const a = AL_OPS.find(x => q && (ISP[x] || []).some(n => String(n).toLowerCase().includes(q)));
+        const body = env.STATS ? (a ? await botOpText(env.STATS, a, false) : await botText(env.STATS, false)) : '📡 v2fall.com/radar';
+        await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } });
+      }
+      return new Response('ok');
+    }
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     const chat = m.chat.id, text = String(m.text || m.caption || '').trim(), isAdmin = admin && String(chat) === admin;
     const now = Date.now(), fl = FLOOD.get(chat) || { t: now, n: 0 }; if (now - fl.t > 60000) { fl.t = now; fl.n = 0; } fl.n++; FLOOD.set(chat, fl);
