@@ -59,7 +59,7 @@ jobs:
       - name: Headers (to see the Libbox API)
         run: |
           H=$(ls -d src/ios/Frameworks/Libbox.xcframework/ios-arm64*/Libbox.framework/Headers | head -1)
-          grep -n "PlatformInterface\|CommandServerHandler\|LibboxNewCommandServer\|- (.*)" "$H"/Libbox.objc.h | grep -A60 "@protocol LibboxPlatformInterface" | head -80 || true
+          sed -n '/@protocol LibboxPlatformInterface <NSObject>/,/@end/p; /@protocol LibboxTunOptions <NSObject>/,/@end/p' "$H"/Libbox.objc.h || true
           grep -n "LibboxNewCommandServer\|startOrReloadService\|LibboxSetup\b\|FOUNDATION_EXPORT BOOL LibboxSetup" "$H"/Libbox.objc.h | head
       - name: Build (unsigned check)
         if: env.TEAM == ''
