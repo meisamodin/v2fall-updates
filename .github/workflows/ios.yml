@@ -67,7 +67,7 @@ jobs:
         run: |
           cd src/ios
           xcodebuild -project V2Fall.xcodeproj -target V2Fall -configuration Release -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO V2F_VERSION="${{ inputs.version || '1.0' }}" V2F_BUILD="${{ github.run_number }}" build 2>&1 | tee build.log | grep -E 'error:|warning: .*Libbox|BUILD (SUCCEEDED|FAILED)' | head -80; grep -q 'BUILD SUCCEEDED' build.log
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO V2F_VERSION="${{ inputs.version || '1.0' }}" V2F_BUILD="${{ github.run_number }}" build 2>&1 | tee build.log | grep -E 'error:|warning: .*Libbox|BUILD (SUCCEEDED|FAILED)' | head -80; grep -B3 -A25 'Undefined symbols\|ld: ' build.log | head -60; grep -q 'BUILD SUCCEEDED' build.log
       - name: Archive and upload to App Store Connect
         if: env.TEAM != ''
         env:
