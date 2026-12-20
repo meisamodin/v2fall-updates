@@ -867,12 +867,6 @@ PYEOF
     case "$OP" in on|url|pass|2fa-off|off|open|port|path) ;; *) die "bash $0 panel [on|url|login|pass [NEW_PASSWORD]|port NEW_PORT|path|2fa-off|open|off]" ;; esac
     PASS=""; [ "$OP" = on ] || [ "$OP" = pass ] && PASS="$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 14)"
     [ -z "$MYPASS" ] || PASS="$MYPASS"
-    # an older VFall has no panel-hash yet: update it first (the same config, users and keys stay)
-    if [ -n "$PASS" ] && ! printf 'x\n' | "$B" panel-hash >/dev/null 2>&1; then
-      say "This VFall is older than the panel: updating it first…"
-      bash <(curl -fsSL "$TOOLS/v2fall-vfall.sh") update </dev/null || die "The update did not finish: bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) update"
-      printf 'x\n' | "$B" panel-hash >/dev/null 2>&1 || die "Still an old VFall after the update. Run: bash <(curl -fsSL $TOOLS/v2fall-vfall.sh) update"
-    fi
     HASH=""; [ -n "$PASS" ] && HASH="$(printf '%s\n' "$PASS" | "$B" panel-hash)"
     OUT="$(python3 - "$CONF" "$OP" "$PPORT" "$PCERT" "$PKEY" "$HASH" "$("$B" token)$("$B" token)" "$("$B" token)" <<'PYEOF'
 import json, os, random, sys
