@@ -11,7 +11,9 @@
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
+import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts } from '../lib/radar2.js';
 
+const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
 const RL = new Map();
 function limited(key, n, sec) {
@@ -34,15 +36,17 @@ function rows(d) {
   if (!j || j.v !== 1 || !Array.isArray(j.r)) return [];
   const out = [];
   for (const r of j.r.slice(0, 40)) {
-    if (!Array.isArray(r) || r.length < 8 || r.length > 12) continue;
+    if (!Array.isArray(r) || r.length < 8 || r.length > 14) continue;
     const [a, cc, p, t, s, f, ok, m] = r, ago = r.length >= 9 ? r[8] : 0; // ago: hours since it happened (newer apps), so a failure sent later lands in its own hour
     const x = r.length >= 10 ? r[9] : null; // coarse tags (lib/radar.js tagRows): never an address
-    const y = r.length >= 11 ? r[10] : null, sni = r.length >= 12 ? r[11] : 0; // port group + VFall options; a well-known cover site by its number (SNI_LIST)
+    const y = r.length >= 11 ? r[10] : null, sni = r.length >= 12 ? r[11] : 0;
+    const dc = r.length >= 13 ? r[12] : 0, pv = r.length >= 14 ? r[13] : 0; // hosting provider number (found on the phone), province 1-31
+    if (!Number.isInteger(dc) || dc < 0 || dc > 63 || !Number.isInteger(pv) || pv < 0 || pv > 31) continue; // port group + VFall options; a well-known cover site by its number (SNI_LIST)
     if ((y !== null && (!Number.isInteger(y) || y < 0 || y > 63)) || !Number.isInteger(sni) || sni < 0 || sni > 255) continue;
     if (!Number.isInteger(ago) || ago < 0 || ago > 23 || (x !== null && (!Number.isInteger(x) || x < 0 || x > 63))) continue;
     if (!Number.isInteger(a) || a < 1 || a > 4294967295 || !PROTO.test(p) || !LOW.test(t) || !LOW.test(s) || (f !== 0 && f !== 1) || (ok !== 0 && ok !== 1) || !Number.isInteger(m) || m < 0 || m > 9) continue;
     if (typeof cc !== 'string' || !/^[A-Z]{0,2}$/.test(cc)) continue;
-    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago, x, y, sni });
+    out.push({ a, k: [p, t, s, f].join('|'), ok, m: ok ? Math.min(m, 4) : 0, ago, x, y, sni, dc, pv, cdn: x !== null && (x & 16) ? 1 : 0 });
   }
   return out;
 }
@@ -64,8 +68,9 @@ export async function onRequestGet({ request, env, waitUntil }) {
     await db.batch(list.flatMap(x => [db.prepare('INSERT INTO radar (h, a, k, n, ok, ms) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(h, a, k) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, ms = ms + excluded.ms').bind(h - x.ago, x.a, x.k, x.ok, x.m), dayRow(db, h - x.ago, x.a, x.k, x.ok)]));
     if (Math.random() < 0.02) await db.prepare('DELETE FROM radar WHERE h < ?').bind(h - 24 * 15).run(); // two weeks for the history page
     const tg = tagRows(db, h, list); if (tg.length) { await tagInit(db); await db.batch(tg); }
+    const ex = extraRows(db, h, list); if (ex.length) { await init2(db); await db.batch(ex); }
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
-    if (waitUntil) waitUntil(alertCheck(env).catch(() => {}));
+    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(dailyPost(env, SIGN2).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); }
     return J({ ok: 1, n: list.length });
   }
   // which operator the asker is on: the app asks this OUTSIDE its tunnel, with nothing else in the request, so the
@@ -90,6 +95,28 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const res = J(await netSummary(db, nA), 200, 'public, max-age=900');
     await caches.default.put(ck, res.clone()); return res;
   }
+  // the passport's active checks: datacenters answered directly, cover sites (TCP / TLS with their name)
+  const ap = u.searchParams.get('ap');
+  if (ap) {
+    if (ap.length > 600 || limited('ap:' + ip, 20, 3600)) return J({ error: 'too many' }, 429);
+    const nAp = await apReport(db, ap); if (nAp && waitUntil) waitUntil(minorAlerts(env, SIGN2).catch(() => {}));
+    return J({ ok: 1, n: nAp });
+  }
+  // datacenter radar (?dc=0 every operator, ?dc=<asn> one), cover sites (?sni=<asn>), provinces (?pv=1), daily text
+  const cached = async (name, ttl, lim, fn) => {
+    const ck = new Request(u.origin + '/radar?' + name), hit = await caches.default.match(ck); if (hit) return hit;
+    if (limited(lim + ip, 60, 600)) return J({ error: 'too many' }, 429);
+    const res = J(await fn(), 200, 'public, max-age=' + ttl);
+    await caches.default.put(ck, res.clone()); return res;
+  };
+  const dcq = u.searchParams.get('dc');
+  if (dcq !== null && /^\d{1,10}$/.test(dcq)) return cached('dc=' + +dcq, 1200, 'dc:', () => dcSummary(db, +dcq));
+  const snq = parseInt(u.searchParams.get('sni') || '', 10);
+  if (snq > 0) return cached('sni=' + snq, 1200, 'sn:', () => sniSummary(db, snq));
+  if (u.searchParams.get('pv')) return cached('pv=1', 1200, 'pv:', () => pvSummary(db));
+  const anA = parseInt(u.searchParams.get('an') || '', 10);
+  if (anA > 0) return cached('an=' + anA, 600, 'an:', async () => ({ a: anA, an: await anomaly(db, anA) }));
+  if (u.searchParams.get('daily')) return cached('daily=1', 1800, 'dy:', async () => ({ text: await dailyText(db) }));
   // site radar: report (?s=) and the public summary (?sites=1)
   const sd = u.searchParams.get('s');
   if (sd) {
@@ -246,10 +273,10 @@ export async function onRequestGet({ request, env, waitUntil }) {
   // exp: what the kinds used in the last 2 hours did before (a fair «usual»); drop: the channel's rule (lib/radar.js)
   const jd = judge(all);
   const recent = rr ? { rn: rr.rn || 0, rok: rr.rok || 0, pn: rr.pn || 0, pok: rr.pok || 0, exp: Math.round(jd.exp * 1000) / 1000, drop: jd.drop ? 1 : 0, block: jd.block ? jd.block.f : '' } : null;
-  const tags = await tagSummary(db, a).catch(() => null);
+  const tags = await tagSummary(db, a).catch(() => null), an = await anomaly(db, a).catch(() => null);
   // slow, not cut: families whose delay went up a step while they still connect (delay steps, ×10 like d)
   const slow = jd.slow.map(x => ({ f: x.f, d0: Math.round(x.d0 * 10), d1: Math.round(x.d1 * 10) }));
-  const res = J({ a, n, k: k.map(({ ms, rms, ...x }) => x), recent, tags, x: tagExtras(tags), slow, slowAll: jd.slowAll ? 1 : 0, h, at: Date.now() }, 200, 'public, max-age=600');
+  const res = J({ a, n, k: k.map(({ ms, rms, ...x }) => x), recent, tags, x: tagExtras(tags), slow, slowAll: jd.slowAll ? 1 : 0, an, h, at: Date.now() }, 200, 'public, max-age=600');
   await cache.put(key, res.clone());
   return res;
 }
