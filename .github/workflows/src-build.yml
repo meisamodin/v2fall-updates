@@ -151,7 +151,7 @@ jobs:
           path: |
             out
             srvtools
-          key: helpers-r2-${{ hashFiles('tools/helpers/**') }}-${{ env.DNSTT_VERSION }}-${{ env.MIERU_VERSION }}-${{ env.WARP_VERSION }}-${{ env.USQUE_VERSION }}-${{ env.TOR_VERSION }}-${{ env.MDV_SHA }}-${{ hashFiles('tools/awg/**') }}-${{ env.SOAR_VERSION }}-${{ hashFiles('tools/soar/**') }}-${{ hashFiles('tools/vfall/**') }}
+          key: helpers-r3-${{ hashFiles('tools/helpers/**') }}-${{ env.DNSTT_VERSION }}-${{ env.MIERU_VERSION }}-${{ env.WARP_VERSION }}-${{ env.USQUE_VERSION }}-${{ env.TOR_VERSION }}-${{ env.MDV_SHA }}
       - name: Build dnstt-client for every platform
         if: steps.hc.outputs.cache-hit != 'true'
         run: |
@@ -198,13 +198,31 @@ jobs:
           curl -fsSL -o u.tgz "https://codeload.github.com/Diniboy1123/usque/tar.gz/refs/tags/v${USQUE_VERSION}" && tar xzf u.tgz && mv "usque-${USQUE_VERSION}" usrc
           bash "$GITHUB_WORKSPACE/tools/helpers/android-patch.sh" "$GITHUB_WORKSPACE/usrc" .
           GOTOOLCHAIN=auto ATAGS=-tags=v2fandroid helper usrc . libusque.so usque
-          (cd tools/awg && go mod tidy)
-          helper tools/awg . libawg.so awg
           # MasterDnsVPN: fast DNS tunnel client for every platform + its server for v2fall-mdv.sh
           curl -fsSL -o mdv.tgz "https://codeload.github.com/masterking32/MasterDnsVPN/tar.gz/$MDV_SHA" && tar xzf mdv.tgz && mv "MasterDnsVPN-$MDV_SHA" mdvsrc
           export GOTOOLCHAIN=auto
           helper mdvsrc ./cmd/client libmdv.so mdv-client
           for a in amd64 arm64; do (cd mdvsrc && CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/srvtools/mdv-server-linux-$a" ./cmd/server); done
+          export GOTOOLCHAIN=local
+          bash tools/helpers/tor-package.sh fetch out "$TOR_VERSION"
+          ls -laR out srvtools
+      # our own helpers (AmneziaWG/SSTP, Soar, VFall): built in every run, outside the cache above, so a change to them
+      # no longer rebuilds the third-party ones — those stay byte-identical between releases and app updates stay small
+      - name: Build our own helpers (awg, soar, vfall)
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          hb() { (cd "$1" && CGO_ENABLED=0 GOOS=$2 GOARCH=$3 GOARM=7 go build -trimpath ${6:-} -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/out/$4" "$5"); }
+          helper() {
+            hb "$1" linux arm64 android-arm64/$3 "$2" "${ATAGS:-}"; hb "$1" linux arm android-arm/$3 "$2" "${ATAGS:-}"
+            hb "$1" windows amd64 windows/$4.exe "$2"; hb "$1" darwin arm64 darwin-arm64/$4 "$2"
+            hb "$1" darwin amd64 darwin-amd64/$4 "$2"; hb "$1" linux amd64 linux-amd64/$4 "$2"
+          }
+          mkdir -p out/android-arm64 out/android-arm out/windows out/darwin-arm64 out/darwin-amd64 out/linux-amd64 srvtools
+          export GOTOOLCHAIN=local
+          (cd tools/awg && go mod tidy)
+          helper tools/awg . libawg.so awg
+          export GOTOOLCHAIN=auto
           # Soar: our SOCKS5 helper over the getlantern/soar client (tools/soar) + the reference server for v2fall-soar.sh
           (cd tools/soar && go get "github.com/getlantern/soar@v${SOAR_VERSION}" && go mod tidy)
           helper tools/soar . libsoar.so v2f-soar
@@ -224,9 +242,7 @@ jobs:
             command -v upx >/dev/null && upx -q --lzma "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n" >/dev/null || true
             case "$a" in mips*) ;; *) rm -f "$GITHUB_WORKSPACE/srvtools/vfall-router-linux-$n-full";; esac
           done
-          export GOTOOLCHAIN=local
-          bash tools/helpers/tor-package.sh fetch out "$TOR_VERSION"
-          ls -laR out srvtools
+          ls -la out/android-arm64
       # «اینترنت برای ایران»: v2f-relay for every platform + its real end-to-end and safety tests,
       # against the broker's own code from this repo (always built: not part of the helper cache)
       - uses: actions/checkout@v4
