@@ -807,7 +807,8 @@ jobs:
             cp build/Info.plist $APP/Contents/Info.plist
             codesign --force --deep -s - $APP
             mkdir -p dmg && rm -rf dmg/* && cp -R $APP dmg/ && ln -sf /Applications dmg/Applications
-            hdiutil create -volname V2Fall -srcfolder dmg -ov -format UDZO "dist/V2Fall-${APP_VERSION}-macOS-${LABEL}.dmg"
+            # hdiutil sometimes fails with «Resource busy» on the runner: a few tries, a short wait between
+            for t in 1 2 3 4 5; do hdiutil create -volname V2Fall -srcfolder dmg -ov -format UDZO "dist/V2Fall-${APP_VERSION}-macOS-${LABEL}.dmg" && break; [ $t = 5 ] && exit 1; sleep 15; done
             rm -rf xr.zip xr "sing-box-${SING_BOX_VERSION}-${SB}"
           done
           ls -la dist/
