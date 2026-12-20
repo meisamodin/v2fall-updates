@@ -8,6 +8,7 @@
 
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
+import { PV, DC } from '../lib/radar2.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -69,7 +70,7 @@ const EN = {
   'باز کردن V2Fall در تلگرام': 'Open V2Fall in Telegram', 'دریافت آخرین نسخه': 'Get the latest version', 'تست کانفیگ': 'Test a config', 'آموزش‌ها': 'Guides',
   'حالت فقط DNS': 'DNS-only mode', 'حمایت از V2Fall': 'Support V2Fall',  'پشتیبانی': 'Support', 'سایت V2Fall': 'V2Fall website', 'کانال': 'Channel', 'منوی اصلی': 'Main menu', 'English': 'فارسی',
   'ابزارهای تازه': 'New tools', 'ظاهر برنامه': 'Look', 'اندروید ۶ به بالا': 'Android 6+', 'شروع سریع': 'Quick start', 'وارپ رایگان': 'Free WARP', 'وصل ماندن در قطعی': 'Stay online in shutdowns', 'IP تمیز': 'Clean IP', 'پشتیبان با کد': 'Backup code',
-  'سهمیهٔ مصرف': 'Data quota', 'کنسول بازی': 'Game consoles', 'ویدیوها': 'Videos', 'فرم پشتیبانی': 'Support form', 'مقدار دلخواه': 'Custom amount', 'رادار فیلترینگ': 'Filter Radar', 'رادار کامل در سایت': 'Full radar on the website', 'تازه کردن': 'Refresh', 'جزئیات یک اپراتور': 'One operator in detail', 'اپراتور دیگر': 'Another operator', 'دانلود از سایت': 'Download from the website', 'تست یکی دیگر': 'Test another one', 'ویندوز': 'Windows', 'مک M': 'Mac (M chip)', 'مک اینتل': 'Mac (Intel)', 'لینوکس deb': 'Linux deb', 'لینوکس tar.gz': 'Linux tar.gz',
+  'سهمیهٔ مصرف': 'Data quota', 'کنسول بازی': 'Game consoles', 'ویدیوها': 'Videos', 'فرم پشتیبانی': 'Support form', 'مقدار دلخواه': 'Custom amount', 'رادار فیلترینگ': 'Filter Radar', 'رادار کامل در سایت': 'Full radar on the website', 'رادار کامل داخل تلگرام': 'Full radar inside Telegram', 'تازه کردن': 'Refresh', 'جزئیات یک اپراتور': 'One operator in detail', 'اپراتور دیگر': 'Another operator', 'دانلود از سایت': 'Download from the website', 'تست یکی دیگر': 'Test another one', 'ویندوز': 'Windows', 'مک M': 'Mac (M chip)', 'مک اینتل': 'Mac (Intel)', 'لینوکس deb': 'Linux deb', 'لینوکس tar.gz': 'Linux tar.gz',
   donate: '⭐ Support V2Fall\n\nV2Fall is free and stays free. If you would like to help keep the servers and development going, support it with Telegram Stars — no bank card, straight from Telegram.\n\nPick an amount 👇',
   thanks: '💙 Thank you for your support! It goes straight into V2Fall\'s servers and development.',
   start: '👋 Hi! I am the V2Fall bot.\n\n🛡 V2Fall is a free, fast VPN app for Android, Windows, macOS and Linux.\n\n🚀 "Open V2Fall in Telegram" has everything in one place: downloads, guides and support.\n🔒 The bot never asks for or keeps your links or configs.',
@@ -104,7 +105,7 @@ function kb(rows, map) {
     const b = { text: id ? t : e + ' ' + t };
     if (id) b.icon_custom_emoji_id = id;
     if (st) b.style = st;
-    if (a.startsWith('url:')) b.url = a.slice(4); else if (a.startsWith('app:')) b.web_app = { url: APP + a.slice(4) }; else b.callback_data = a;
+    if (a.startsWith('url:')) b.url = a.slice(4); else if (a.startsWith('web:')) b.web_app = { url: a.slice(4) }; else if (a.startsWith('app:')) b.web_app = { url: APP + a.slice(4) }; else b.callback_data = a;
     return b;
   })) };
 }
@@ -158,7 +159,7 @@ async function radar(env, chat, lang) {
   const en = isEn(lang);
   const text = env.STATS ? await botText(env.STATS, en) : (en ? '📡 Filter Radar is not available right now.' : '📡 رادار فیلترینگ الان در دسترس نیست.');
   const mine = +(await env.CODES.get('tgal:' + chat) || 0);
-  await say(env, chat, text, [[['📡', 'رادار کامل در سایت', 'url:' + SITE + (en ? '/en/radar' : '/radar'), 'primary']], [mine ? ['📶', ((ISP[mine] || [])[en ? 1 : 0] || 'AS' + mine), 'rd:' + mine] : ['📶', 'جزئیات یک اپراتور', 'rd'], ['🔄', 'تازه کردن', 'radar']], [['🔔', 'هشدار اختلال اپراتور من', 'al']], ...BACK], lang);
+  await say(env, chat, text, [[['📡', 'رادار کامل داخل تلگرام', 'web:' + SITE + (en ? '/en/radar' : '/radar'), 'primary']], [mine ? ['📶', ((ISP[mine] || [])[en ? 1 : 0] || 'AS' + mine), 'rd:' + mine] : ['📶', 'جزئیات یک اپراتور', 'rd'], ['🔄', 'تازه کردن', 'radar']], [['🔔', 'هشدار اختلال اپراتور من', 'al']], ...BACK], lang);
 }
 // one operator in detail: pick it, then what works now, slowness, cover sites, ports, CDN vs direct
 async function radarOp(env, chat, a, lang) {
@@ -188,6 +189,31 @@ async function alertSet(env, chat, a, lang) {
   if (!a || !AL_OPS.includes(a)) { await kv.delete('tgal:' + chat); await say(env, chat, en ? '🔕 Alerts are off.' : '🔕 هشدار خاموش شد.', [[['🔔', 'هشدار اختلال اپراتور من', 'al']], ...BACK], lang); return; }
   await kv.put('tgal:' + chat, String(a)); await kv.put('tgsub:' + a + ':' + chat, '1');
   await say(env, chat, (en ? '✅ Done. You will get a message here when ' : '✅ انجام شد. وقتی اتصال روی ') + ((ISP[a] || [])[en ? 1 : 0] || 'AS' + a) + (en ? ' suddenly gets worse or recovers.' : ' ناگهان بدتر یا دوباره خوب شود، همین‌جا پیام می‌گیری.'), [[['🔔', 'تغییر اپراتور', 'al']], ...BACK], lang);
+}
+
+// «📍 هشدار استان و دیتاسنتر من»: up to 3 provinces and 5 datacenters; when the radar posts a province or a datacenter
+// event, the bot writes to these people too. Stored as tgpl:<chat> = {p:[], d:[]} and tgpv:<pv>:<chat> / tgdc:<dc>:<chat>.
+async function placeMenu(env, chat, lang, kind) {
+  const en = isEn(lang), kv = env.CODES, cur = JSON.parse((await kv.get('tgpl:' + chat)) || '{"p":[],"d":[]}');
+  if (kind === 'p' || kind === 'd') {
+    const ids = kind === 'p' ? PV.map((x, i) => x ? i : 0).filter(Boolean) : Object.keys(DC).map(Number).filter(i => i >= 40 || i <= 29);
+    const nm = i => kind === 'p' ? PV[i][en ? 1 : 0] : DC[i][en ? 1 : 0], on = cur[kind];
+    const rows = []; for (let i = 0; i < ids.length; i += 3) rows.push(ids.slice(i, i + 3).map(x => [on.includes(x) ? '✅' : (kind === 'p' ? '📍' : '🏢'), nm(x), 'pl:' + kind + ':' + x]));
+    await say(env, chat, kind === 'p' ? (en ? '📍 Tap up to 3 provinces (tap again to remove):' : '📍 تا ۳ استان را بزن (دوباره بزنی برداشته می‌شود):') : (en ? '🏢 Tap up to 5 datacenters (tap again to remove):' : '🏢 تا ۵ دیتاسنتر را بزن (دوباره بزنی برداشته می‌شود):'), [...rows, [['⬅️', 'برگشت', 'pl']]], lang); return;
+  }
+  const list = [...cur.p.map(i => PV[i] && PV[i][en ? 1 : 0]), ...cur.d.map(i => DC[i] && DC[i][en ? 1 : 0])].filter(Boolean).join(en ? ', ' : '، ');
+  await say(env, chat, (en ? '📍 Besides your operator, the bot can write to you when the radar sees a disruption in your province, or on a datacenter your servers or tunnels are in (Asiatech, Respina, Hetzner…).' : '📍 جدا از اپراتور، ربات می‌تواند وقتی رادار در استانت اختلال دید، یا دیتاسنتری که سرور یا تانلت آنجاست (آسیاتک، رسپینا، هتزنر…) مختل شد، خبرت کند.') + (list ? (en ? '\nNow: ' : '\nالان: ') + list : ''),
+    [[['📍', 'استان‌ها', 'pl:p'], ['🏢', 'دیتاسنترها', 'pl:d']], ...(list ? [[['🔕', en ? 'Clear all' : 'پاک کردن همه', 'pl:x', 'danger']]] : []), [['🔔', 'هشدار اختلال اپراتور من', 'al']], ...BACK], lang);
+}
+async function placeToggle(env, chat, lang, kind, id) {
+  const kv = env.CODES, cur = JSON.parse((await kv.get('tgpl:' + chat)) || '{"p":[],"d":[]}'), pre = kind === 'p' ? 'tgpv:' : 'tgdc:';
+  if (kind === 'x') { for (const i of cur.p) await kv.delete('tgpv:' + i + ':' + chat); for (const i of cur.d) await kv.delete('tgdc:' + i + ':' + chat); await kv.delete('tgpl:' + chat); return placeMenu(env, chat, lang); }
+  if (kind === 'p' ? !PV[id] : !DC[id]) return;
+  const l = cur[kind], k = l.indexOf(id);
+  if (k >= 0) { l.splice(k, 1); await kv.delete(pre + id + ':' + chat); }
+  else { if (l.length >= (kind === 'p' ? 3 : 5)) { const old = l.shift(); await kv.delete(pre + old + ':' + chat); } l.push(id); await kv.put(pre + id + ':' + chat, '1'); }
+  await kv.put('tgpl:' + chat, JSON.stringify(cur));
+  return placeMenu(env, chat, lang, kind);
 }
 
 // «💬 نظر کاربرها»: the latest approved reviews, and «✍️ نظر بده»
@@ -272,6 +298,10 @@ export async function onRequestPost(ctx) {
       else if (c.data === 'rd') await radarOp(env, chat, 0, lang);
       else if (/^rd:\d{1,10}$/.test(c.data) && AL_OPS.includes(+c.data.slice(3))) await radarOp(env, chat, +c.data.slice(3), lang);
       else if (c.data === 'al') await alertMenu(env, chat, lang);
+      else if (c.data === 'pl') await placeMenu(env, chat, lang);
+      else if (c.data === 'pl:p' || c.data === 'pl:d') await placeMenu(env, chat, lang, c.data[3]);
+      else if (c.data === 'pl:x') await placeToggle(env, chat, lang, 'x');
+      else if (/^pl:[pd]:\d{1,3}$/.test(c.data)) await placeToggle(env, chat, lang, c.data[3], +c.data.slice(5));
       else if (/^al:\d{1,10}$/.test(c.data)) await alertSet(env, chat, +c.data.slice(3), lang);
       else if (c.data === 'lang') { const nl = isEn(lang) ? 'fa' : 'en'; await kv.put('tgl:' + from.id, nl); { const o = await kv.getWithMetadata('tgu:' + from.id); await kv.put('tgu:' + from.id, nl, { metadata: { l: nl, t: (o && o.metadata && o.metadata.t) || Date.now() } }); } await say(env, chat, isEn(nl) ? 'start' : T.start, MENU, nl); }
       else if (c.data === 'guide') await sayT(chat, 'guide', GUIDE_KB);

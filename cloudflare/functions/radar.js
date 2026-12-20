@@ -13,7 +13,7 @@
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 import { globalCheck, globalIncidents } from '../lib/global.js';
 import { national, nationalAlerts } from '../lib/national.js';
-import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary } from '../lib/radar2.js';
+import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary, changeList } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
@@ -85,7 +85,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (u.searchParams.get('me')) {
     if (limited('m:' + ip, 20, 3600)) return J({ error: 'too many' }, 429);
     const cf = request.cf || {};
-    return J({ a: +cf.asn || 0, cc: String(cf.country || '').slice(0, 2), o: String(cf.asOrganization || '').slice(0, 60) });
+    return J({ a: ({ 209596: 39501 })[+cf.asn] || +cf.asn || 0, cc: String(cf.country || '').slice(0, 2), o: String(cf.asOrganization || '').slice(0, 60) });
   }
   // what the network itself lets through, from the «internet passport» check (international, UDP, QUIC, IPv6,
   // Cloudflare reach, open ports…): one yes/no per feature, sent later through the tunnel like the other reports
@@ -128,6 +128,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (snq > 0) return cached('sni=' + snq, 1200, 'sn:', () => sniSummary(db, snq));
   if (u.searchParams.get('pv')) return cached('pv=1', 1200, 'pv:', () => pvSummary(db));
   if (u.searchParams.get('tun')) return cached('tun=1', 900, 'tn:', () => tunSummary(db));
+  if (u.searchParams.get('chg')) return cached('chg=1', 300, 'cg:', async () => ({ log: await changeList(env.CODES) }));
   if (u.searchParams.get('gl')) return cached('gl=1', 300, 'gl:', async () => ({ inc: await globalIncidents().catch(() => []), at: Date.now() }));
   const anA = parseInt(u.searchParams.get('an') || '', 10);
   if (anA > 0) return cached('an=' + anA, 600, 'an:', async () => ({ a: anA, an: await anomaly(db, anA) }));

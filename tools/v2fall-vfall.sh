@@ -698,7 +698,7 @@ PYEOF
     esac
     LOOK=tls; REV=""; BOTH=""
     while [ $# -gt 0 ]; do case "$1" in --look) LOOK="$2"; shift 2 ;; --reverse) REV="$2"; shift 2 ;; --both) REV="$2"; BOTH=1; shift 2 ;; *) die "Unknown option $1" ;; esac; done
-    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi|auto|quic)$ ]] || die "--look tls, ws, tcp, multi, auto or quic"
     [ -z "$REV" ] || [[ "$REV" =~ ^[0-9A-Za-z.-]+$ ]] || die "--reverse IRAN_IP"
     [ "$LOOK" != ws ] || [ -z "$REV" ] || die "ws works only one way (Iran → abroad, through a CDN): leave out --reverse"
     eval "$(python3 - "$CONF" <<'PYEOF'
@@ -798,14 +798,15 @@ PYEOF
       stats) "$RB" relay-stats -c "$RD/relay.json"; exit 0 ;;
     esac
     [ "$(id -u)" = 0 ] || die "Run as root."
-    SRV=""; LOOK=tls; KEY=""; PORTS=""; REVP=""; RSNI=""; WSP=""; WSA=""; POOL=4
+    SRV=""; LOOK=tls; KEY=""; PORTS=""; REVP=""; RSNI=""; WSP=""; WSA=""; POOL=4; KNOCK=""
     while [ $# -gt 0 ]; do case "$1" in
       --server) SRV="$2"; shift 2 ;; --look) LOOK="$2"; shift 2 ;; --key) KEY="$2"; shift 2 ;; --ports) PORTS="$2"; shift 2 ;;
-      --reverse) REVP="$2"; shift 2 ;; --sni) RSNI="$2"; shift 2 ;; --ws-path) WSP="$2"; shift 2 ;; --ws-ip) WSA="$2"; shift 2 ;; --pool) POOL="$2"; shift 2 ;;
+      --reverse) REVP="$2"; shift 2 ;; --sni) RSNI="$2"; shift 2 ;; --ws-path) WSP="$2"; shift 2 ;; --ws-ip) WSA="$2"; shift 2 ;; --pool) POOL="$2"; shift 2 ;; --knock) KNOCK="$2"; shift 2 ;;
       *) die "Unknown option $1" ;; esac; done
+    [ -z "$KNOCK" ] || [[ "$KNOCK" =~ ^[0-9]{1,5}:[A-Za-z0-9_-]{16,64}$ ]] || die "--knock PORT:KEY"
     [[ "$KEY" =~ ^[A-Za-z0-9_-]{16,64}$ ]] || die "--key is missing (copy the whole command the server printed)"
     [[ "$PORTS" =~ ^[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?(,[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?)*$ ]] || die "--ports like 443,31744/udp,24873/tcp   (a port taken here by another tunnel? 2443:443 = users connect to 2443 here, it goes to 443 there)"
-    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi|auto|quic)$ ]] || die "--look tls, ws, tcp, multi, auto or quic"
     [[ "$POOL" =~ ^[0-9]{1,2}$ ]] || die "--pool 1..32"
     [ -z "$REVP" ] || [[ "$REVP" =~ ^[0-9]{1,5}$ ]] || die "--reverse PORT"
     [ -z "$SRV" ] || [[ "$SRV" =~ ^[0-9A-Za-z.-]+:[0-9]{1,5}$ ]] || die "--server HOST:PORT"
@@ -822,9 +823,9 @@ PYEOF
     if curl -fL --connect-timeout 15 -o "$RB.new" "$TOOLS/vfall-server-linux-$A"; then chmod 755 "$RB.new" && mv -f "$RB.new" "$RB"
     elif [ -x "$RB" ] && "$RB" version >/dev/null 2>&1; then rm -f "$RB.new"; say "GitHub is not reachable from here: using the VFall already in $RB."
     else rm -f "$RB.new"; die "Could not download VFall (GitHub not reachable from this server? Upload vfall-server-linux-$A to $RB yourself and run again.)"; fi
-    (umask 077; python3 - "$RD/relay.json" "$KEY" "$LOOK" "$SRV" "$REVP" "$RSNI" "$WSP" "$WSA" "$POOL" "$PORTS" <<'PYEOF'
+    (umask 077; python3 - "$RD/relay.json" "$KEY" "$LOOK" "$SRV" "$REVP" "$RSNI" "$WSP" "$WSA" "$POOL" "$PORTS" "$KNOCK" <<'PYEOF'
 import json, sys
-p, key, look, srv, revp, sni, wsp, wsa, pool, ports = sys.argv[1:]
+p, key, look, srv, revp, sni, wsp, wsa, pool, ports, knock = sys.argv[1:]
 c = {'key': key, 'look': look, 'pool': int(pool), 'ports': []}
 for x in ports.split(','):
     n, _, pr = x.partition('/')
@@ -838,13 +839,16 @@ if srv: c['server'] = srv
 if sni: c['sni'] = sni
 if wsp: c['ws_path'] = wsp
 if wsa: c['ws_addr'] = wsa
+if knock: c['knock'] = knock  # the invisible relay: user ports closed until a V2Fall knocks
 json.dump(c, open(p, 'w'), indent=1)
 PYEOF
 )
     DIR="$RD"; svc v2fall-relay "$RB relay -c $RD/relay.json"
     for x in ${PORTS//,/ }; do pn="${x%%/*}"; pn="${pn%%:*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && fwopen "$pn/tcp" "$pn/udp" || fwopen "$pn/$pr"; done
     [ -z "$REVP" ] || fwopen "$REVP/tcp"
-    [ -z "$REVP" ] || [ "$LOOK" != multi ] || fwopen "$((REVP+1))/tcp"
+    [ -z "$REVP" ] || { [ "$LOOK" != multi ] && [ "$LOOK" != auto ]; } || fwopen "$((REVP+1))/tcp"
+    [ -z "$REVP" ] || { [ "$LOOK" != auto ] && [ "$LOOK" != quic ]; } || fwopen "$REVP/udp"
+    [ -z "$KNOCK" ] || { command -v nft >/dev/null || apt-get install -y -qq nftables >/dev/null 2>&1; fwopen "${KNOCK%%:*}/udp"; }
     sleep 4
     systemctl is-active --quiet v2fall-relay || { journalctl -u v2fall-relay -n 10 --no-pager | tail -10; die "The relay did not start."; }
     journalctl -u v2fall-relay -n 6 --no-pager 2>/dev/null | tail -6 || true

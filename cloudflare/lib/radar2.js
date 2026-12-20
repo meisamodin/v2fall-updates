@@ -159,7 +159,7 @@ export async function minorAlerts(env, sign) {
   if (await kv.get('rad:chk2')) return;
   await kv.put('rad:chk2', '1', { expirationTtl: 600 });
   await init2(db);
-  const chat = env.RADAR_CHANNEL || '@v2fall', h = Math.floor(Date.now() / 3600000), posts = [];
+  const chat = env.RADAR_CHANNEL || '@v2fall', h = Math.floor(Date.now() / 3600000), posts = [], direct = [];
   const once = async (key, ttl) => { if (await kv.get(key)) return false; await kv.put(key, '1', { expirationTtl: ttl }); return true; };
   const tail = `\n\n📡 رادار زنده: v2fall.com/radar\n🔒 از گزارش ناشناس کاربران V2Fall؛ فقط شمارنده.`;
   // 1) an operator under its own usual for this hour (anomaly), smaller than the big «drop» post of lib/radar.js
@@ -182,6 +182,7 @@ export async function minorAlerts(env, sign) {
     const p1 = x.ok1 / x.n1, p0 = x.ok0 / x.n0;
     if (p0 - p1 >= 0.3 && zDrop(x.ok1, x.n1, x.ok0, x.n0) <= -2.3 && await once('rad:dca:' + x.a + ':' + x.dc, 12 * 3600)) {
       const name = ISP[x.a][0], d = DC[x.dc][0];
+      direct.push(['tgdc:' + x.dc + ':', posts.length]);
       posts.push(`🏢 دسترسی به سرورهای ${d} روی ${name} مختل شد\n\nدر ۶ ساعت گذشته فقط ${FAp(p1)} اتصال‌ها به سرورهای ${d} از ${name} برقرار شده؛ در سه روز قبل ${FAp(p0)} (${FA(x.n1)} در برابر ${FA(x.n0)} گزارش).\n\n💡 فروشنده‌ها: سرورهای ${d} را پشت CDN ببرید یا از دیتاسنتر دیگری کمک بگیرید؛ جدول کامل در «رادار دیتاسنتر».${tail}\n\n#رادار_دیتاسنتر ${tg(d)} ${tg(name)}`);
     }
   }
@@ -202,15 +203,31 @@ export async function minorAlerts(env, sign) {
     const p1 = x.ok1 / x.n1, p0 = x.ok0 / x.n0;
     if (p0 - p1 >= 0.15 && zDrop(x.ok1, x.n1, x.ok0, x.n0) <= -2.3 && await once('rad:pva:' + x.pv, 6 * 3600)) {
       const pn = PV[x.pv][0];
+      direct.push(['tgpv:' + x.pv + ':', posts.length]);
       posts.push(`📍 اختلال در استان ${pn}\n\nدر ۳ ساعت گذشته ${FAp(p1)} اتصال‌ها در ${pn} وصل شده؛ در سه روز قبل ${FAp(p0)} (${FA(x.n1)} اتصال).\n\nاستان از روی موقعیت تقریبی IP است.${tail}\n\n#رادار_فیلترینگ #اختلال_استانی ${tg(pn)}`);
     }
   }
   // 5) tunnels between an Iranian datacenter and a foreign provider (VFall panels' tunnel radar)
   await tunAlerts(db, kv, async t => { posts.push(t); }).catch(() => {});
+  // the filtering change log (?chg=1): every event found, its first line, kept for good (the last 300)
+  if (posts.length) await changeLog(kv, posts.map(t => String(t).split('\n')[0])).catch(() => {});
   // at most 4 posts in one round, so a wide event does not flood the channel (the rest wait for the next round)
   for (const t of posts.slice(0, 4)) {
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chat, text: t + (sign ? '\n\n' + sign : ''), link_preview_options: { is_disabled: true } }) }).catch(() => {});
+  }
+  // people who asked the bot for this province or datacenter get the post directly too (at most 300 per event)
+  for (const [pre, i] of (kv.list ? direct : [])) {
+    let cur, sent = 0;
+    do {
+      const l = await kv.list({ prefix: pre, cursor: cur }).catch(() => ({ keys: [], list_complete: true }));
+      for (const k of l.keys) {
+        if (sent++ >= 300) break;
+        await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: k.name.slice(pre.length), text: posts[i], link_preview_options: { is_disabled: true } }) }).catch(() => {});
+      }
+      cur = l.list_complete ? null : l.cursor;
+    } while (cur && sent < 300);
   }
   return posts.length;
 }
@@ -267,3 +284,11 @@ export async function tunAlerts(db, kv, post) {
     }
   }
 }
+
+// ---- the filtering change log: every change the radar found, dated (first lines of the posts), the last 300
+export async function changeLog(kv, lines) {
+  const cur = JSON.parse((await kv.get('rad:chg')) || '[]'), t = Date.now();
+  for (const l of lines) cur.unshift({ t, e: String(l).slice(0, 200) });
+  await kv.put('rad:chg', JSON.stringify(cur.slice(0, 300)));
+}
+export async function changeList(kv) { try { return JSON.parse((await kv.get('rad:chg')) || '[]'); } catch (e) { return []; } }
