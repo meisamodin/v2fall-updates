@@ -475,6 +475,19 @@ jobs:
             --out dist/V2Fall-${APP_VERSION}.apk dist/aligned.apk
           rm -f release.p12 dist/aligned.apk
 
+      # the Google Play build: an app bundle (AAB) without self-update and without the install-packages permission
+      # (Play updates the app); signed later by play.yml with the release key (the same as the APK's)
+      - name: Google Play bundle (AAB)
+        env:
+          V2F_VERSION_NAME: ${{ env.APP_VERSION }}
+        run: |
+          set -e
+          sed -i '/android.permission.REQUEST_INSTALL_PACKAGES/d; /android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/d' android/app/src/main/AndroidManifest.xml
+          export V2F_STORE=play V2F_VERSION_CODE=$(( $(date -u +%s) / 60 + 2 ))
+          gradle -p android bundleRelease --no-daemon
+          cp android/app/build/outputs/bundle/release/app-release.aab dist/V2Fall-${APP_VERSION}-play-unsigned.aab
+          ls -la dist/
+
       - name: Upload outputs to draft release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,51 @@
+name: Google Play bundle (signed)
+# Signs the Play app bundle (V2Fall-<version>-play-unsigned.aab from the newest build-N draft) with the release key —
+# the same key as the APK, used as the Play upload key — and puts it in a private draft release «play-<version>»
+# for the owner to upload in the Play Console. Nothing public changes.
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version (APP_VERSION of the build)', required: true }
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the bundle
+        env: { GH_TOKEN: '${{ github.token }}', V: '${{ inputs.version }}' }
+        run: |
+          set -e
+          TAG=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq "[.[] | select(.tag_name|startswith(\"build-\")) | select(any(.assets[]; .name == \"V2Fall-$V-play-unsigned.aab\"))] | sort_by(.created_at) | last | .tag_name")
+          [ -n "$TAG" ] && [ "$TAG" != null ] || { echo "no build with V2Fall-$V-play-unsigned.aab"; exit 1; }
+          gh release download "$TAG" -R "${{ github.repository }}" -p "V2Fall-$V-play-unsigned.aab"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Sign
+        env:
+          SIGN_KEY: ${{ secrets.V2F_SIGN_KEY }}
+          SIGN_CERT: ${{ secrets.V2F_SIGN_CERT }}
+          SIGN_P12: ${{ secrets.V2F_SIGN_P12 }}
+          SIGN_P12_PASS: ${{ secrets.V2F_SIGN_P12_PASS }}
+          V: ${{ inputs.version }}
+        run: |
+          set -e
+          umask 077; K=$(mktemp -d)
+          P=$(openssl rand -hex 16)
+          if [ -n "$SIGN_P12" ]; then
+            printf '%s' "$SIGN_P12" | base64 -d > $K/in.p12
+            openssl pkcs12 -in $K/in.p12 -passin env:SIGN_P12_PASS -nodes -out $K/all.pem 2>/dev/null || openssl pkcs12 -legacy -in $K/in.p12 -passin env:SIGN_P12_PASS -nodes -out $K/all.pem
+            openssl pkcs12 -export -in $K/all.pem -name v2fall -out $K/r.p12 -passout pass:$P
+          else
+            printf '%s\n' "$SIGN_KEY" > $K/key.pem; printf '%s\n' "$SIGN_CERT" > $K/cert.pem
+            openssl pkcs12 -export -inkey $K/key.pem -in $K/cert.pem -name v2fall -out $K/r.p12 -passout pass:$P
+          fi
+          jarsigner -keystore $K/r.p12 -storetype PKCS12 -storepass "$P" -signedjar "V2Fall-$V-play.aab" "V2Fall-$V-play-unsigned.aab" v2fall
+          jarsigner -verify "V2Fall-$V-play.aab" | tail -1
+          openssl x509 -in <(openssl pkcs12 -in $K/r.p12 -passin pass:$P -nokeys 2>/dev/null) -noout -fingerprint -sha256 | sed 's/^/upload key /'
+          rm -rf $K
+      - name: Put it in the private draft «play-<version>»
+        env: { GH_TOKEN: '${{ github.token }}', V: '${{ inputs.version }}' }
+        run: |
+          gh release view "play-$V" -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create "play-$V" -R "${{ github.repository }}" --draft --title "Google Play $V" --notes "Upload V2Fall-$V-play.aab in the Play Console (App bundle explorer / a new release)."
+          gh release upload "play-$V" "V2Fall-$V-play.aab" -R "${{ github.repository }}" --clobber
