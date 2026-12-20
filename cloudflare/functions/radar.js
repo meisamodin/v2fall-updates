@@ -11,7 +11,7 @@
 // (hour, operator, kind of connection). Hourly rows older than 15 days are deleted; daily totals stay.
 
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
-import { globalCheck } from '../lib/global.js';
+import { globalCheck, globalIncidents } from '../lib/global.js';
 import { national, nationalAlerts } from '../lib/national.js';
 import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary } from '../lib/radar2.js';
 
@@ -128,6 +128,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (snq > 0) return cached('sni=' + snq, 1200, 'sn:', () => sniSummary(db, snq));
   if (u.searchParams.get('pv')) return cached('pv=1', 1200, 'pv:', () => pvSummary(db));
   if (u.searchParams.get('tun')) return cached('tun=1', 900, 'tn:', () => tunSummary(db));
+  if (u.searchParams.get('gl')) return cached('gl=1', 300, 'gl:', async () => ({ inc: await globalIncidents().catch(() => []), at: Date.now() }));
   const anA = parseInt(u.searchParams.get('an') || '', 10);
   if (anA > 0) return cached('an=' + anA, 600, 'an:', async () => ({ a: anA, an: await anomaly(db, anA) }));
   if (u.searchParams.get('daily')) return cached('daily=1', 1800, 'dy:', async () => ({ text: await dailyText(db) }));
