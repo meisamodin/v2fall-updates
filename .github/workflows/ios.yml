@@ -1,0 +1,90 @@
+name: iOS app
+# V2Fall for iPhone/iPad: sing-box (Libbox.xcframework) for the VPN extension, the shared web interface in the app,
+# an Xcode project made by XcodeGen from ios/project.yml. Without Apple secrets it only builds (unsigned) to check
+# everything compiles; with them (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) it archives and sends the
+# build to TestFlight / App Store Connect.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { default: 'main' }
+      version: { description: 'Version (e.g. 21.5)', default: '' }
+env:
+  SING_BOX_VERSION: "1.14.4"
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: meisamodin/v2fall
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+          path: src
+      - uses: actions/cache@v4
+        id: lb
+        with:
+          key: libbox-ios-${{ env.SING_BOX_VERSION }}-v1
+          path: Libbox.xcframework
+      - uses: actions/checkout@v4
+        if: steps.lb.outputs.cache-hit != 'true'
+        with: { repository: SagerNet/sing-box, ref: 'v${{ env.SING_BOX_VERSION }}', path: sing-box }
+      - uses: actions/setup-go@v5
+        if: steps.lb.outputs.cache-hit != 'true'
+        with: { go-version-file: sing-box/go.mod, cache-dependency-path: sing-box/go.sum }
+      - name: Build Libbox.xcframework
+        if: steps.lb.outputs.cache-hit != 'true'
+        working-directory: sing-box
+        run: |
+          go install -v github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+          go install -v github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
+          LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid="
+          gomobile bind -v -o ../Libbox.xcframework -target ios -iosversion 15.0 -libname=box -trimpath -buildvcs=false -ldflags "$LDFLAGS" -tags "$TAGS" ./experimental/libbox
+          ls -la ../Libbox.xcframework
+      - name: Project
+        run: |
+          set -e
+          brew install xcodegen
+          cd src/ios
+          mkdir -p Frameworks App/web
+          cp -R ../../Libbox.xcframework Frameworks/
+          cp ../web/index.html App/web/index.html
+          [ -d ../web/fonts ] && cp -R ../web/fonts App/web/ || true
+          [ -d ../web/vendor ] && cp -R ../web/vendor App/web/ || true
+          ls Frameworks/Libbox.xcframework/*/Libbox.framework/Headers/ | head
+          xcodegen generate
+      - name: Headers (to see the Libbox API)
+        run: |
+          H=$(ls -d src/ios/Frameworks/Libbox.xcframework/ios-arm64*/Libbox.framework/Headers | head -1)
+          grep -n "PlatformInterface\|CommandServerHandler\|LibboxNewCommandServer\|- (.*)" "$H"/Libbox.objc.h | grep -A60 "@protocol LibboxPlatformInterface" | head -80 || true
+          grep -n "LibboxNewCommandServer\|startOrReloadService\|LibboxSetup\b\|FOUNDATION_EXPORT BOOL LibboxSetup" "$H"/Libbox.objc.h | head
+      - name: Build (unsigned check)
+        if: env.TEAM == ''
+        env: { TEAM: '${{ secrets.APPLE_TEAM_ID }}' }
+        run: |
+          cd src/ios
+          xcodebuild -project V2Fall.xcodeproj -target V2Fall -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO V2F_VERSION="${{ inputs.version || '1.0' }}" V2F_BUILD="${{ github.run_number }}" build 2>&1 | tee build.log | grep -E 'error:|warning: .*Libbox|BUILD (SUCCEEDED|FAILED)' | head -80; grep -q 'BUILD SUCCEEDED' build.log
+      - name: Archive and upload to App Store Connect
+        if: env.TEAM != ''
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -e
+          cd src/ios
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          xcodebuild -project V2Fall.xcodeproj -scheme V2Fall -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath $PWD/V2Fall.xcarchive V2F_TEAM=$TEAM V2F_VERSION="${{ inputs.version || '1.0' }}" V2F_BUILD="${{ github.run_number }}" $AUTH archive
+          cat > export.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$TEAM</string></dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath $PWD/V2Fall.xcarchive -exportOptionsPlist export.plist -exportPath $PWD/out $AUTH
