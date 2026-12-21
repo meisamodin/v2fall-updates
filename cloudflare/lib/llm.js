@@ -28,7 +28,8 @@ export const PROVIDERS = [
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
-  { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
+  // OpenRouter: one request tries a list of free models in turn on its side (its «models» fallback), three at a time
+  { key: 'OPENROUTER_KEY', kind: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', models: [['deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'openai/gpt-oss-120b:free'], ['moonshotai/kimi-k2:free', 'z-ai/glm-4.5-air:free', 'meta-llama/llama-3.3-70b-instruct:free'], ['google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.2-24b-instruct:free', 'openrouter/free']] },
   { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
   // more free tiers, each optional: GitHub Models (a GitHub token with «models» access), SambaNova, NVIDIA, Hugging Face, Cohere
   { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
@@ -78,6 +79,17 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
 }
 
 // the OpenAI-style chat API that Groq, Cerebras, OpenRouter and Mistral all speak
+export async function callOpenRouter(key, models, msgs, signal, o = {}) {
+  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-OpenRouter-Title': 'V2Fall', 'X-OpenRouter-App-Visibility': 'hidden' },
+    body: JSON.stringify({ models, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
+  })
+  if (!r.ok) { if (r.status === 429) COOL.set(String(models), Date.now() + 15 * 60000); return '' }
+  const j = await r.json().catch(() => ({}))
+  const t = String(j?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+  return t ? { text: t, by: j.model || models[0] } : ''
+}
 export async function callOAI(url, key, model, msgs, signal, o = {}) {
   const r = await fetch(url, {
     method: 'POST', signal,
@@ -111,12 +123,13 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
     if (!key) continue
     for (const m of p.models) {
       if (Date.now() > until) break
-      if (cold(m)) continue
+      if (cold(String(m))) continue
       try {
         const a = p.kind === 'gemini'
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens })
+          : p.kind === 'openrouter' ? await callOpenRouter(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
           : await callOAI(p.url, key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
-        if (a) return { answer: a, by: m.replace(/:free$/, '') }
+        if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }
       } catch (e) {}
     }
   }
@@ -149,6 +162,7 @@ export async function runEnsemble(env, sys, messages, { budget = 27000, maxToken
   if (env.OPENAI_KEY) add('gpt-4.1', s => callOAI('https://api.openai.com/v1/chat/completions', env.OPENAI_KEY, 'gpt-4.1', messages, s, { maxTokens }))
   if (env.DEEPSEEK_KEY) add('deepseek', s => callOAI('https://api.deepseek.com/chat/completions', env.DEEPSEEK_KEY, 'deepseek-chat', messages, s, { maxTokens }))
   if (env.GEMINI_KEY) add('gemini', s => callGemini(env.GEMINI_KEY, 'gemini-flash-latest', sys, messages, s, { maxTokens }))
+  if (env.OPENROUTER_KEY) add('openrouter', async s => { const a = await callOpenRouter(env.OPENROUTER_KEY, ['deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'openai/gpt-oss-120b:free'], messages, s, { maxTokens }); return a && a.text })
   if (env.ZAI_KEY) add('glm-4.7-flash', s => callOAI('https://api.z.ai/api/paas/v4/chat/completions', env.ZAI_KEY, 'glm-4.7-flash', messages, s, { maxTokens }))
   if (env.GROQ_KEY) add('gpt-oss-120b', s => callOAI('https://api.groq.com/openai/v1/chat/completions', env.GROQ_KEY, 'openai/gpt-oss-120b', messages, s, { maxTokens }))
   if (env.GITHUB_MODELS_KEY) add('gh-gpt-4.1', s => callOAI('https://models.github.ai/inference/chat/completions', env.GITHUB_MODELS_KEY, 'openai/gpt-4.1', messages, s, { maxTokens }))

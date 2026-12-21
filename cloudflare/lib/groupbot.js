@@ -235,7 +235,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
   const gs = pickGuides((seller || tech ? 'panel vfall ' : '') + q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
-  const [lv, radar, wx, web, faq, crowd, radarAll, vids, facts] = await Promise.all([
+  const [lv, radar, wx, web, faq, crowd, radarAll, vids, facts, gh] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     cap(weatherFor(qn).catch(() => ''), ''),
@@ -245,6 +245,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     RADAR_Q.test(q) && !log && !file ? cap(radarContext(env, q, opQ).catch(() => ''), '') : '',
     videosAll(env).catch(() => VIDEOS),
     factsGet(env, chat).catch(() => []),
+    (tech || (deep && /error|exception|traceback|failed|panic|undefined|cannot|unable|خطا|ارور/i.test(q + file.slice(0, 2000)))) ? cap(ghSearch(env, q + ' ' + file.slice(0, 300), deep && !tech).catch(() => ''), '', 6000) : '',
   ])
   const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
   const ctx = gs.map(g => `GUIDE «${g.t}» (${SITE}/guide/${g.s})\n${g.i}\n${g.st}\nTip: ${g.tip}`).join('\n\n').slice(0, 9000)
@@ -263,6 +264,7 @@ FACTS:
 ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
+${gh ? '\nGITHUB ISSUES ABOUT THIS (real reports and fixes from the projects\' own trackers — use the fix that worked, mention the issue link when it helps, and say if it is still open):\n' + gh : ''}
 ${wx ? '\nLIVE WEATHER (Open-Meteo, now; answer with these numbers):\n' + wx : ''}
 ${radarAll ? '\nTHE LIVE RADAR (V2Fall users\' anonymous reports and outside measurements; ANSWER FROM THESE NUMBERS DIRECTLY: name the province, operator, datacenter or site and give its percentage (e.g. the 3 worst and the best), say how many reports when they are few, and only then add the v2fall.com/radar link. Never answer with just «check the radar» when the numbers are here):\n' + radarAll : ''}
 ${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON THIS OPERATOR WITH /down.\n` : ''}${log ? '\nTHE LOG (important lines):\n' + log.slice(-6000) : ''}
@@ -1085,4 +1087,32 @@ export function latexToText(t) {
   const W = { times: '×', cdot: '·', div: '÷', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', infty: '∞', pi: 'π', theta: 'θ', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', lambda: 'λ', mu: 'μ', sigma: 'σ', Sigma: 'Σ', omega: 'ω', Omega: 'Ω', phi: 'φ', rho: 'ρ', epsilon: 'ε', int: '∫', sum: 'Σ', prod: '∏', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', implies: '⇒', iff: '⇔', degree: '°', circ: '°', in: '∈', cup: '∪', cap: '∩', subset: '⊂', forall: '∀', exists: '∃', partial: '∂', nabla: '∇', angle: '∠', perp: '⊥', parallel: '∥', therefore: '∴', ldots: '…', cdots: '⋯', quad: '  ', qquad: '    ', left: '', right: '', displaystyle: '', ',': ' ', ';': ' ', '!': '' }
   s = s.replace(/\\([a-zA-Z]+|[,;!])/g, (m, w) => W[w] !== undefined ? W[w] : w).replace(/\^([0-9n+-])/g, (m, a) => SUP[a]).replace(/_([0-9])/g, (m, a) => SUB[a]).replace(/\\\\/g, '\n').replace(/[{}]/g, '')
   return s
+}
+
+// ---- GitHub: for server, tunnel, panel and programming questions, the issues and releases of the projects people
+// actually run (Xray, sing-box, 3x-ui, Marzban, Pasarguard, Hiddify, Backhaul, gost, rathole…), so an error message
+// gets the fix other people found instead of a guess. Uses the GitHub Models token (read-only) when there is one.
+const GH_REPOS = ['XTLS/Xray-core', 'SagerNet/sing-box', 'MHSanaei/3x-ui', 'Gozargah/Marzban', 'PasarGuard/panel', 'PasarGuard/node', 'hiddify/Hiddify-Manager', 'hiddify/hiddify-app', 'Musixal/Backhaul', 'ginuerzh/gost', 'go-gost/gost', 'rapiz1/rathole', '2dust/v2rayN', '2dust/v2rayNG', 'apernet/hysteria', 'XTLS/REALITY', 'alireza0/x-ui', 'vaxilu/x-ui', 'Gozargah/Marzban-node']
+const GH_PROJ = /xray|sing-?box|3x-?ui|x-?ui|marzban|مرزبان|pasarguard|پاسارگارد|hiddify|هیدیفای|backhaul|بک ?هال|gost|rathole|v2rayn|v2rayng|hysteria|reality/i
+export async function ghSearch(env, q, code) {
+  // GitHub search speaks English: the error text, commands and names in the question (Persian words left out)
+  const words = (String(q).match(/[A-Za-z0-9_.:\/-]{3,}/g) || []).filter(w => !/^(https?|www|com|the|and|for|with|this|that)$/i.test(w)).slice(0, 8)
+  if (words.length < 2 && !GH_PROJ.test(q)) return ''
+  const MAP = [[/xray|reality/i, ['XTLS/Xray-core', 'XTLS/REALITY']], [/sing-?box/i, ['SagerNet/sing-box']], [/3x-?ui/i, ['MHSanaei/3x-ui']], [/(^|[^3])x-?ui/i, ['alireza0/x-ui', 'MHSanaei/3x-ui']],
+    [/marzban|مرزبان/i, ['Gozargah/Marzban', 'Gozargah/Marzban-node']], [/pasarguard|پاسارگارد/i, ['PasarGuard/panel', 'PasarGuard/node']], [/hiddify|هیدیفای/i, ['hiddify/Hiddify-Manager', 'hiddify/hiddify-app']],
+    [/backhaul|بک ?هال/i, ['Musixal/Backhaul']], [/gost/i, ['go-gost/gost', 'ginuerzh/gost']], [/rathole/i, ['rapiz1/rathole']], [/v2rayng/i, ['2dust/v2rayNG']], [/v2rayn(?!g)/i, ['2dust/v2rayN']], [/hysteria/i, ['apernet/hysteria']]]
+  const repos = [...new Set(MAP.filter(([re]) => re.test(q)).flatMap(([, l]) => l))]
+  const proj = repos.length > 0 || !code
+  const scope = (repos.length ? repos : proj ? GH_REPOS.slice(0, 8) : []).map(r => 'repo:' + r).join(' ')
+  const term = words.join(' ') || (String(q).match(GH_PROJ) || [''])[0]
+  const h = { 'User-Agent': 'V2FallBot', Accept: 'application/vnd.github+json', ...(env.GITHUB_MODELS_KEY ? { Authorization: 'Bearer ' + env.GITHUB_MODELS_KEY } : {}) }
+  const r = await fetch('https://api.github.com/search/issues?per_page=5&sort=reactions&q=' + encodeURIComponent((term + ' is:issue ' + scope).trim()), { headers: h, signal: AbortSignal.timeout(5000) }).then(x => x.ok ? x.json() : null).catch(() => null)
+  const items = (r && r.items) || []
+  if (!items.length) return ''
+  // the best answer in the top issue: its most-liked comments
+  const top = items[0]
+  const cm = top.comments ? await fetch(top.comments_url + '?per_page=30', { headers: h, signal: AbortSignal.timeout(4000) }).then(x => x.ok ? x.json() : []).catch(() => []) : []
+  const best = (Array.isArray(cm) ? cm : []).sort((a, b) => ((b.reactions || {}).total_count || 0) - ((a.reactions || {}).total_count || 0)).slice(0, 2)
+  const clip = t => String(t || '').replace(/```[\s\S]*?```/g, m => m.slice(0, 600)).replace(/\s+/g, ' ').slice(0, 700)
+  return items.slice(0, 4).map((it, i) => `• ${it.title} (${it.state}${it.pull_request ? ', PR' : ''}) — ${it.html_url}\n  ${clip(it.body)}` + (i === 0 && best.length ? '\n  TOP COMMENTS: ' + best.map(c => clip(c.body)).join(' | ') : '')).join('\n').slice(0, 5000)
 }
