@@ -126,7 +126,7 @@ jobs:
           MISTRAL_KEY: ${{ secrets.MISTRAL_KEY }}
           OPENAI_KEY: ${{ secrets.OPENAI_KEY }}
           DEEPSEEK_KEY: ${{ secrets.DEEPSEEK_KEY }}
-          GITHUB_MODELS_KEY: ${{ secrets.GITHUB_MODELS_KEY }}
+          GH_MODELS_KEY: ${{ secrets.GH_MODELS_KEY }} # GitHub refuses secret names that start with GITHUB_
           SAMBANOVA_KEY: ${{ secrets.SAMBANOVA_KEY }}
           NVIDIA_KEY: ${{ secrets.NVIDIA_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -139,9 +139,11 @@ jobs:
             printf %s "$GEMINI_KEY" | npx --yes wrangler@4 pages secret put GEMINI_KEY --project-name "$PROJECT"
           else echo "no GEMINI_KEY secret (Ask the AI uses Workers AI only)"; fi
           # more free-tier models for the assistant, each optional (keys from each provider's own site)
-          for k in GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY GITHUB_MODELS_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY ZAI_KEY; do
+          for k in GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY ZAI_KEY; do
             v="${!k}"; if [ -n "$v" ]; then printf %s "$v" | npx --yes wrangler@4 pages secret put "$k" --project-name "$PROJECT" >/dev/null && echo "$k set"; fi
           done
+          # GitHub Models: the repo secret is GH_MODELS_KEY (GitHub forbids the GITHUB_ prefix); the site reads GITHUB_MODELS_KEY
+          if [ -n "$GH_MODELS_KEY" ]; then printf %s "$GH_MODELS_KEY" | npx --yes wrangler@4 pages secret put GITHUB_MODELS_KEY --project-name "$PROJECT" >/dev/null && echo "GH_MODELS_KEY set"; fi
           # Ashflake: TURN relay key (Cloudflare Realtime) for /rb/ice
           if [ -n "$CF_TURN_KEY_ID" ] && [ -n "$CF_TURN_KEY_TOKEN" ]; then
             printf %s "$CF_TURN_KEY_ID" | npx --yes wrangler@4 pages secret put CF_TURN_KEY_ID --project-name "$PROJECT" >/dev/null
