@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -438,13 +438,21 @@ export async function onRequestPost(ctx) {
         if (!t) return null
         const text = typeof t === 'object' ? t.text : t
         rows = rows || (typeof t === 'object' ? t.rows : null)
-        const body = Object.assign({ chat_id: gch, message_thread_id: gm.is_topic_message ? gm.message_thread_id : undefined, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: String(text).slice(0, 3900), link_preview_options: { is_disabled: true } }, extra || {})
-        const map = await emo(kv)
-        body.entities = deco(body.text, map)
-        if (rows) body.reply_markup = kb(rows, map)
-        let r = await tg(env, 'sendMessage', body)
-        if (r && !r.ok && /entit|emoji|button|markup|icon/i.test(r.description || '')) { delete body.entities; if (rows) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here → plain
-        await memAdd(gch, '', text, true)
+        const md = typeof t === 'object' && t.md, map = await emo(kv)
+        const pieces = md ? mdChunks(text) : [String(text).slice(0, 3900)]
+        let r = null
+        for (let i = 0; i < pieces.length; i++) {
+          const lastP = i === pieces.length - 1
+          const f = md ? mdToTg(pieces[i]) : { text: pieces[i], entities: [] }
+          const code = f.entities.filter(e => e.type === 'pre' || e.type === 'code')
+          const emj = deco(f.text, map).filter(e => !code.some(c => e.offset < c.offset + c.length && e.offset + e.length > c.offset))
+          const body = Object.assign({ chat_id: gch, message_thread_id: gm.is_topic_message ? gm.message_thread_id : undefined, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: f.text, entities: [...f.entities, ...emj].sort((a, b) => a.offset - b.offset), link_preview_options: { is_disabled: true } }, extra || {})
+          if (lastP && rows) body.reply_markup = kb(rows, map)
+          r = await tg(env, 'sendMessage', body)
+          if (r && !r.ok) { body.entities = f.entities; if (lastP && rows) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here
+          if (r && !r.ok) { delete body.entities; r = await tg(env, 'sendMessage', body) } // anything else: plain
+        }
+        await memAdd(gch, '', String(text).replace(/```[\s\S]*?```/g, '[code]'), true)
         return r
       }
       const s = await gset(env, gch)
@@ -553,7 +561,7 @@ export async function onRequestPost(ctx) {
         return new Response('ok')
       }
       const media = mediaOf(gm)
-      const voiceToBot = reply && (gm.voice || gm.audio || (media && media.kind === 'log' && gm.document))
+      const voiceToBot = reply && (gm.voice || gm.audio || gm.photo || (gm.document && media))
       let ask = mentioned || (reply && (gt || voiceToBot))
       // someone names V2Fall (in any spelling) without a mention: a reaction; a question or a problem also gets an answer
       if (!ask && gt && !cmd && !gf.is_bot && NAME.test(gt)) {
@@ -569,14 +577,14 @@ export async function onRequestPost(ctx) {
           })())
         }
         // a question or a problem: a full answer; anything else (praise, a passing word): a short warm reply, at most once a minute per group
-        if ((emoji === '👀' || emoji === '🫡') && gt.length > 6 && gt.length < 600) ask = true
+        if (((emoji === '👀' || emoji === '🫡') && gt.length > 6 && gt.length < 600) || (media && (gm.photo || gm.document)) || DEEP_Q.test(gt)) ask = true
         else if (gt.length > 3 && gt.length < 600 && Date.now() - (FLOOD.get('c' + gch) || 0) > 60000) { FLOOD.set('c' + gch, Date.now()); ask = 'casual' }
       }
       if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
-          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null, seller: !!s.seller, casual: ask === 'casual', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
+          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
           const r = await send(a)
           if (r && r.ok && typeof a === 'object' && a.q) await fbSave(env, gch, r.result.message_id, { q: a.q, a: a.text.slice(0, 2000), qm: gm.message_id })
