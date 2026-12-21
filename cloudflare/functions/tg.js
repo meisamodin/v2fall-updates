@@ -547,8 +547,17 @@ export async function onRequestPost(ctx) {
       let ask = mentioned || (reply && (gt || voiceToBot))
       // someone names V2Fall (in any spelling) without a mention: a reaction; a question or a problem also gets an answer
       if (!ask && gt && !cmd && !gf.is_bot && NAME.test(gt)) {
-        const emoji = nameReaction(gt), rl = FLOOD.get('r' + gch) || 0
-        if (Date.now() - rl > 8000) { FLOOD.set('r' + gch, Date.now()); ctx.waitUntil(tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji }] })) }
+        // every message gets its reaction (a person at most once in 20 seconds); a group that allows only some reactions gets one it allows
+        const emoji = nameReaction(gt), rk = 'r' + gch + ':' + gf.id, rl = FLOOD.get(rk) || 0
+        if (Date.now() - rl > 20000) {
+          FLOOD.set(rk, Date.now())
+          ctx.waitUntil((async () => {
+            for (const e of [emoji, '❤', '👍', '🔥']) {
+              const r = await tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji: e }] })
+              if (!r || r.ok || !/REACTION_INVALID|REACTIONS?_/i.test(r.description || '')) break
+            }
+          })())
+        }
         if ((emoji === '👀' || emoji === '🫡') && gt.length > 8 && gt.length < 500) ask = true
       }
       if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true

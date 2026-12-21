@@ -233,7 +233,7 @@ export const autoKey = chat => 'gauto:' + chat
 export const NAME = /v2 ?fall|v ?2fall|وی[\s\u200c]*(?:تو|۲|2|٢)[\s\u200c]*فال|ویتوفال|وی‌توفال/i
 // the reaction a message naming V2Fall gets: thanks → ❤, a problem → 🫡, a question → 👀, anything else → 🔥
 export function nameReaction(t) {
-  if (/ممنون|مرسی|عالی|دمش گرم|دمت گرم|دمتون گرم|بهترین|ایول|خوبه|محشر|عاشق|thanks|thank you|love|great|best/i.test(t)) return '❤'
+  if (/ممنون|مرسی|مچکر|عالی|دمش گرم|دمت گرم|دمتون گرم|دس ?خوش|دست ?خوش|دستت درد|بهترین|ایول|خوبه|خوب شده|تمیز|محشر|عاشق|گل کاشت|ترکوند|thanks|thank you|love|great|best/i.test(t)) return '❤'
   if (STUCK.test(t)) return '🫡'
   if (QWORD.test(t)) return '👀'
   return '🔥'
