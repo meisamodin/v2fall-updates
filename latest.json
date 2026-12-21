@@ -43,6 +43,15 @@
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-android6.apk.p02",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-android6.apk.p03",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-android6.apk.p04"
+    ],
+    "delta": [
+      {
+        "from": "42bae9cf5f60c657a86f65767a14db6628d6bcb38396afca36f6f37da9109f79",
+        "fromv": "22.0",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@fc84fd3d9dd3331638c89b3f15709b6c001f1842/download/delta/android6-22.0-22.1.v2d",
+        "sha256": "7c47448cd4228a0ca30c8b97ba4da10c41da69e63fcd5c6b844a19b64361ed10",
+        "size": 18504615
+      }
     ]
   },
   "macos": {
@@ -108,6 +117,15 @@
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-arm64.apk.p02",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-arm64.apk.p03",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-arm64.apk.p04"
+    ],
+    "delta": [
+      {
+        "from": "c3a1970ac808d3ce4458b9bdb34fc76dff9af69f4b0479a33d48e86443ee0065",
+        "fromv": "22.0",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@fc84fd3d9dd3331638c89b3f15709b6c001f1842/download/delta/android_arm64-22.0-22.1.v2d",
+        "sha256": "81f01263d2d5976f6f517fb2c108437dd385450ec0f221cdc9a1f4a58a53b2a5",
+        "size": 17619958
+      }
     ]
   },
   "android_armv7": {
@@ -120,6 +138,15 @@
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-armv7.apk.p02",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-armv7.apk.p03",
       "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@6443dddf5084cb373b835dcd5bccd99c6236d06c/download/parts/V2Fall-22.1-armv7.apk.p04"
+    ],
+    "delta": [
+      {
+        "from": "873442c7c4472657cf5e8fe088e235d556d0b26487b2b5d77fdd3e4dff71da46",
+        "fromv": "22.0",
+        "url": "https://cdn.jsdelivr.net/gh/meisamodin/v2fall-updates@fc84fd3d9dd3331638c89b3f15709b6c001f1842/download/delta/android_armv7-22.0-22.1.v2d",
+        "sha256": "97e89e0b651b730604648910ff0b660eff1ba3ab05977dc94b9dffbea4e40676",
+        "size": 18504618
+      }
     ]
   },
   "windows_portable": {
