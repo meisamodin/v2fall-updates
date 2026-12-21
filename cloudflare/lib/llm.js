@@ -23,7 +23,7 @@ export const PROVIDERS = [
   // paid keys first when the owner adds one (the strongest answers); then the free tiers
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'] },
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
@@ -55,15 +55,17 @@ export function answerText(r) {
 }
 
 export async function callGemini(key, model, sys, msgs, signal, o = {}) {
+  const gemma = /^gemma/.test(model) // Gemma takes no system instruction and no JSON mode: the instructions go first in the talk
   const contents = msgs.filter(m => m.role !== 'system').map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: String(m.content || '') }],
   }))
-  const body = { systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: o.maxTokens || MAX_TOKENS }, o.json ? { responseMimeType: 'application/json' } : {}) }
+  if (gemma && contents.length) contents[0].parts[0].text = sys + '\n\n---\n\n' + contents[0].parts[0].text
+  const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(o.maxTokens || MAX_TOKENS, gemma ? 8192 : 65536) }, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
-  if (!r.ok) return ''
+  if (!r.ok) { if (r.status === 429) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => ({}))
   return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
 }
@@ -75,7 +77,7 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
     body: JSON.stringify({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
   })
-  if (!r.ok) return ''
+  if (!r.ok) { if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + 15 * 60000); return '' }
   return answerText(await r.json().catch(() => null))
 }
 
@@ -91,6 +93,8 @@ export function cleanHistory(h) {
 
 // try every model until one answers within the time budget → { answer, by } or null. `json` asks the providers that
 // support it for a JSON-only answer (V2Fall AI's plans); the others are asked by the prompt alone.
+export const COOL = new Map()
+const cold = m => (COOL.get(m) || 0) > Date.now()
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS } = {}) {
   const until = Date.now() + budget
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
@@ -100,6 +104,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
     if (!key) continue
     for (const m of p.models) {
       if (Date.now() > until) break
+      if (cold(m)) continue
       try {
         const a = p.kind === 'gemini'
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens })
@@ -111,10 +116,11 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   if (env.AI) {
     for (const m of MODELS) {
       if (Date.now() > until) break
+      if (cold(m)) continue
       try {
         const a = answerText(await env.AI.run(m, { messages, max_tokens: maxTokens, temperature: 0.3 }))
         if (a) return { answer: a, by: m.split('/').pop() }
-      } catch (e) {}
+      } catch (e) { if (/4006|neuron|quota|limit|not found|no such model|5007/i.test(e.message || '')) COOL.set(m, Date.now() + 20 * 60000) }
     }
   }
   for (const p of KEYLESS) {

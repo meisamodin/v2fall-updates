@@ -222,7 +222,7 @@ export async function deliver(env, d, a) {
   }
   if (typeof a === 'object' && a.edit) { // photo editing
     await tg(env, 'sendChatAction', { chat_id: d.chat, action: 'upload_photo', message_thread_id: d.thread || undefined })
-    const e = await editPhoto(env, a.edit.id, a.edit.how).catch(() => null)
+    const e = await editPhoto(env, a.edit.id, a.edit.how, a.edit.small).catch(() => null)
     const fa = /[\u0600-\u06ff]/.test(a.edit.how || 'ا')
     if (e && e.image) { r = await sendPhoto(e.image, fa ? '✨ اینم ادیتش!' : '✨ Here you go!'); if (r && r.ok) { await botCount(env, ['edit', 'msg']); return r } }
     return sendAnswer(env, d.chat, e && e.refused ? (fa ? '🙅 این یکی را ادیت نمی‌کنم؛ یه ادیت دیگه بگو.' : '🙅 I won\'t do that edit; try another one.') : (fa ? '😕 الان نتوانستم ادیتش کنم؛ چند دقیقه دیگه دوباره بفرست.' : '😕 I could not edit it right now; try again in a few minutes.'), { replyTo: d.replyTo, thread: d.thread })
@@ -755,8 +755,8 @@ export async function onRequestPost(ctx) {
       if (/^\/botstats\b/.test(text)) { await say(env, chat, (await botStatsText(env)).slice(0, 4000)); return new Response('ok') }
       if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
         const keys = ['OPENAI_KEY', 'DEEPSEEK_KEY', 'GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY', 'GITHUB_MODELS_KEY', 'SAMBANOVA_KEY', 'NVIDIA_KEY', 'HF_TOKEN', 'COHERE_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
-        const v = await kv.get('dbg:vision'), jl = await kv.get('dbg:job')
-        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 2500) : 'خطایی ثبت نشده'}\n\n🔁 بررسی دوباره:\n${jl || 'خطایی ثبت نشده'}`)
+        const v = await kv.get('dbg:vision'), jl = await kv.get('dbg:job'), ed = await kv.get('dbg:edit')
+        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 2500) : 'خطایی ثبت نشده'}\n\n🔁 بررسی دوباره:\n${jl || 'خطایی ثبت نشده'}\n\n🪄 آخرین خطای ادیت عکس:\n${ed ? ed.slice(0, 1500) : 'خطایی ثبت نشده'}`)
         return new Response('ok')
       }
       if (/^\/groups\b/.test(text)) { // every group the bot is in, with members, questions and last activity
