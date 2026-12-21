@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue } from '../lib/groupbot.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -245,6 +245,14 @@ export async function onRequestPost(ctx) {
     return say(env, chat, isEn(lang) ? 'start' : T.start, MENU, lang);
   };
   const sayT = (chat, k, rows) => say(env, chat, isEn(lang) ? k : T[k], rows, lang);
+  // a stored build into a chat (groups too): the file itself, with a word on which phones it fits
+  const sendFile = async (chat, replyTo, k) => {
+    const f = await kv.get('tg:f:' + k) || await kv.get('tg:apk')
+    if (!f) return tg(env, 'sendMessage', { chat_id: chat, reply_to_message_id: replyTo, text: '⬇️ دانلود: https://v2fall.com · کانال @v2fall' })
+    const j = JSON.parse(f)
+    await tg(env, 'copyMessage', { chat_id: chat, from_chat_id: j.chat, message_id: j.id, reply_to_message_id: replyTo, allow_sending_without_reply: true })
+    if (k === 'arm64') await tg(env, 'sendMessage', { chat_id: chat, reply_to_message_id: replyTo, allow_sending_without_reply: true, text: 'این نسخه برای بیشتر گوشی‌هاست (arm64). اگر نصب نشد: «@v2fallbot فایل اندروید ۶ بفرست». نسخه‌های دیگر: v2fall.com', link_preview_options: { is_disabled: true } })
+  };
   try {
     // new file in the store channel (only the channel the admin chose): the universal APK becomes what /download sends
     if (u.channel_post) {
@@ -276,6 +284,31 @@ export async function onRequestPost(ctx) {
           }
         }
       }
+    }
+    if (u.callback_query && u.callback_query.message && /group/.test(u.callback_query.message.chat.type || '')) { // buttons in groups (groupbot.js)
+      const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
+      if (/^gop:\d{1,7}$/.test(d)) {
+        const a = +d.slice(4)
+        await personNote(env, c.from.id, '', { op: a })
+        await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: (ISP[a] || [])[0] || '' })
+        const body = env.STATS ? await botOpText(env.STATS, a, false).catch(() => '') : ''
+        await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: c.message.message_id, allow_sending_without_reply: true, text: (`📶 ${(ISP[a] || [])[0] || ''} — ${[c.from.first_name].filter(Boolean).join('')}\n` + String(body || '📡 v2fall.com/radar').slice(0, 3200) + '\n\n💡 اگر کانفیگت با این‌ها جور نیست، یکی از نوع‌های بالا را امتحان کن یا اسکرین‌شات خطا را بفرست و منشنم کن.').slice(0, 3900), link_preview_options: { is_disabled: true } })
+      } else if (d === 'grd') {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: c.id })
+        const p = await personGet(env, c.from.id)
+        if (!p.op) await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: c.message.message_id, allow_sending_without_reply: true, text: 'اینترنتت کدام اپراتور است؟', reply_markup: kb(opButtons(), {}) })
+        else { const body = env.STATS ? await botOpText(env.STATS, p.op, false).catch(() => '') : ''; await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: c.message.message_id, allow_sending_without_reply: true, text: String(body || '📡 v2fall.com/radar').slice(0, 3900), link_preview_options: { is_disabled: true } }) }
+      } else if (/^gdl:[a-z0-9]{2,8}$/.test(d)) {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '📥' })
+        await sendFile(gch, c.message.message_id, d.slice(4))
+      } else if (/^gs:(auto|daily|welcome|spam)$/.test(d)) {
+        if (!(await gIsAdmin(env, gch, c.from.id))) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط ادمین‌ها', show_alert: true }); return new Response('ok') }
+        const st = await gset(env, gch), k = d.slice(3); st[k] = !st[k]; await gsetSave(env, gch, st)
+        const v = settingsView(st)
+        await tg(env, 'editMessageReplyMarkup', { chat_id: gch, message_id: c.message.message_id, reply_markup: kb(v.rows, {}) })
+        await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: st[k] ? 'روشن شد' : 'خاموش شد' })
+      } else await tg(env, 'answerCallbackQuery', { callback_query_id: c.id })
+      return new Response('ok')
     }
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
@@ -330,14 +363,53 @@ export async function onRequestPost(ctx) {
         input_message_content: { message_text: String(text).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } } }] });
       return new Response('ok');
     }
-    // in a group: /radar gets the radar; /version /guide /help /summary /auto; a mention or a reply to the bot (text,
-    // a picture or a voice note) is a question for the assistant (groupbot.js); every text seen is remembered briefly
+    // in a group (groupbot.js): /radar; /version /guide /help /summary /settings /auto; a mention or a reply to the bot
+    // (text, a picture or a voice note) is a question; admins' answers to questions are learned; the switches in
+    // /settings add a morning brief, a welcome and an anti-spam; every text seen is remembered briefly
     if (u.message && u.message.chat && (u.message.chat.type === 'group' || u.message.chat.type === 'supergroup')) {
       const gm = u.message, gt = String(gm.text || gm.caption || '').trim(), gch = gm.chat.id, gf = gm.from || {}
       const who = [gf.first_name, gf.last_name].filter(Boolean).join(' ') || gf.username || ''
       const reply = gm.reply_to_message && gm.reply_to_message.from && gm.reply_to_message.from.is_bot && /^v2fallbot$/i.test(gm.reply_to_message.from.username || '') ? gm.reply_to_message : null
-      const send = async t => { if (!t) return; await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(t).slice(0, 3900), link_preview_options: { is_disabled: true } }); await memAdd(gch, '', t, true) }
-      if (gt && !gf.is_bot) ctx.waitUntil(memAdd(gch, who, gt))
+      const send = async (t, rows, extra) => {
+        if (!t) return null
+        const text = typeof t === 'object' ? t.text : t
+        rows = rows || (typeof t === 'object' ? t.rows : null)
+        const body = Object.assign({ chat_id: gch, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: String(text).slice(0, 3900), link_preview_options: { is_disabled: true } }, extra || {})
+        if (rows) body.reply_markup = kb(rows, {})
+        const r = await tg(env, 'sendMessage', body)
+        await memAdd(gch, '', text, true)
+        return r
+      }
+      const s = await gset(env, gch)
+      ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
+      // a welcome for new members (deleted after a minute)
+      if (gm.new_chat_members && gm.new_chat_members.length) {
+        if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
+          const names = gm.new_chat_members.filter(x => !x.is_bot).map(x => x.first_name).filter(Boolean).slice(0, 5).join('، ')
+          const r = await send(`👋 ${names} خوش اومدی!\n⬇️ V2Fall رایگان: v2fall.com\n❓ سؤال داشتی منشنم کن: @v2fallbot`)
+          if (r && r.ok) await delLater(gch, r.result.message_id, Date.now() + 60000)
+        }
+        return new Response('ok')
+      }
+      if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
+      const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
+      // anti-spam (a switch, off unless an admin turns it on)
+      if (s.spam && !admins && !gf.is_bot) {
+        const why = isSpam(gm)
+        if (why) {
+          await tg(env, 'deleteMessage', { chat_id: gch, message_id: gm.message_id })
+          const r = await tg(env, 'sendMessage', { chat_id: gch, text: why === 'config' ? `🧹 پیام ${who} پاک شد: لینک کانفیگ در گروه پخش نمی‌شود.` : `🧹 پیام ${who} پاک شد: تبلیغ فروش در گروه مجاز نیست.` })
+          if (r && r.ok) await delLater(gch, r.result.message_id, Date.now() + 60000)
+          return new Response('ok')
+        }
+      }
+      // an admin answered someone's question: learned for next time
+      if (admins && gm.reply_to_message && !reply && !gm.reply_to_message.from?.is_bot && gt.length >= 8)
+        ctx.waitUntil(faqLearn(env, gm.reply_to_message.text || gm.reply_to_message.caption || '', gt, who))
+      if (gt && !gf.is_bot) ctx.waitUntil(Promise.all([memAdd(gch, who, gt), personNote(env, gf.id, gt)]))
+      // the morning brief: on the first message after 9:00 Tehran
+      const day = dailyDue(s)
+      if (day) { s.lastDaily = day; await gsetSave(env, gch, s); ctx.waitUntil((async () => { await tg(env, 'sendMessage', { chat_id: gch, text: (await dailyBrief(env, botText)).slice(0, 3900), link_preview_options: { is_disabled: true } }) })()) }
       const cm = gt.match(/^\/(\w+)(@\w+)?\s*(.*)$/s)
       if (cm && cm[2] && !/^@v2fallbot$/i.test(cm[2])) return new Response('ok') // another bot's command
       const cmd = cm ? cm[1].toLowerCase() : ''
@@ -354,31 +426,22 @@ export async function onRequestPost(ctx) {
         await send(String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar')
         return new Response('ok')
       }
-      if (cmd === 'auto') { // group admins only
-        const st = await tg(env, 'getChatMember', { chat_id: gch, user_id: gf.id })
-        const ok = st && st.ok && /^(administrator|creator)$/.test(st.result.status)
-        if (!ok) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
-        const on = /^(on|روشن|1)$/i.test((cm[3] || '').trim())
-        if (on) await env.CODES.put(autoKey(gch), '1'); else await env.CODES.delete(autoKey(gch))
-        await send(on ? '✅ از این به بعد به سؤال‌های واضح درباره‌ی V2Fall بدون منشن هم جواب می‌دهم (برای دیدن همه‌ی پیام‌ها، حالت Privacy ربات باید خاموش باشد).' : '⏸ جواب خودکار خاموش شد؛ فقط با منشن جواب می‌دهم.')
+      if (cmd === 'auto' || cmd === 'settings') { // group admins only
+        if (!(await gIsAdmin(env, gch, gf.id))) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
+        if (cmd === 'auto') { s.auto = /^(on|روشن|1)$/i.test((cm[3] || '').trim()); await gsetSave(env, gch, s); await env.CODES.delete(autoKey(gch)) }
+        const v = settingsView(s); await send(v.text, v.rows)
         return new Response('ok')
       }
       if (['version', 'new', 'guide', 'help', 'summary'].includes(cmd)) { await send(await groupCommand(env, cmd, cm[3] || '', gch)); return new Response('ok') }
       // «send the Android file» (with a mention or replying to the bot): the stored build itself, not a link
       if ((mentioned || reply) && /(فایل|اپ|apk|دانلود|نصبی|بفرست|نسخه)/i.test(gt) && /(اندروید|android|apk|ویندوز|windows|exe|مک|mac|لینوکس|linux|بفرست|دانلود)/i.test(gt) && !/[؟?]\s*$/.test(gt.replace(/@v2fallbot/i, '').trim()) || /^(فایل|apk)\s*(اندروید)?\s*(رو|را)?\s*بفرست/i.test(gt.replace(/@v2fallbot/i, '').trim())) {
-        const k = /ویندوز|windows|exe/i.test(gt) ? 'win' : /مک|mac/i.test(gt) ? (/intel|اینتل/i.test(gt) ? 'macintel' : 'macarm') : /لینوکس|linux/i.test(gt) ? 'deb' : /اندروید ?۶|android ?6|قدیمی/i.test(gt) ? 'a6' : 'arm64'
-        const f = await kv.get('tg:f:' + k) || await kv.get('tg:apk')
-        if (f) {
-          const j = JSON.parse(f)
-          await tg(env, 'copyMessage', { chat_id: gch, from_chat_id: j.chat, message_id: j.id, reply_to_message_id: gm.message_id })
-          if (k === 'arm64') await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: 'این نسخه برای بیشتر گوشی‌هاست (arm64). اگر نصب نشد: «@v2fallbot فایل اندروید ۶ بفرست». نسخه‌های دیگر: v2fall.com', link_preview_options: { is_disabled: true } })
-        } else await send('⬇️ دانلود: https://v2fall.com · کانال @v2fall')
+        await sendFile(gch, gm.message_id, /ویندوز|windows|exe/i.test(gt) ? 'win' : /مک|mac/i.test(gt) ? (/intel|اینتل/i.test(gt) ? 'macintel' : 'macarm') : /لینوکس|linux/i.test(gt) ? 'deb' : /اندروید ?۶|android ?6|قدیمی/i.test(gt) ? 'a6' : 'arm64')
         return new Response('ok')
       }
       const media = mediaOf(gm)
       const voiceToBot = reply && (gm.voice || gm.audio)
       let ask = mentioned || (reply && (gt || voiceToBot))
-      if (!ask && gt && !cmd && looksLikeV2Question(gt) && await env.CODES.get(autoKey(gch))) ask = true
+      if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })

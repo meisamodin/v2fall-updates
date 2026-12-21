@@ -149,6 +149,12 @@ export function mediaOf(m) {
 export async function groupAnswer(env, { chat, user, who, text, replyText, media }) {
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
   if (!allowed(chat, user)) return ''
+  await personNote(env, user, q)
+  const person = await personGet(env, user)
+  // «it does not connect» with no operator known: one short question with buttons, then the radar answers
+  if (!media && STUCK.test(q) && !opIn(q) && !person.op && q.length < 160) {
+    return { text: '🔎 برای اینکه دقیق کمکت کنم: اینترنتت کدام اپراتور است؟ (یکی را بزن)\nاگر پیام خطا داری، اسکرین‌شاتش را بفرست و منشنم کن.', rows: opButtons() }
+  }
   let seen = ''
   if (media) {
     const bytes = await tgFile(env, media.id, media.kind === 'image' ? 6 << 20 : 4 << 20)
@@ -160,10 +166,12 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const mem = await memRead(chat)
   if (/^(خلاصه|summary|summarize|جمع ?بندی)\b/i.test(q)) return summarize(env, mem)
   const about = isAboutV2(q + ' ' + seen) || !!replyText
-  const [lv, radar, web] = await Promise.all([
+  const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
+  const [lv, radar, web, faq] = await Promise.all([
     latest(),
-    (async () => { const a = opIn(q); return a && env.STATS ? await botOpText(env.STATS, a, false).catch(() => '') : '' })(),
+    (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     about ? '' : webSearch(q, env).catch(() => ''),
+    faqFind(env, q).catch(() => []),
   ])
   const gs = pickGuides(q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
   const ctx = gs.map(g => `GUIDE «${g.t}» (${SITE}/guide/${g.s})\n${g.i}\n${g.st}\nTip: ${g.tip}`).join('\n\n').slice(0, 9000)
@@ -178,6 +186,8 @@ ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS:\n' + seen.slice(0, 2000) : ''}
+${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
+${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
 
 ALL GUIDES:
@@ -190,7 +200,7 @@ ${mem.length ? '\nTHE GROUP\'S RECENT TALK (for context; answer only the questio
   const r = await runChain(env, sys, msgs, { budget: 30000, maxTokens: 900 })
   let a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim() : ''
   if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
-  return a.slice(0, 3500)
+  return { text: a.slice(0, 3500), rows: about ? answerButtons(gs, opQ || person.op) : null }
 }
 
 async function summarize(env, mem) {
@@ -222,4 +232,120 @@ export async function groupCommand(env, cmd, arg, chat) {
     return `🤖 در گروه:\n• منشن کن و بپرس: @v2fallbot … (درباره‌ی V2Fall یا هر چیز دیگر)\n• روی عکس خطا یا پیام صوتی منشن کن؛ می‌بیند و می‌شنود\n• @v2fallbot خلاصه یا /summary — خلاصه‌ی گفتگو\n• /radar یا /radar ایرانسل — وضعیت فیلترینگ\n• /version — آخرین نسخه و تازه‌ها\n• /guide موضوع — راهنمای مرتبط\n• /auto on — (ادمین‌ها) جواب خودکار به سؤال‌های V2Fall بدون منشن\n\n📚 همه‌ی راهنماها: ${SITE}/guide`
   }
   return ''
+}
+
+// ===================== round 2: learning, troubleshooting, buttons, daily, welcome, spam, per-person memory ==========
+
+// is this person an admin of the group? (asked once per half hour)
+export async function isAdmin(env, chat, uid) {
+  const k = new Request('https://mem.v2fall.internal/adm/' + chat + '/' + uid)
+  try { const h = await caches.default.match(k); if (h) return (await h.text()) === '1' } catch (e) {}
+  const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChatMember?chat_id=${chat}&user_id=${uid}`)).json().catch(() => ({}))
+  const ok = !!(r && r.ok && /^(administrator|creator)$/.test(r.result.status))
+  try { await caches.default.put(k, new Response(ok ? '1' : '0', { headers: { 'Cache-Control': 'max-age=1800' } })) } catch (e) {}
+  return ok
+}
+
+// the group's switches: auto (answer without a mention), daily (a morning brief), welcome, spam (off by default)
+export async function gset(env, chat) {
+  let s = {}
+  try { s = JSON.parse(await env.CODES.get('gset:' + chat, { cacheTtl: 60 }) || '{}') } catch (e) {}
+  if (s.auto === undefined && await env.CODES.get(autoKey(chat), { cacheTtl: 60 })) s.auto = true
+  return s
+}
+export async function gsetSave(env, chat, s) { await env.CODES.put('gset:' + chat, JSON.stringify(s)) }
+
+export function settingsView(s) {
+  const b = (k, on, l) => [[on ? '✅' : '⬜️', l, 'gs:' + k]]
+  return {
+    text: '⚙️ تنظیمات ربات در این گروه (فقط ادمین‌ها):\n• جواب خودکار: به سؤال‌های واضح V2Fall بدون منشن\n• پیام صبحگاهی: وضعیت اپراتورها و نسخه‌ی تازه، هر صبح\n• خوش‌آمد: پیام کوتاه برای عضو تازه (بعد از یک دقیقه پاک می‌شود)\n• ضد اسپم: پاک کردن لینک کانفیگ و تبلیغ فروش از غیرادمین‌ها',
+    rows: [b('auto', s.auto, 'جواب خودکار'), b('daily', s.daily, 'پیام صبحگاهی'), b('welcome', s.welcome, 'خوش‌آمد'), b('spam', s.spam, 'ضد اسپم')],
+  }
+}
+
+// ---- learning from the admins' answers ----
+const QWORD = /[؟?]|چطور|چجوری|چرا|کجا|چیه|چیست|کدوم|کدام|میشه|می‌شه|نمیشه|نمی‌شه|how|why|what|where/i
+export async function faqLearn(env, q, a, by) {
+  q = String(q || '').replace(LINK, '[config]').trim(); a = String(a || '').replace(LINK, '[config]').trim()
+  if (q.length < 8 || a.length < 8 || !QWORD.test(q) || q.length > 500 || a.length > 1500) return false
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('gfaq') || '[]') } catch (e) {}
+  l = l.filter(x => x.q !== q)
+  l.push({ q: q.slice(0, 400), a: a.slice(0, 1200), by: String(by || '').slice(0, 30), at: Math.floor(Date.now() / 1000) })
+  await env.CODES.put('gfaq', JSON.stringify(l.slice(-400)))
+  return true
+}
+async function faqFind(env, q) {
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('gfaq', { cacheTtl: 300 }) || '[]') } catch (e) {}
+  const words = q.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2)
+  return l.map(x => [words.filter(w => x.q.toLowerCase().includes(w)).length, x]).filter(x => x[0] >= 2 || (x[0] >= 1 && words.length <= 2)).sort((a, b) => b[0] - a[0] || b[1].at - a[1].at).slice(0, 3).map(x => x[1])
+}
+
+// ---- what we know about a person (their operator and device), only when they said it ----
+const DEV = [[/آیفون|iphone|ios/i, 'iPhone'], [/اندروید|android|سامسونگ|شیائومی|xiaomi|samsung/i, 'Android'], [/ویندوز|windows|لپ ?تاپ|کامپیوتر/i, 'Windows'], [/مک|macbook|mac\b/i, 'Mac'], [/لینوکس|linux/i, 'Linux']]
+export async function personGet(env, uid) {
+  try { return JSON.parse(await env.CODES.get('gu:' + uid, { cacheTtl: 300 }) || '{}') } catch (e) { return {} }
+}
+export async function personNote(env, uid, text, set = {}) {
+  if (!uid) return
+  const p = await personGet(env, uid), n = { ...p, ...set }
+  const op = opIn(String(text || '')); if (op) n.op = op
+  for (const [re, d] of DEV) if (re.test(text || '')) { n.dev = d; break }
+  if (n.op !== p.op || n.dev !== p.dev) await env.CODES.put('gu:' + uid, JSON.stringify({ op: n.op, dev: n.dev }), { expirationTtl: 90 * 86400 })
+}
+const personText = p => [p.op && 'operator ' + ((ISP[p.op] || [])[0] || p.op), p.dev && 'device ' + p.dev].filter(Boolean).join(', ')
+
+// ---- troubleshooting: «it does not connect» without the operator → ask with buttons ----
+export const STUCK = /وصل نمی|وصل نمیشه|وصل نمی‌شه|قطع(ه| شد| می)|کار نمی|کار نمیکنه|کند(ه| شده)|خطا|ارور|error|connect/i
+export function opButtons() {
+  const ops = [197207, 44244, 57218, 58224, 31549, 43754, 16322, 50810]
+  const rows = []
+  for (let i = 0; i < ops.length; i += 2) rows.push(ops.slice(i, i + 2).map(a => ['📶', (ISP[a] || [])[0] || String(a), 'gop:' + a]))
+  return rows
+}
+
+// the buttons under an answer: the guide it used, the Android file, the person's radar
+export function answerButtons(gs, op) {
+  const rows = []
+  if (gs && gs[0]) rows.push([['📚', 'راهنمای کامل', 'url:' + SITE + '/guide/' + gs[0].s]])
+  rows.push([['📥', 'فایل اندروید', 'gdl:arm64'], ['📡', op ? 'رادار ' + ((ISP[op] || [])[0] || '') : 'رادار', op ? 'gop:' + op : 'grd']])
+  return rows
+}
+
+// ---- the morning brief ----
+export async function dailyBrief(env, botText) {
+  const lv = await latest()
+  const r = env.STATS ? await botText(env.STATS, false).catch(() => '') : ''
+  return ['☀️ صبح بخیر! وضعیت امروز:', String(r || '').slice(0, 2500), lv ? `\n🆕 آخرین نسخه‌ی V2Fall: ${lv.v} — v2fall.com` : '', '\n❓ سؤال داشتی منشنم کن: @v2fallbot'].filter(Boolean).join('\n')
+}
+// once a day, on the first message after 9:00 Tehran
+export function dailyDue(s) {
+  const t = new Date(Date.now() + 3.5 * 3600e3), day = t.toISOString().slice(0, 10)
+  return s.daily && t.getUTCHours() >= 9 && s.lastDaily !== day ? day : ''
+}
+
+// ---- spam: config links and sales ads from people who are not admins ----
+export function isSpam(m) {
+  const t = String(m.text || m.caption || '')
+  if (LINK.test(t)) { LINK.lastIndex = 0; return 'config' }
+  LINK.lastIndex = 0
+  if (/(فروش|خرید|تمدید|ارزان|تخفیف|پنل).{0,40}(کانفیگ|vpn|فیلترشکن|اشتراک|v2ray)|(کانفیگ|v2ray|فیلترشکن).{0,40}(فروش|قیمت|تومان|ارزان)/i.test(t) && /t\.me\/|@\w{4,}|\d{4,}/i.test(t)) return 'ad'
+  return ''
+}
+
+// ---- things to delete later (a welcome after a minute), kept in the edge cache ----
+const delKey = chat => new Request('https://mem.v2fall.internal/del/' + chat)
+export async function delLater(chat, id, at) {
+  let l = []
+  try { const h = await caches.default.match(delKey(chat)); if (h) l = await h.json() } catch (e) {}
+  l.push([id, at])
+  try { await caches.default.put(delKey(chat), new Response(JSON.stringify(l.slice(-50)), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {}
+}
+export async function delDue(chat) {
+  let l = []
+  try { const h = await caches.default.match(delKey(chat)); if (h) l = await h.json() } catch (e) { return [] }
+  const now = Date.now(), due = l.filter(x => x[1] <= now), keep = l.filter(x => x[1] > now)
+  if (due.length) try { await caches.default.put(delKey(chat), new Response(JSON.stringify(keep), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {}
+  return due.map(x => x[0])
 }
