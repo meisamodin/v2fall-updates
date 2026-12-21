@@ -199,7 +199,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const t0 = Date.now()
   if (casual) return casualReply(env, { chat, user, who, text })
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
-  { const ok = await allowed(chat, user); if (ok !== 'ok') return auto ? '' : FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
+  { const ok = await allowed(chat, user); if (ok !== 'ok') botCount(env, ['busy']); if (ok !== 'ok') return auto ? '' : FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
   await personNote(env, user, q)
   const person = await personGet(env, user)
   // «it does not connect» with no operator known: one short question with buttons, then the radar answers
@@ -286,6 +286,7 @@ ${mem.length ? '\nTHE RECENT TALK (for context and follow-ups; answer the questi
   let a = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
   if (vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + vq.slice(0, 2).map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
   if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
+  await botCount(env, [+chat < 0 ? 'ans:g' : 'ans:p', +chat < 0 ? 'g:' + chat : '', 'who:' + user, media && media.kind === 'image' && seen ? 'img' : '', media && media.kind === 'voice' ? 'voice' : '', media && ['doc', 'file', 'log'].includes(media.kind) ? media.kind : '', deep ? 'deep' : '', tech ? 'tech' : '', radarAll ? 'radar' : '', web ? 'web' : '', wx ? 'wx' : ''])
   if (+chat < 0) statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
   const rows = about && !deep ? answerButtons(gs, opQ || person.op) : []
   if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
@@ -599,12 +600,14 @@ async function casualReply(env, { chat, user, who, text }) {
   const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
   const mem = await memRead(chat)
   const facts = await factsGet(env, chat).catch(() => [])
-  const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in the language they wrote in (casual Persian if Persian), 1–2 short lines, no «سلام» and no name at the start, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. You may add one useful tip about V2Fall if it fits. Never boast against other apps by name, never invent features, no markdown.
+  const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in the language they wrote in (casual Persian if Persian), 1–2 short lines, no «سلام» and no name at the start, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. You may add one useful tip about V2Fall if it fits. Never boast against other apps by name, never invent features or offers (the bot and channel do NOT give out configs), no markdown. Any greeting must fit the time of day in Tehran below (morning before 12, afternoon/evening after).
+${today()}
 FACTS:
 ${FACTS}
 ${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}${facts.length ? '\nWHAT YOU REMEMBER ABOUT THIS GROUP (nicknames, who is who):\n' + facts.join('\n') : ''}`
   const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 200 })
   const a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 600) : ''
+  if (a) await botCount(env, ['ans:casual', +chat < 0 ? 'ans:g' : 'ans:p', 'who:' + user])
   return a ? { text: a, rows: null } : ''
 }
 
@@ -866,4 +869,43 @@ export async function factsLearn(env, chat) {
   try { l = JSON.parse(String(r && r.answer || '').replace(/^```json|```$/g, '').trim()).facts } catch (e) {}
   if (Array.isArray(l) && l.length >= Math.min(old.length, 3) * 0.5) await factsSave(env, chat, l.filter(x => typeof x === 'string' && x.trim()).map(x => x.replace(LINK, '').trim()))
   await env.CODES.put('gmemat:' + chat, String(Math.max(...fresh.map(m => m.at))))
+}
+
+// ---- the bot's own numbers (D1 table bot_stats: one counter per Tehran day and key), for the owner's /botstats ----
+let BST = false
+const tehDay = () => Math.floor((Date.now() + 12600000) / 864e5)
+export async function botCount(env, keys) {
+  const db = env.STATS
+  keys = (keys || []).filter(Boolean)
+  if (!db || !keys.length) return
+  try {
+    if (!BST) { await db.prepare('CREATE TABLE IF NOT EXISTS bot_stats (d INTEGER, k TEXT, n INTEGER, PRIMARY KEY (d, k))').run(); BST = true }
+    const d = tehDay()
+    await db.batch(keys.map(k => db.prepare('INSERT INTO bot_stats (d, k, n) VALUES (?, ?, 1) ON CONFLICT(d, k) DO UPDATE SET n = n + 1').bind(d, String(k).slice(0, 60))))
+  } catch (e) {}
+}
+export async function botStatsText(env) {
+  const db = env.STATS
+  if (!db) return 'آمار در دسترس نیست.'
+  try { await db.prepare('CREATE TABLE IF NOT EXISTS bot_stats (d INTEGER, k TEXT, n INTEGER, PRIMARY KEY (d, k))').run() } catch (e) {}
+  const d = tehDay()
+  const rows = (await db.prepare("SELECT d, k, n FROM bot_stats WHERE d > ? AND k NOT LIKE 'who:%'").bind(d - 31).all().catch(() => ({ results: [] }))).results || []
+  const all = (await db.prepare("SELECT k, SUM(n) AS n FROM bot_stats WHERE k IN ('msg', 'ans:g', 'ans:p') GROUP BY k").all().catch(() => ({ results: [] }))).results || []
+  const ppl = async from => ((await db.prepare("SELECT COUNT(DISTINCT k) AS n FROM bot_stats WHERE d > ? AND k LIKE 'who:%'").bind(from).first().catch(() => null)) || {}).n || 0
+  const sum = (k, from) => rows.filter(r => r.k === k && r.d > from).reduce((t, r) => t + r.n, 0)
+  const fa = n => Number(n || 0).toLocaleString('fa-IR')
+  const line = (label, k) => `${label}: امروز ${fa(sum(k, d - 1))} · دیروز ${fa(rows.filter(r => r.k === k && r.d === d - 1).reduce((t, r) => t + r.n, 0))} · ۷ روز ${fa(sum(k, d - 7))} · ۳۰ روز ${fa(sum(k, d - 30))}`
+  const tot = k => fa((all.find(x => x.k === k) || {}).n)
+  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy']]
+  const groups = new Map()
+  for (const r of rows) if (r.k.startsWith('g:') && r.d > d - 30) groups.set(r.k.slice(2), (groups.get(r.k.slice(2)) || 0) + r.n)
+  const top = await Promise.all([...groups].sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => `   • ${(await grpGet(env, id)).t || id}: ${fa(n)}`))
+  const [p1, p7, p30] = await Promise.all([ppl(d - 1), ppl(d - 7), ppl(d - 30)])
+  return ['📊 آمار ربات',
+    line('📨 پیام فرستاده', 'msg'), line('👥 جواب در گروه‌ها', 'ans:g'), line('👤 جواب در پیوی', 'ans:p'),
+    `🙋 آدم‌های متفاوتی که جواب گرفتند: امروز ${fa(p1)} · ۷ روز ${fa(p7)} · ۳۰ روز ${fa(p30)}`,
+    `🧮 از اول: ${tot('msg')} پیام · ${tot('ans:g')} جواب در گروه · ${tot('ans:p')} جواب در پیوی`,
+    kinds.some(([, k]) => sum(k, d - 30)) ? '\nچه کارهایی کرد (۳۰ روز):\n' + kinds.filter(([, k]) => sum(k, d - 30)).map(([l, k]) => `${l}: ${fa(sum(k, d - 30))}`).join('\n') : '',
+    top.length ? '\n🏆 گروه‌هایی که بیشترین جواب را گرفتند (۳۰ روز):\n' + top.join('\n') : '',
+    '\n(شمارش از امروز ۳۰ آذر ۱۴۰۵ شروع شد)'].filter(Boolean).join('\n')
 }

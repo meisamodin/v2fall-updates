@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -160,6 +160,7 @@ async function sendAnswer(env, chatId, t, o = {}) {
     r = await tg(env, 'sendMessage', body)
     if (r && !r.ok) { body.entities = f.entities; if (lastP && rows && rows.length) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here
     if (r && !r.ok) { delete body.entities; r = await tg(env, 'sendMessage', body) } // anything else: plain
+    if (r && r.ok) await botCount(env, ['msg'])
   }
   return r
 }
@@ -280,6 +281,7 @@ export async function onRequestPost(ctx) {
   // /down in a group: a crowd report that an operator is down; three in half an hour reads as an outage
   const downReport = async (chat, replyTo, asn, who, thread) => {
     const n = await downAdd(env, asn, (who && who.id) || 0)
+    await botCount(env, ['down'])
     await Promise.all([statAdd(env, chat, { down: asn }), who && who.id ? personNote(env, who.id, '', { op: asn }) : null])
     const name = (ISP[asn] || [])[0] || 'AS' + asn, nf = n.toLocaleString('fa-IR')
     const body = env.STATS ? await botOpText(env.STATS, asn, false).catch(() => '') : ''
@@ -345,6 +347,7 @@ export async function onRequestPost(ctx) {
         const mid = c.message.message_id
         if (!(await once(`fbv/${gch}/${mid}/${c.from.id}`, 259200))) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'قبلاً ثبت شده' }); return new Response('ok') }
         const f = await fbGet(env, gch, mid)
+        await botCount(env, [d === 'gfb:+' ? 'fb+' : 'fb-'])
         if (d === 'gfb:+') { await statAdd(env, gch, { up: 1 }); await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '💙 ممنون!' }); return new Response('ok') }
         await statAdd(env, gch, { dn: 1, miss: f && f.q })
         let sent = 0
@@ -553,7 +556,7 @@ export async function onRequestPost(ctx) {
       }
       // long-term memory: «@v2fallbot یادت باشه …» adds a fact; /memory shows it, /forget [word] removes (admins)
       { const bare = gt.replace(/@v2fallbot/ig, '').replace(NAME, '').replace(/^[\s،,:]+/, '')
-        if ((mentioned || reply || NAME.test(gt)) && REMEMBER.test(bare)) { await factAdd(env, gch, who, bare); await send(/[\u0600-\u06ff]/.test(bare) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') } }
+        if ((mentioned || reply || NAME.test(gt)) && REMEMBER.test(bare)) { await factAdd(env, gch, who, bare); await botCount(env, ['remember']); await send(/[\u0600-\u06ff]/.test(bare) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') } }
       if (cmd === 'memory' || cmd === 'forget') {
         if (!(await gIsAdmin(env, gch, gf.id))) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
         if (cmd === 'forget') { const n = await factsForget(env, gch, (cm[3] || '').trim()); await send(n === -1 ? '🧹 همه‌ی حافظه‌ی بلندمدت این گروه پاک شد.' : `🧹 ${n.toLocaleString('fa-IR')} مورد پاک شد.`); return new Response('ok') }
@@ -601,6 +604,7 @@ export async function onRequestPost(ctx) {
           ctx.waitUntil((async () => {
             for (const e of [emoji, '❤', '👍', '🔥']) {
               const r = await tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji: e }] })
+              if (r && r.ok) await botCount(env, ['react'])
               if (!r || r.ok || !/REACTION_INVALID|REACTIONS?_/i.test(r.description || '')) break
             }
           })())
@@ -670,6 +674,7 @@ export async function onRequestPost(ctx) {
         await say(env, chat, `✅ ${ce.length} ایموجی پرمیوم ذخیره شد. از این به بعد ربات از این‌ها استفاده می‌کند.`, BACK); return new Response('ok');
       }
       // /broadcast as a reply to any message → that message goes to everyone who started the bot
+      if (/^\/botstats\b/.test(text)) { await say(env, chat, (await botStatsText(env)).slice(0, 4000)); return new Response('ok') }
       if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
         const keys = ['GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
         const v = await kv.get('dbg:vision')
