@@ -2,6 +2,7 @@
 // before sending; this endpoint stores the report for 30 days and, when the Telegram bot is set up
 // (TELEGRAM_BOT_TOKEN + TELEGRAM_ADMIN_ID), forwards it to the admin chat. Rate limited per IP.
 import { CORS, ipOf } from '../../lib/backup-guard.js'
+import { diagnoseReport } from '../../lib/groupbot.js'
 
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
@@ -9,7 +10,8 @@ const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
 const RL = new Map(); // in memory: no storage write per request
 export const onRequestOptions = () => new Response(null, { headers: CORS });
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost(ctx) {
+  const { request, env } = ctx
   const kv = env.CODES, ip = ipOf(request);
   const now = Date.now(), e = RL.get(ip) || { t: now, n: 0 }; if (now - e.t > 3600e3) { e.t = now; e.n = 0; } const n = ++e.n; RL.set(ip, e);
   // many people in Iran share one IP (mobile networks): generous per-IP limit, the size cap stops abuse
@@ -38,6 +40,15 @@ export async function onRequestPost({ request, env }) {
       }
     } catch (e) {}
   }
+  // the assistant's first answer, within a minute: stored as the report's first reply (the app shows it) and posted
+  // under the report in the admin chat, so support sees what it said
+  ctx.waitUntil((async () => {
+    const a = await diagnoseReport(env, rep).catch(() => '')
+    if (!a) return
+    let l = []; try { l = JSON.parse(await kv.get('ra:' + id) || '[]'); } catch (e) {}
+    l.push({ t: Date.now(), text: '🤖 ' + a, ai: true }); await kv.put('ra:' + id, JSON.stringify(l.slice(-10)), { expirationTtl: 30 * 86400 })
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ADMIN_ID) await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_ADMIN_ID, text: ('🤖 جواب خودکار به R-' + id + ':\n\n' + a).slice(0, 4000) }) }).catch(() => {})
+  })())
   return Response.json({ ok: true, id: 'R-' + id, k: rep.k }, { headers: CORS });
 }
 

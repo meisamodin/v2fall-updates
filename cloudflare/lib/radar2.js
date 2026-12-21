@@ -143,6 +143,10 @@ export async function dailyPost(env, sign) {
   const key = 'rad:daily:' + dayOf(Math.floor(Date.now() / 3600000)); if (await kv.get(key)) return;
   await kv.put(key, '1', { expirationTtl: 86400 * 2 });
   const t = await dailyText(env.STATS); if (!t) return;
+  // kept for good: the site's dated report page (v2fall.com/report/<yyyy-mm-dd>) and its index
+  const iso = new Date(Date.now() + 12600000).toISOString().slice(0, 10)
+  await kv.put('rpt:' + iso, JSON.stringify({ t, at: Date.now() })).catch(() => {})
+  try { const l = JSON.parse(await kv.get('rpt:list') || '[]'); if (!l.includes(iso)) { l.push(iso); await kv.put('rpt:list', JSON.stringify(l.slice(-800))) } } catch (e) {}
   await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chat_id: chat, text: t + (sign ? '\n\n' + sign : ''), link_preview_options: { is_disabled: true } }) });
 }

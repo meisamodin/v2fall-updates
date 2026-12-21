@@ -1116,3 +1116,23 @@ export async function ghSearch(env, q, code) {
   const clip = t => String(t || '').replace(/```[\s\S]*?```/g, m => m.slice(0, 600)).replace(/\s+/g, ' ').slice(0, 700)
   return items.slice(0, 4).map((it, i) => `• ${it.title} (${it.state}${it.pull_request ? ', PR' : ''}) — ${it.html_url}\n  ${clip(it.body)}` + (i === 0 && best.length ? '\n  TOP COMMENTS: ' + best.map(c => clip(c.body)).join(' | ') : '')).join('\n').slice(0, 5000)
 }
+
+// ---- «report a problem» from the app: the same brain reads the report and its log (secrets already removed on the
+// phone, and again here) and answers within a minute; the answer reaches the app like a support reply ----
+export async function diagnoseReport(env, rep) {
+  const log = scrubLog(rep.log || '')
+  const q = String(rep.msg || '').trim() || 'وصل نمی‌شوم؛ مشکل از کجاست و چه کنم؟'
+  const gs = pickGuides(q + ' ' + log.slice(0, 1500))
+  const lv = await latest().catch(() => null)
+  const old = lv && rep.ver && older(String(rep.ver).match(/\d+\.\d+/) ? String(rep.ver).match(/\d+\.\d+/)[0] : '0.0', lv.v) ? rep.ver : ''
+  const gh = await cap(ghSearch(env, q + ' ' + (log.match(/[A-Za-z][^\n]{0,80}(error|failed|refused|timeout|eof)[^\n]{0,60}/i) || [''])[0], false).catch(() => ''), '', 6000)
+  const sys = `You are V2Fall's support assistant answering a problem report sent from inside the V2Fall app. ${today()}
+Answer in the language of their message (Persian if none). Be warm, short and concrete: 1) what most likely went wrong, in plain words (from the log lines, not guesses); 2) the 1–3 things to do, in order, using the app's real menu names; 3) if it still fails, they can reply in the bot @v2fallbot. No greeting line, no markdown headings.
+${old ? `Their app is old (${old}; the latest is ${lv.v}): say first to update.\n` : ''}FACTS:\n${FACTS}
+App: ${rep.ver} · ${rep.plat} · state: ${rep.state} · config kind: ${rep.proto} · network: ${rep.asn} (${rep.cc})
+${gs.length ? 'GUIDES THAT FIT:\n' + gs.map(g => `${g.t} — ${SITE}/guide/${g.s}\n${g.i}\n${(g.st || '').slice(0, 900)}`).join('\n\n') : ''}
+${gh ? '\nGITHUB ISSUES:\n' + gh : ''}
+${log ? '\nTHE LOG (important lines):\n' + log.slice(-7000) : '\n(no log attached)'}`
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 24000, maxTokens: 1200 })
+  return r && r.answer ? r.answer.replace(LINK, '').trim().slice(0, 1900) : ''
+}
