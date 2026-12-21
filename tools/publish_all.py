@@ -127,7 +127,7 @@ for k in ('android', 'android_arm64', 'android_armv7', 'android6'):
     tmp = dp + '.chk'; v2delta.apply(op, dp, tmp)
     okc = open(tmp, 'rb').read() == open(os.path.join(out, K[k]), 'rb').read(); os.remove(tmp)
     print('delta', k, size, 'of', full, 'ok' if okc else 'BAD')
-    if not okc or size > min(15_000_000, full * 0.6): os.remove(dp); continue
+    if not okc or size > min(19_000_000, full * 0.6): os.remove(dp); continue
     DELTA[k] = {'from': old[k]['sha256'], 'fromv': old['version'], 'file': dn, 'sha256': hashlib.sha256(open(dp, 'rb').read()).hexdigest(), 'size': size}
 # desktop small updates (V2DD): only the changed files of the app folder, for Windows (per-user install /
 # portable) and the Linux tar.gz; the app checks the rest of its folder against the list before patching
@@ -170,7 +170,7 @@ for k, newname, oldname in (('windows', f'V2Fall-{V}-Windows-x64-portable.zip', 
                 z.writestr(zi, b)
         size = os.path.getsize(dp); full = os.path.getsize(os.path.join(out, K[k]))
         print('desktop delta', k, size, 'of', full, 'changed', len(changed), 'of', len(nf))
-        if size > min(15_000_000, full * 0.6): os.remove(dp); continue
+        if size > min(19_000_000, full * 0.6): os.remove(dp); continue
         DELTA[k] = {'from': '', 'fromv': old['version'], 'file': dn, 'sha256': hashlib.sha256(open(dp, 'rb').read()).hexdigest(), 'size': size}
     except Exception as e: print('desktop delta', k, 'skipped:', e)
 def sync_push():
