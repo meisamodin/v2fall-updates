@@ -14,14 +14,26 @@ export const MODELS = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/qwen/qwen2.5-coder-32b-instruct',
   '@cf/openai/gpt-oss-20b',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  '@cf/google/gemma-3-12b-it',
+  '@cf/qwen/qwq-32b',
 ]
 // free tiers that need the owner's own key (each optional; a model a provider no longer has is simply skipped)
 export const PROVIDERS = [
+  // paid keys first when the owner adds one (the strongest answers); then the free tiers
+  { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
+  { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
   { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
   { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
+  // more free tiers, each optional: GitHub Models (a GitHub token with «models» access), SambaNova, NVIDIA, Hugging Face, Cohere
+  { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
+  { key: 'SAMBANOVA_KEY', kind: 'oai', url: 'https://api.sambanova.ai/v1/chat/completions', models: ['DeepSeek-V3.1', 'Llama-4-Maverick-17B-128E-Instruct', 'Meta-Llama-3.3-70B-Instruct'] },
+  { key: 'NVIDIA_KEY', kind: 'oai', url: 'https://integrate.api.nvidia.com/v1/chat/completions', models: ['deepseek-ai/deepseek-v3.1', 'qwen/qwen3-235b-a22b', 'meta/llama-4-maverick-17b-128e-instruct'] },
+  { key: 'HF_TOKEN', kind: 'oai', url: 'https://router.huggingface.co/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'meta-llama/Llama-3.3-70B-Instruct'] },
+  { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
 ]
 export const MAX_TOKENS = 2400
 

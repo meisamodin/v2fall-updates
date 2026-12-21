@@ -728,7 +728,7 @@ export async function onRequestPost(ctx) {
       // /broadcast as a reply to any message → that message goes to everyone who started the bot
       if (/^\/botstats\b/.test(text)) { await say(env, chat, (await botStatsText(env)).slice(0, 4000)); return new Response('ok') }
       if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
-        const keys = ['GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
+        const keys = ['OPENAI_KEY', 'DEEPSEEK_KEY', 'GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY', 'GITHUB_MODELS_KEY', 'SAMBANOVA_KEY', 'NVIDIA_KEY', 'HF_TOKEN', 'COHERE_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
         const v = await kv.get('dbg:vision')
         await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 3000) : 'خطایی ثبت نشده'}`)
         return new Response('ok')
