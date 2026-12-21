@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -24,7 +24,7 @@ function kindOf(fn) {
 const KIND_FA = { a6: 'اندروید ۶ به بالا', apk: 'اندروید (همه)', arm64: 'اندروید arm64', armv7: 'اندروید armv7', win: 'ویندوز', macarm: 'مک M', macintel: 'مک اینتل', deb: 'لینوکس deb', tar: 'لینوکس tar.gz' };
 async function storeFile(kv, kind, ref) { await kv.put('tg:f:' + kind, JSON.stringify(ref)); if (kind === 'apk') await kv.put('tg:apk', JSON.stringify(ref)); }
 const enc = new TextEncoder();
-async function secretOf(token) {
+export async function secretOf(token) {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('v2fall-tg:' + token)));
   return Array.from(h.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -162,6 +162,57 @@ async function sendAnswer(env, chatId, t, o = {}) {
     if (r && !r.ok) { delete body.entities; r = await tg(env, 'sendMessage', body) } // anything else: plain
     if (r && r.ok) await botCount(env, ['msg'])
   }
+  return r
+}
+
+// ---- the job chain: an answer that needs more than the ~30 s a webhook's background work gets (a self-check,
+// whole web pages, a picture to draw) is passed to /tg/job, which runs in a fresh invocation and can pass it on again
+setJobs(true)
+const JOB_HOSTS = ['https://multiap-files.pages.dev']
+export async function handoff(env, origin, p) {
+  const sec = await secretOf(env.TELEGRAM_BOT_TOKEN)
+  for (const h of [...JOB_HOSTS, origin].filter(Boolean)) {
+    try {
+      const r = await fetch(h + '/tg/job', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job': sec }, body: JSON.stringify(p), signal: AbortSignal.timeout(6000) })
+      if (r.ok && (await r.text()) === 'queued') return true
+    } catch (e) {}
+  }
+  await jobHop(env, '', Object.assign(p, { local: true })) // the chain could not be reached: answer here, as well as time allows
+  return false
+}
+export async function jobHop(env, origin, p) {
+  const t0 = Date.now()
+  await tg(env, 'sendChatAction', { chat_id: p.d.chat, action: p.job.img ? 'upload_photo' : 'typing', message_thread_id: p.d.thread || undefined })
+  if (!p.local) p.job.hop = true
+  else delete p.job.hop
+  const a = await runJob(env, p.job, t0, p.phase || 'draft').catch(() => null)
+  if (a && a.next) return handoff(env, origin, { job: a.job, d: p.d, phase: a.next })
+  await deliver(env, p.d, a || { text: p.job.fallback, rows: p.job.rows, md: true })
+}
+// an answer into its chat: a drawn picture when one was asked for, otherwise the text (with copy buttons); in a
+// group the answer is remembered and its 👍/👎 kept, in private a «talk to a human» button is added
+export async function deliver(env, d, a) {
+  if (!a) return null
+  const rows = [...((typeof a === 'object' && a.rows) || [])]
+  if (d.human) rows.push([['🧑‍💻', d.en ? 'Talk to a human' : 'پشتیبانی انسانی', 'hs:' + d.human]])
+  let r = null
+  if (typeof a === 'object' && a.img) {
+    await tg(env, 'sendChatAction', { chat_id: d.chat, action: 'upload_photo', message_thread_id: d.thread || undefined })
+    const pic = await drawPicture(env, a.img).catch(() => null)
+    if (pic) {
+      const f = new FormData()
+      f.append('chat_id', String(d.chat)); if (d.thread) f.append('message_thread_id', String(d.thread))
+      if (d.replyTo) { f.append('reply_to_message_id', String(d.replyTo)); f.append('allow_sending_without_reply', 'true') }
+      f.append('caption', String(a.text || '').replace(/```[\s\S]*?```/g, '').replace(/\*\*|`/g, '').slice(0, 1000))
+      f.append('photo', new Blob([pic], { type: 'image/jpeg' }), 'v2fall.jpg')
+      if (rows.length) f.append('reply_markup', JSON.stringify(kb(rows, {})))
+      r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: f })).json().catch(() => null)
+      if (r && r.ok) await botCount(env, ['draw', 'msg'])
+    }
+  }
+  if (!r || !r.ok) r = await sendAnswer(env, d.chat, a, { rows, replyTo: d.replyTo, thread: d.thread })
+  if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+  if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo })
   return r
 }
 
@@ -621,8 +672,9 @@ export async function onRequestPost(ctx) {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
           const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
-          const r = await send(a)
-          if (r && r.ok && typeof a === 'object' && a.q) await fbSave(env, gch, r.result.message_id, { q: a.q, a: a.text.slice(0, 2000), qm: gm.message_id })
+          const d = { chat: gch, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
+          if (a.job) await handoff(env, new URL(ctx.request.url).origin, { job: a.job, d })
+          else await deliver(env, d, a)
         })())
       }
       return new Response('ok');
@@ -771,11 +823,10 @@ export async function onRequestPost(ctx) {
         const rq = m.reply_to_message
         const a = await groupAnswer(env, { chat, user: chat, who, text, replyText: rq && rq.from && rq.from.is_bot ? (rq.text || '') : '', media: mediaOf(m), quoted: rq && !(rq.from && rq.from.is_bot) ? (rq.text || rq.caption || '') : '' })
         if (!a) return
-        const rows = [...((typeof a === 'object' && a.rows) || [])]
-        if (admin && !isAdmin) rows.push([['🧑‍💻', isEn(lang) ? 'Talk to a human' : 'پشتیبانی انسانی', 'hs:' + m.message_id]])
-        await sendAnswer(env, chat, a, { rows, replyTo: m.message_id })
+        const d = { chat, replyTo: m.message_id, human: admin && !isAdmin ? m.message_id : 0, en: isEn(lang) }
         await memAdd(chat, who, text)
-        await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+        if (a.job) await handoff(env, new URL(ctx.request.url).origin, { job: a.job, d })
+        else { await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true) }
         await factsLearn(env, chat).catch(() => {})
       })())
       return new Response('ok')

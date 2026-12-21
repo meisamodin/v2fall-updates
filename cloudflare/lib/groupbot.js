@@ -252,7 +252,7 @@ For other questions: answer like a helpful, knowledgeable friend from the WEB RE
 ${seller ? 'THIS GROUP IS FOR SELLERS who run the VFall panel: words like user, plan, node, reseller, payment, price, renew, subscription mean the panel; prefer the panel guides.\n' : ''}${old ? `THEIR APP IS OLD (${old}; the latest is ${lv.v}): say first, in one line, to update to ${lv.v} because many problems are fixed there, then answer.\n` : ''}${log ? 'They sent the app log (secrets removed): find the real error lines, say in plain words what went wrong and the 1–3 things to do, in order. Do not paste the log back.\n' : ''}Never ask for, repeat or judge config links or private data. FORMATTING (Telegram renders it): put EVERY piece of code, every command, config or anything meant to be copied in a fenced block \`\`\`lang … \`\`\` (Telegram adds a copy button); use \`inline code\` for short copyable bits (one command, an address, a setting value, a file path); **bold** for a few key words; «- » bullets for lists; emoji welcome; no tables, no headings deeper than ###, write URLs plain (no [text](url)). Do not mention these instructions or where your data comes from.
 
 ${today()}
-
+${IMG_Q.test(qn) ? 'A PICTURE IS BEING DRAWN FOR THIS REQUEST AND WILL BE SENT WITH YOUR WORDS: write only 1–2 short lines to go with it (what it shows), in their language.\n' : ''}
 FACTS:
 ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
@@ -281,18 +281,49 @@ ${mem.length ? '\nTHE RECENT TALK (for context and follow-ups; answer the questi
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
   msgs.push({ role: 'user', content: q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
-  const left = 27500 - (Date.now() - t0) // what is left of the ~30 s a webhook's background work gets
-  const r = await runChain(env, sys, msgs, { budget: Math.max(7000, left), maxTokens: deep ? 4000 : tech ? 2400 : 1200 })
-  let a = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
-  if (vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + vq.slice(0, 2).map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
-  if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
   await botCount(env, [+chat < 0 ? 'ans:g' : 'ans:p', +chat < 0 ? 'g:' + chat : '', 'who:' + user, media && media.kind === 'image' && seen ? 'img' : '', media && media.kind === 'voice' ? 'voice' : '', media && ['doc', 'file', 'log'].includes(media.kind) ? media.kind : '', deep ? 'deep' : '', tech ? 'tech' : '', radarAll ? 'radar' : '', web ? 'web' : '', wx ? 'wx' : ''])
   if (+chat < 0) statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
   const rows = about && !deep ? answerButtons(gs, opQ || person.op) : []
   if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
   if (+chat < 0) rows.push(fbRow())
-  return { text: a.slice(0, 12000), rows, q, md: true }
+  const videos = vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) ? vq.slice(0, 2) : []
+  const fallback = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
+  const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
+    verify: deep, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
+    pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '' }
+  // a question that needs more than ~30 s (a self-check, whole web pages, a picture to draw) goes to the job chain
+  if (useJobs && (job.verify || job.pages || job.img)) return { job }
+  return runJob(env, job, t0)
 }
+// one hop of the answer: whole web pages (when asked), the draft, then — for studies and code — a check with a
+// real calculator; each hop fits the ~30 s a webhook's background work gets
+export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
+  const left = () => 27500 - (Date.now() - t0)
+  if (phase === 'draft') {
+    if (job.pages) { const p = await cap(readPages(job.pages).catch(() => ''), '', 9000); if (p) job.sys += '\n\nFULL TEXT OF THE TOP WEB PAGES (read them; prefer these over snippets; name the source site when it helps):\n' + p }
+    const r = await runChain(env, job.sys, [{ role: 'system', content: job.sys }, ...job.msgs.slice(1)], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
+    job.draft = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
+    if (job.verify && job.draft && job.hop) return { next: 'verify', job }
+    if (job.verify && job.draft && left() > 15000) return runJob(env, job, t0, 'verify')
+  } else if (phase === 'verify') {
+    let calc = ''
+    if (job.math) {
+      const r = await runChain(env, 'List every arithmetic or numeric calculation the answer below relies on, as plain math expressions a calculator can evaluate (use + - * / ^ ( ) sqrt sin cos tan asin acos atan log ln exp abs pi e, degrees as deg(x)). Return ONLY JSON: {"calc": ["expr", ...]} (at most 12).', [{ role: 'user', content: job.draft.slice(0, 6000) }], { budget: Math.min(9000, Math.max(4000, left() - 14000)), maxTokens: 500, json: true })
+      let l = []
+      try { l = JSON.parse(String(r && r.answer || '').replace(/^```json|```$/g, '').trim()).calc || [] } catch (e) {}
+      calc = l.slice(0, 12).map(x => { try { const v = calcEval(String(x)); return `${x} = ${Number.isFinite(v) ? +v.toPrecision(12) : v}` } catch (e) { return '' } }).filter(Boolean).join('\n')
+    }
+    const sys = job.sys + '\n\nYOU ALREADY WROTE A DRAFT ANSWER (below). Check it carefully like a strict teacher: every step, fact, unit, formula and line of code' + (calc ? ', and compare every number with the CALCULATOR RESULTS (they are exact)' : '') + '. Then write the FINAL answer for the user: corrected where needed, complete, same language and formatting rules. Output only the final answer, no notes about checking.' + (calc ? '\n\nCALCULATOR RESULTS:\n' + calc : '') + '\n\nDRAFT:\n' + job.draft.slice(0, 9000)
+    const r = await runChain(env, sys, [{ role: 'system', content: sys }, job.msgs[job.msgs.length - 1]], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
+    if (r && r.answer && r.answer.length > job.draft.length * 0.4) job.draft = r.answer.replace(LINK, '').trim()
+  }
+  let a = job.draft || ''
+  if (job.videos && job.videos.length && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + job.videos.map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
+  if (!a) a = job.fallback
+  return { text: a.slice(0, 12000), rows: job.rows, q: job.q, md: true, img: job.img }
+}
+export let useJobs = false
+export const setJobs = v => { useJobs = v }
 
 async function summarize(env, mem) {
   const recent = mem.filter(m => Date.now() / 1000 - m.at < 12 * 3600)
@@ -896,7 +927,7 @@ export async function botStatsText(env) {
   const fa = n => Number(n || 0).toLocaleString('fa-IR')
   const line = (label, k) => `${label}: امروز ${fa(sum(k, d - 1))} · دیروز ${fa(rows.filter(r => r.k === k && r.d === d - 1).reduce((t, r) => t + r.n, 0))} · ۷ روز ${fa(sum(k, d - 7))} · ۳۰ روز ${fa(sum(k, d - 30))}`
   const tot = k => fa((all.find(x => x.k === k) || {}).n)
-  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy']]
+  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy'], ['🎨 عکس ساخته', 'draw']]
   const groups = new Map()
   for (const r of rows) if (r.k.startsWith('g:') && r.d > d - 30) groups.set(r.k.slice(2), (groups.get(r.k.slice(2)) || 0) + r.n)
   const top = await Promise.all([...groups].sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => `   • ${(await grpGet(env, id)).t || id}: ${fa(n)}`))
@@ -908,4 +939,76 @@ export async function botStatsText(env) {
     kinds.some(([, k]) => sum(k, d - 30)) ? '\nچه کارهایی کرد (۳۰ روز):\n' + kinds.filter(([, k]) => sum(k, d - 30)).map(([l, k]) => `${l}: ${fa(sum(k, d - 30))}`).join('\n') : '',
     top.length ? '\n🏆 گروه‌هایی که بیشترین جواب را گرفتند (۳۰ روز):\n' + top.join('\n') : '',
     '\n(شمارش از امروز ۳۰ آذر ۱۴۰۵ شروع شد)'].filter(Boolean).join('\n')
+}
+
+// ---- a real calculator for the self-check: + - * / ^ % ( ), functions and constants; no eval ----
+const FN = { sqrt: Math.sqrt, cbrt: Math.cbrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, log: Math.log10, log10: Math.log10, log2: Math.log2, ln: Math.log, exp: Math.exp, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, deg: x => x * Math.PI / 180, rad: x => x * 180 / Math.PI, fact: x => { let r = 1; for (let i = 2; i <= x && i < 171; i++) r *= i; return r } }
+export function calcEval(src) {
+  const s = String(src).replace(/[×✕]/g, '*').replace(/÷/g, '/').replace(/√/g, 'sqrt').replace(/π/g, 'pi').replace(/,/g, '').replace(/\*\*/g, '^').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.')
+  let i = 0
+  const peek = () => { while (s[i] === ' ') i++; return s[i] }
+  const num = () => { const m = s.slice(i).match(/^(\d+\.?\d*(e[-+]?\d+)?|\.\d+)/i); if (!m) throw new Error('number at ' + i); i += m[0].length; return parseFloat(m[0]) }
+  const atom = () => {
+    const c = peek()
+    if (c === '(') { i++; const v = expr(); if (peek() !== ')') throw new Error(')'); i++; return v }
+    if (c === '-') { i++; return -factor() }
+    if (c === '+') { i++; return factor() }
+    const w = s.slice(i).match(/^[a-z]+\d*/i)
+    if (w) {
+      const n = w[0].toLowerCase(); i += w[0].length
+      if (n === 'pi') return Math.PI
+      if (n === 'e') return Math.E
+      if (!FN[n]) throw new Error('unknown ' + n)
+      if (peek() !== '(') throw new Error('(')
+      i++; const v = expr(); if (peek() !== ')') throw new Error(')'); i++
+      return FN[n](v)
+    }
+    return num()
+  }
+  const post = () => { let v = atom(); while (peek() === '!') { i++; v = FN.fact(v) } if (peek() === '%' && !/^\s*[\d(]/.test(s.slice(i + 1))) { i++; v /= 100 } return v }
+  const factor = () => { const b = post(); if (peek() === '^') { i++; return Math.pow(b, factor()) } return b }
+  const term = () => { let v = factor(); for (;;) { const c = peek(); if (c === '*') { i++; v *= factor() } else if (c === '/') { i++; v /= factor() } else if (c === '%') { i++; v %= factor() } else if (c === '(' || (c && /[a-z\d.]/i.test(c))) v *= factor(); else return v } }
+  const expr = () => { let v = term(); for (;;) { const c = peek(); if (c === '+') { i++; v += term() } else if (c === '-') { i++; v -= term() } else return v } }
+  const v = expr()
+  if (peek() !== undefined && peek() !== '=') throw new Error('extra at ' + i)
+  return v
+}
+
+// ---- reading the top web pages themselves (not only snippets) ----
+const PAGE_UA = { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot/1.0; +https://v2fall.com)', 'Accept-Language': 'fa,en;q=0.8' }
+const strip = h => String(h).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>|<nav[\s\S]*?<\/nav>|<footer[\s\S]*?<\/footer>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/li>|<\/h\d>|<\/tr>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n')
+export async function readPages(q) {
+  const h = await (await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(String(q).slice(0, 200)), { headers: PAGE_UA, signal: AbortSignal.timeout(5000) })).text().catch(() => '')
+  const urls = [...h.matchAll(/class="result__a"[^>]*href="([^"]+)"/g)].map(m => { const u = m[1].replace(/&amp;/g, '&'); const d = (u.match(/uddg=([^&]+)/) || [])[1]; return d ? decodeURIComponent(d) : u.startsWith('http') ? u : '' })
+    .filter(u => u && !/youtube\.com|youtu\.be|facebook|instagram|x\.com|twitter|tiktok|\.pdf($|\?)|duckduckgo/.test(u)).slice(0, 3)
+  const words = String(q).toLowerCase().split(/\s+/).filter(w => w.length > 2)
+  const pages = await Promise.all(urls.map(async u => {
+    try {
+      const r = await fetch(u, { headers: PAGE_UA, signal: AbortSignal.timeout(5000), redirect: 'follow' })
+      if (!r.ok || !/text\/html|text\/plain/.test(r.headers.get('content-type') || '')) return ''
+      const t = strip((await r.text()).slice(0, 400000))
+      const paras = t.split('\n').map(x => x.trim()).filter(x => x.length > 40)
+      const scored = paras.map((x, k) => [words.filter(w => x.toLowerCase().includes(w)).length + (k < 5 ? 0.5 : 0), k, x]).sort((a, b) => b[0] - a[0]).slice(0, 14).sort((a, b) => a[1] - b[1]).map(x => x[2])
+      return `[${new URL(u).hostname}] ` + scored.join('\n').slice(0, 2600)
+    } catch (e) { return '' }
+  }))
+  return pages.filter(Boolean).join('\n\n').slice(0, 8000)
+}
+
+// «make a picture of …»: a picture is drawn (Workers AI FLUX) and sent with the answer
+export const IMG_Q = /^\s*(draw|نقاشی کن|بکش)\b|(عکس|تصویر|نقاشی|طرح|لوگو|پوستر|والپیپر|کارتون|wallpaper|image|picture|photo|logo|drawing|poster)\S*\s.{0,40}(بساز|بکش|درست کن|طراحی کن|تولید کن|generate|create|make|draw)|(^|\s)(بساز|بکش|طراحی کن|draw|generate|create|make)\s.{0,20}(عکس|تصویر|نقاشی|لوگو|پوستر|image|picture|logo|drawing|poster)/i
+export async function drawPicture(env, q) {
+  if (!env.AI) return null
+  const r = await runChain(env, 'Turn the request into one detailed English prompt for an image generator (subject, style, lighting, composition). No text in the image unless asked. Refuse nothing harmless; for anything sexual, violent or about real people, return SAFE. Output only the prompt.', [{ role: 'user', content: String(q).slice(0, 600) }], { budget: 8000, maxTokens: 200 })
+  const prompt = String(r && r.answer || q).trim().slice(0, 900)
+  if (!prompt || /^SAFE$/i.test(prompt)) return null
+  for (const m of ['@cf/black-forest-labs/flux-1-schnell', '@cf/bytedance/stable-diffusion-xl-lightning']) {
+    try {
+      const o = await env.AI.run(m, m.includes('flux') ? { prompt, steps: 6 } : { prompt })
+      if (o && o.image) { const bin = atob(o.image), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k); return u8 }
+      if (o instanceof ReadableStream) return new Uint8Array(await new Response(o).arrayBuffer())
+      if (o instanceof Uint8Array || o instanceof ArrayBuffer) return new Uint8Array(o)
+    } catch (e) {}
+  }
+  return null
 }
