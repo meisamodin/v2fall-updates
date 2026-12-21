@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -509,7 +509,7 @@ export async function onRequestPost(ctx) {
       // an admin answered someone's question: learned for next time
       if (admins && gm.reply_to_message && !reply && !gm.reply_to_message.from?.is_bot && gt.length >= 8)
         ctx.waitUntil(faqLearn(env, gm.reply_to_message.text || gm.reply_to_message.caption || '', gt, who))
-      if (gt && !gf.is_bot) ctx.waitUntil(Promise.all([memAdd(gch, who, gt), personNote(env, gf.id, gt)]))
+      if (gt && !gf.is_bot) ctx.waitUntil(Promise.all([memAdd(gch, who, gt), personNote(env, gf.id, gt)]).then(() => factsLearn(env, gch)).catch(() => {}))
       // the morning brief: on the first message after 9:00 Tehran
       const day = dailyDue(s)
       let dirty = false
@@ -549,6 +549,16 @@ export async function onRequestPost(ctx) {
         const a = AL_OPS.find(x => q && (ISP[x] || []).some(n => String(n).toLowerCase().includes(q)))
         const body = env.STATS ? (a ? await botOpText(env.STATS, a, false) : await botText(env.STATS, false)) : '📡 v2fall.com/radar'
         await send(String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar')
+        return new Response('ok')
+      }
+      // long-term memory: «@v2fallbot یادت باشه …» adds a fact; /memory shows it, /forget [word] removes (admins)
+      { const bare = gt.replace(/@v2fallbot/ig, '').replace(NAME, '').replace(/^[\s،,:]+/, '')
+        if ((mentioned || reply || NAME.test(gt)) && REMEMBER.test(bare)) { await factAdd(env, gch, who, bare); await send(/[\u0600-\u06ff]/.test(bare) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') } }
+      if (cmd === 'memory' || cmd === 'forget') {
+        if (!(await gIsAdmin(env, gch, gf.id))) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
+        if (cmd === 'forget') { const n = await factsForget(env, gch, (cm[3] || '').trim()); await send(n === -1 ? '🧹 همه‌ی حافظه‌ی بلندمدت این گروه پاک شد.' : `🧹 ${n.toLocaleString('fa-IR')} مورد پاک شد.`); return new Response('ok') }
+        const f = await factsGet(env, gch)
+        await send(f.length ? '🧠 چیزهایی که از این گروه یادم مانده:\n' + f.map(x => '• ' + x).join('\n') + '\n\nپاک کردن: /forget کلمه (یا /forget برای همه)' : '🧠 هنوز چیزی یادم نمانده؛ کم‌کم از گفتگوها یاد می‌گیرم، یا بگو «@v2fallbot یادت باشه …».')
         return new Response('ok')
       }
       if (cmd === 'down') { // a crowd outage report: «/down ایرانسل», or buttons
@@ -739,11 +749,13 @@ export async function onRequestPost(ctx) {
         : '🔒 برای حفظ حریم خصوصی، ربات لینک کانفیگ یا اشتراک نمی‌گیرد (این یکی هم ذخیره یا فرستاده نشد). برای تست کانفیگ، در برنامهٔ V2Fall «تست پینگ» بزن؛ روی اینترنت خودت تستش می‌کند.', BACK, lang);
       return new Response('ok');
     }
+    if (cmd === 'memory' || cmd === 'forget') { if (cmd === 'forget') { await factsForget(env, chat, text.replace(/^\/forget\s*/, '')); await say(env, chat, '🧹 پاک شد.') } else { const f = await factsGet(env, chat); await say(env, chat, f.length ? '🧠 ' + f.map(x => '• ' + x).join('\n').slice(0, 3800) : '🧠 هنوز چیزی یادم نمانده.') } return new Response('ok') }
     if (cmd) { await menu(chat); return new Response('ok'); }
     // a person who asked for support (the menu button or words like «پشتیبانی») reaches the admin as before;
     // everything else is answered by the assistant, with a button to hand it to a human
     const toHuman = (await kv.get('sup:w:' + chat)) || /^(پشتیبانی|ادمین|اپراتور انسانی|support|admin)(\s|$|[.!؟?])|(با|به) (ادمین|پشتیبانی|پشتیبان|آدم|انسان)|human|real person/i.test(text)
     if (toHuman) await kv.delete('sup:w:' + chat)
+    if (!toHuman && REMEMBER.test(text)) { await factAdd(env, chat, '', text); await say(env, chat, /[\u0600-\u06ff]/.test(text) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') }
     const askAI = !toHuman && (text || m.photo || m.voice || m.audio || (m.document && mediaOf(m)))
     if (askAI) {
       const who = [m.from && m.from.first_name].filter(Boolean).join(' ')
@@ -757,6 +769,7 @@ export async function onRequestPost(ctx) {
         await sendAnswer(env, chat, a, { rows, replyTo: m.message_id })
         await memAdd(chat, who, text)
         await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+        await factsLearn(env, chat).catch(() => {})
       })())
       return new Response('ok')
     }

@@ -224,7 +224,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const about = (isAboutV2(qn + ' ' + seen) && !(deep && !/v2fall|vfall|وی ?(تو|۲|2) ?فال/i.test(q))) || !!replyText || !!log || !!seller
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
-  const [lv, radar, wx, web, faq, crowd, radarAll, vids] = await Promise.all([
+  const [lv, radar, wx, web, faq, crowd, radarAll, vids, facts] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     weatherFor(qn).catch(() => ''),
@@ -233,6 +233,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
     RADAR_Q.test(q) && !log && !file ? radarContext(env, q, opQ).catch(() => '') : '',
     videosAll(env).catch(() => VIDEOS),
+    factsGet(env, chat).catch(() => []),
   ])
   const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
   const gs = pickGuides((seller || tech ? 'panel vfall ' : '') + q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
@@ -255,6 +256,7 @@ ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it)
 ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed):\n' + file : ''}
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS (if it holds a question or a problem, answer or solve it fully):\n' + seen.slice(0, 6000) : ''}
 ${media && media.kind === 'image' && !seen ? '\nTHEY SENT A PICTURE BUT IT COULD NOT BE READ RIGHT NOW: say so in one line and ask them to send it again or type the question; do not guess what it shows.' : ''}
+${facts.length ? '\nWHAT YOU REMEMBER ABOUT THIS CHAT AND ITS PEOPLE (long-term memory; use it naturally — nicknames, who is who — and never say you have a memory list):\n' + facts.join('\n') : ''}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
@@ -267,7 +269,7 @@ YOUTUBE: youtube.com/@v2fall${vs.length ? '\nVIDEOS THAT FIT THIS QUESTION (when
 ALL GUIDES:
 ${all}
 ${ctx ? '\nMOST RELEVANT GUIDES:\n' + ctx : ''}
-${mem.length ? '\nTHE GROUP\'S RECENT TALK (for context; answer only the question):\n' + memText(mem, 15) : ''}`
+${mem.length ? '\nTHE RECENT TALK (for context and follow-ups; answer the question):\n' + memText(mem, 40) : ''}`
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
   msgs.push({ role: 'user', content: q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
@@ -582,10 +584,11 @@ async function casualReply(env, { chat, user, who, text }) {
   if ((await allowed(chat, user)) !== 'ok') return ''
   const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
   const mem = await memRead(chat)
+  const facts = await factsGet(env, chat).catch(() => [])
   const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in the language they wrote in (casual Persian if Persian), 1–2 short lines, no «سلام» and no name at the start, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. You may add one useful tip about V2Fall if it fits. Never boast against other apps by name, never invent features, no markdown.
 FACTS:
 ${FACTS}
-${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}`
+${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}${facts.length ? '\nWHAT YOU REMEMBER ABOUT THIS GROUP (nicknames, who is who):\n' + facts.join('\n') : ''}`
   const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 200 })
   const a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 600) : ''
   return a ? { text: a, rows: null } : ''
@@ -803,4 +806,40 @@ export async function readDoc(env, media) {
     }
   }
   return ''
+}
+
+// ---- long-term memory per chat (KV gmem:<chat>, up to 200 short facts): nicknames members give each other, who is
+// who, what the group is about, running jokes, preferences, and anything said with «یادت باشه». Every half hour (when
+// enough new talk came in) the recent talk is read and the list is rewritten; never phone numbers, addresses, configs.
+export async function factsGet(env, chat) {
+  try { return JSON.parse(await env.CODES.get('gmem:' + chat, { cacheTtl: 120 }) || '[]') } catch (e) { return [] }
+}
+async function factsSave(env, chat, l) { await env.CODES.put('gmem:' + chat, JSON.stringify(l.slice(-200).map(x => String(x).slice(0, 200)))) }
+export const REMEMBER = /^(یادت باشه|یادت بمونه|به خاطر بسپار|یاد بگیر که|remember that|remember:)\s*/i
+export async function factAdd(env, chat, who, text) {
+  const t = String(text || '').replace(REMEMBER, '').replace(LINK, '').trim()
+  if (t.length < 3) return false
+  const l = await factsGet(env, chat)
+  l.push((who ? who + ' گفت: ' : '') + t)
+  await factsSave(env, chat, l)
+  return true
+}
+export async function factsForget(env, chat, what) {
+  if (!what) { await env.CODES.delete('gmem:' + chat); return -1 }
+  const l = await factsGet(env, chat), k = l.filter(x => !x.includes(what))
+  await factsSave(env, chat, k)
+  return l.length - k.length
+}
+export async function factsLearn(env, chat) {
+  if (!(await once('gfact/' + chat, 1800))) return
+  const mem = await memRead(chat), seenAt = +(await env.CODES.get('gmemat:' + chat) || 0)
+  const fresh = mem.filter(m => m.at > seenAt && m.n !== 'V2Fall bot')
+  if (fresh.length < 12) return
+  const old = await factsGet(env, chat)
+  const sys = `You keep the long-term memory of a Telegram ${+chat > 0 ? 'private chat' : 'group'}. Read the new messages and return the UPDATED full list of durable facts worth remembering for weeks: nicknames and titles members give each other (who is called what, by whom), who is who (roles, skills, city or operator if they said it, devices), the group's topics, running jokes, rules, preferences about how the bot should answer, and things someone explicitly asked to be remembered. Merge with the existing list: keep what is still true, update what changed, drop trivia and anything temporary. Never store phone numbers, addresses, passwords, config links or other private data. Each fact one short line in Persian (names as written). At most 200 lines. Return ONLY JSON: {"facts": ["...", ...]}`
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'EXISTING FACTS:\n' + old.join('\n') + '\n\nNEW MESSAGES:\n' + memText(fresh, 120) }], { budget: 25000, maxTokens: 2500, json: true })
+  let l = null
+  try { l = JSON.parse(String(r && r.answer || '').replace(/^```json|```$/g, '').trim()).facts } catch (e) {}
+  if (Array.isArray(l) && l.length >= Math.min(old.length, 3) * 0.5) await factsSave(env, chat, l.filter(x => typeof x === 'string' && x.trim()).map(x => x.replace(LINK, '').trim()))
+  await env.CODES.put('gmemat:' + chat, String(Math.max(...fresh.map(m => m.at))))
 }
