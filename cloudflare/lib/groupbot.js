@@ -20,7 +20,8 @@ const OPS = [197207, 44244, 57218, 58224, 31549, 43754, 16322, 50810, 56402, 395
 const FACTS = `V2Fall: a free VPN app for Android (6+), Windows, macOS, Linux and iOS (TestFlight). Download: v2fall.com, the Telegram channel @v2fall (files are posted there), Google Play. YouTube: youtube.com/@v2fall. Bot: @v2fallbot (download, radar, guides, support).
 It imports any config or subscription (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, AmneziaWG, OpenVPN, SSH, Psiphon, Tor, WARP…), has free WARP, a filtering radar per Iranian operator, many tools (clean-IP scanner, speed test, fixer, leak test, game mode, TLS fingerprint finder, config converter, fake-link check, APK check, time capsule) and outage tools.
 VFall is V2Fall's own protocol and a free sellers' panel (users, resellers, nodes, Iran tunnels, payments in USDT, bots, time capsule, family plans…), installed on a server with one command from the guide v2fall.com/guide/panel.
-Support: in the app, Tools → «Report a problem», or write to @v2fallbot in private.`
+Support: in the app, Tools → «Report a problem», or write to @v2fallbot in private.
+The bot itself uses premium (custom) emoji in its messages and buttons when the owner has set them (the owner sends the premium emoji to the bot in private once); in groups it uses the same ones.`
 
 const SYN = [[/وارپ/, 'warp'], [/پنل/, 'panel vfall'], [/ای ?پی تمیز|آیپی تمیز/, 'clean-ip'], [/رادار/, 'radar'], [/مودم|روتر/, 'router'], [/کنسول|پلی ?استیشن|ps5/i, 'console'], [/قطعی|نت ملی/, 'outage'], [/هات ?اسپات/, 'hotspot'], [/پیامک|اس ?ام ?اس/, 'sms'], [/نصب|دانلود/, 'start'], [/فروش|فروشنده/, 'sellers panel-sales'], [/آپدیت پنل/, 'panel-update']]
 

@@ -315,7 +315,8 @@ export async function onRequestPost(ctx) {
         if (!(await gIsAdmin(env, gch, c.from.id))) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط ادمین‌ها', show_alert: true }); return new Response('ok') }
         const st = await gset(env, gch), k = d.slice(3); st[k] = !gon(st, k); await gsetSave(env, gch, st)
         const v = settingsView(st)
-        await tg(env, 'editMessageReplyMarkup', { chat_id: gch, message_id: c.message.message_id, reply_markup: kb(v.rows, {}) })
+        const r = await tg(env, 'editMessageReplyMarkup', { chat_id: gch, message_id: c.message.message_id, reply_markup: kb(v.rows, await emo(kv)) })
+        if (r && !r.ok && !/not modified/i.test(r.description || '')) await tg(env, 'editMessageReplyMarkup', { chat_id: gch, message_id: c.message.message_id, reply_markup: kb(v.rows, {}) })
         await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: st[k] ? 'روشن شد' : 'خاموش شد' })
       } else if (d === 'gfb:+' || d === 'gfb:-') { // 👍/👎 under an answer; 👎 goes to the admins in private
         const mid = c.message.message_id
@@ -438,15 +439,24 @@ export async function onRequestPost(ctx) {
         const text = typeof t === 'object' ? t.text : t
         rows = rows || (typeof t === 'object' ? t.rows : null)
         const body = Object.assign({ chat_id: gch, message_thread_id: gm.is_topic_message ? gm.message_thread_id : undefined, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: String(text).slice(0, 3900), link_preview_options: { is_disabled: true } }, extra || {})
-        if (rows) body.reply_markup = kb(rows, {})
-        const r = await tg(env, 'sendMessage', body)
+        const map = await emo(kv)
+        body.entities = deco(body.text, map)
+        if (rows) body.reply_markup = kb(rows, map)
+        let r = await tg(env, 'sendMessage', body)
+        if (r && !r.ok && /entit|emoji|button|markup|icon/i.test(r.description || '')) { delete body.entities; if (rows) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here → plain
         await memAdd(gch, '', text, true)
         return r
       }
       const s = await gset(env, gch)
       ctx.waitUntil(grpSeen(env, gch, gm.chat.title || '', gm.chat.username || ''))
       // messages that are not answers (daily, news, notices) go to the announcements topic when one is set (/settopic)
-      const post = (text, rows) => tg(env, 'sendMessage', Object.assign({ chat_id: gch, text: String(text).slice(0, 3900), link_preview_options: { is_disabled: true } }, s.topic ? { message_thread_id: s.topic } : {}, rows ? { reply_markup: kb(rows, {}) } : {}))
+      const post = async (text, rows) => {
+        const map = await emo(kv), t = String(text).slice(0, 3900)
+        const body = Object.assign({ chat_id: gch, text: t, entities: deco(t, map), link_preview_options: { is_disabled: true } }, s.topic ? { message_thread_id: s.topic } : {}, rows ? { reply_markup: kb(rows, map) } : {})
+        let r = await tg(env, 'sendMessage', body)
+        if (r && !r.ok) { delete body.entities; if (rows) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) }
+        return r
+      }
       ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
       // a welcome for new members (deleted after a minute)
       if (gm.new_chat_members && gm.new_chat_members.length) {
