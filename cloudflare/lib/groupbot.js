@@ -49,7 +49,7 @@ const ABOUT = /v2fall|vfall|وی ?۲ ?فال|وی‌تو‌فال|وی ?تو ?ف
 export const isAboutV2 = q => ABOUT.test(q) || pickGuides(q, 1).length > 0
 
 // a server, tunnel or network question: answered as an engineer, with commands, and a web search behind it
-export const TECH = /تانل|تونل|tunnel|سرور|server|vps|xray|sing-?box|v2ray|nginx|haproxy|caddy|iptables|nftables|ufw|فایروال|firewall|linux|لینوکس|ubuntu|اوبونتو|debian|دبیان|centos|systemd|dns|cdn|cloudflare|کلودفلر|ssl|tls|certbot|گواهی|پورت|port|ssh|docker|داکر|bbr|wireguard|openvpn|reality|xhttp|grpc|websocket|sni|fragment|x-ui|3x-ui|marzban|مرزبان|hiddify|هیدیفای|gost|backhaul|rathole|frp|6to4|gre|vxlan|ipv6|mtu|دیتاسنتر|هتزنر|hetzner|ovh|aws|digitalocean|اسکریپت|script|bash|cron|کرون|دامنه|domain|ساب ?دامین|subdomain|نود|node|ریلی|relay|فوروارد|forward|پینگ|ping|لیتنسی|latency|پکت ?لاس|packet ?loss/i
+export const TECH = /(?<![\u0600-\u06ff\u200c])(?:تانل)(?![\u0600-\u06ff\u200c])|(?<![\u0600-\u06ff\u200c])(?:تونل)(?![\u0600-\u06ff\u200c])|\b(?:tunnel)\b|(?<![\u0600-\u06ff\u200c])(?:سرور)(?![\u0600-\u06ff\u200c])|\b(?:server)\b|\b(?:vps)\b|\b(?:xray)\b|\b(?:sing-?box)\b|\b(?:v2ray)\b|\b(?:nginx)\b|\b(?:haproxy)\b|\b(?:caddy)\b|\b(?:iptables)\b|\b(?:nftables)\b|\b(?:ufw)\b|فایروال|\b(?:firewall)\b|\b(?:linux)\b|لینوکس|\b(?:ubuntu)\b|اوبونتو|\b(?:debian)\b|دبیان|\b(?:centos)\b|\b(?:systemd)\b|\b(?:dns)\b|\b(?:cdn)\b|\b(?:cloudflare)\b|کلودفلر|\b(?:ssl)\b|\b(?:tls)\b|\b(?:certbot)\b|گواهی|(?<![\u0600-\u06ff\u200c])(?:پورت)(?![\u0600-\u06ff\u200c])|\b(?:port)\b|\b(?:ssh)\b|\b(?:docker)\b|(?<![\u0600-\u06ff\u200c])(?:داکر)(?![\u0600-\u06ff\u200c])|\b(?:bbr)\b|\b(?:wireguard)\b|\b(?:openvpn)\b|\b(?:reality)\b|\b(?:xhttp)\b|\b(?:grpc)\b|\b(?:websocket)\b|\b(?:sni)\b|\b(?:fragment)\b|\b(?:x-ui)\b|\b(?:3x-ui)\b|\b(?:marzban)\b|مرزبان|\b(?:hiddify)\b|هیدیفای|\b(?:gost)\b|\b(?:backhaul)\b|\b(?:rathole)\b|\b(?:frp)\b|\b(?:6to4)\b|\b(?:gre)\b|\b(?:vxlan)\b|\b(?:ipv6)\b|\b(?:mtu)\b|دیتاسنتر|هتزنر|\b(?:hetzner)\b|\b(?:ovh)\b|\b(?:aws)\b|\b(?:digitalocean)\b|اسکریپت|\b(?:script)\b|\b(?:bash)\b|\b(?:cron)\b|(?<![\u0600-\u06ff\u200c])(?:کرون)(?![\u0600-\u06ff\u200c])|دامنه|\b(?:domain)\b|ساب ?دامین|\b(?:subdomain)\b|(?<![\u0600-\u06ff\u200c])(?:نود)(?![\u0600-\u06ff\u200c])|\b(?:node)\b|(?<![\u0600-\u06ff\u200c])(?:ریلی)(?![\u0600-\u06ff\u200c])|\b(?:relay)\b|فوروارد|\b(?:forward)\b|(?<![\u0600-\u06ff\u200c])(?:پینگ)(?![\u0600-\u06ff\u200c])|\b(?:ping)\b|لیتنسی|\b(?:latency)\b|پکت ?لاس|\b(?:packet ?loss)\b/iu
 
 function opIn(q) {
   q = q.toLowerCase()
@@ -193,7 +193,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     (!about && !(deep && !NEWSY.test(q))) || tech ? webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => '') : '',
     faqFind(env, q).catch(() => []),
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
-    RADAR_Q.test(q) && !log && !file && !deep ? radarContext(env, q, opQ).catch(() => '') : '',
+    RADAR_Q.test(q) && !log && !file ? radarContext(env, q, opQ).catch(() => '') : '',
     videosAll(env).catch(() => VIDEOS),
   ])
   const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
@@ -210,7 +210,7 @@ FACTS:
 ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
-${radarAll ? '\nTHE LIVE RADAR (V2Fall users\' anonymous reports and outside measurements; use these numbers to answer exactly, e.g. which province, operator, datacenter or site is worst or best; say how many reports when they are few):\n' + radarAll : ''}
+${radarAll ? '\nTHE LIVE RADAR (V2Fall users\' anonymous reports and outside measurements; ANSWER FROM THESE NUMBERS DIRECTLY: name the province, operator, datacenter or site and give its percentage (e.g. the 3 worst and the best), say how many reports when they are few, and only then add the v2fall.com/radar link. Never answer with just «check the radar» when the numbers are here):\n' + radarAll : ''}
 ${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON THIS OPERATOR WITH /down.\n` : ''}${log ? '\nTHE LOG (important lines):\n' + log.slice(-6000) : ''}
 ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it):\n' + quoted : ''}
 ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed):\n' + file : ''}
@@ -609,7 +609,7 @@ export async function radarContext(env, q, op) {
 }
 
 // ---- study, code and analysis questions get a careful, longer answer ----
-export const DEEP = /```|\bfunction\b|\bdef \w|\bclass \w|\bimport \w|#include|console\.log|print\(|\bSELECT\b|=>|\bcode\b|کد|برنامه ?نویسی|پایتون|python|جاوا|java|باگ|دیباگ|debug|درس|تمرین|مسئله|مساله|معادله|انتگرال|مشتق|حد |ماتریس|احتمال|فیزیک|شیمی|ریاضی|زیست|هندسه|ادبیات|عربی|گرامر|grammar|ترجمه|translate|حل ?کن|حلش|حل این|توضیح بده|توضیح میدی|explain|یعنی چی|معنی|انشا|essay|مقاله|خلاصه ?کن|کنکور|امتحان|دانشگاه|homework|solve|calculate|محاسبه/i
+export const DEEP = new RegExp('```|\\bfunction\\b|\\bdef \\w|\\bclass \\w|\\bimport \\w|#include|console\\.log|print\\(|\\bSELECT\\b|=>|\\b(code|python|java|javascript|debug|grammar|translate|explain|essay|homework|solve|calculate|equation|integral|derivative|proof)\\b|(?<![\\u0600-\\u06ff\\u200c])(?:کد|کدش|کدم|کدهای|برنامه ?نویسی|پایتون|جاوا|باگ|دیباگ|درس|درسی|تمرین|مسئله|مساله|معادله|انتگرال|مشتق|ماتریس|احتمال|فیزیک|شیمی|ریاضی|زیست|هندسه|ادبیات|عربی|گرامر|ترجمه|ترجمه ?کن|حل ?کن|حلش|حل این|توضیح بده|یعنی چی|معنی|انشا|مقاله|خلاصه ?کن|کنکور|امتحان|دانشگاه|محاسبه|فرمول|اثبات)(?![\\u0600-\\u06ff\\u200c])', 'iu')
 const NEWSY = /امروز|الان|اخبار|خبر|قیمت|دلار|طلا|بیت ?کوین|news|price|today|۱۴۰[0-9]|202[5-9]/i
 // a code or text file: secrets out, the code kept as it is
 export function scrubFile(t) {
