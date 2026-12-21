@@ -1,0 +1,24 @@
+{
+ "files": [
+  {
+   "version": "22.0",
+   "kind": "android",
+   "sha256": "1da594ea27199a5dd8ff2146c178a3aeeb966e74e18a18c48e2f8a59e44370a7"
+  },
+  {
+   "version": "22.0",
+   "kind": "android_arm64",
+   "sha256": "c3a1970ac808d3ce4458b9bdb34fc76dff9af69f4b0479a33d48e86443ee0065"
+  },
+  {
+   "version": "22.0",
+   "kind": "android_armv7",
+   "sha256": "873442c7c4472657cf5e8fe088e235d556d0b26487b2b5d77fdd3e4dff71da46"
+  },
+  {
+   "version": "22.0",
+   "kind": "android6",
+   "sha256": "42bae9cf5f60c657a86f65767a14db6628d6bcb38396afca36f6f37da9109f79"
+  }
+ ]
+}
