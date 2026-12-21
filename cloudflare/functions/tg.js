@@ -364,6 +364,17 @@ export async function onRequestPost(ctx) {
         return new Response('ok')
       }
       if (['version', 'new', 'guide', 'help', 'summary'].includes(cmd)) { await send(await groupCommand(env, cmd, cm[3] || '', gch)); return new Response('ok') }
+      // «send the Android file» (with a mention or replying to the bot): the stored build itself, not a link
+      if ((mentioned || reply) && /(فایل|اپ|apk|دانلود|نصبی|بفرست|نسخه)/i.test(gt) && /(اندروید|android|apk|ویندوز|windows|exe|مک|mac|لینوکس|linux|بفرست|دانلود)/i.test(gt) && !/[؟?]\s*$/.test(gt.replace(/@v2fallbot/i, '').trim()) || /^(فایل|apk)\s*(اندروید)?\s*(رو|را)?\s*بفرست/i.test(gt.replace(/@v2fallbot/i, '').trim())) {
+        const k = /ویندوز|windows|exe/i.test(gt) ? 'win' : /مک|mac/i.test(gt) ? (/intel|اینتل/i.test(gt) ? 'macintel' : 'macarm') : /لینوکس|linux/i.test(gt) ? 'deb' : /اندروید ?۶|android ?6|قدیمی/i.test(gt) ? 'a6' : 'arm64'
+        const f = await kv.get('tg:f:' + k) || await kv.get('tg:apk')
+        if (f) {
+          const j = JSON.parse(f)
+          await tg(env, 'copyMessage', { chat_id: gch, from_chat_id: j.chat, message_id: j.id, reply_to_message_id: gm.message_id })
+          if (k === 'arm64') await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: 'این نسخه برای بیشتر گوشی‌هاست (arm64). اگر نصب نشد: «@v2fallbot فایل اندروید ۶ بفرست». نسخه‌های دیگر: v2fall.com', link_preview_options: { is_disabled: true } })
+        } else await send('⬇️ دانلود: https://v2fall.com · کانال @v2fall')
+        return new Response('ok')
+      }
       const media = mediaOf(gm)
       const voiceToBot = reply && (gm.voice || gm.audio)
       let ask = mentioned || (reply && (gt || voiceToBot))
