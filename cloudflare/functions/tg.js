@@ -576,7 +576,7 @@ export async function onRequestPost(ctx) {
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
-          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null, seller: !!s.seller, casual: ask === 'casual' })
+          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null, seller: !!s.seller, casual: ask === 'casual', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
           const r = await send(a)
           if (r && r.ok && typeof a === 'object' && a.q) await fbSave(env, gch, r.result.message_id, { q: a.q, a: a.text.slice(0, 2000), qm: gm.message_id })
