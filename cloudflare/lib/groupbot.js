@@ -29,12 +29,14 @@ function score(q, g) {
   const hay = (g.t + ' ' + g.d + ' ' + g.s).toLowerCase(), body = (g.i + ' ' + g.st).toLowerCase()
   let n = 0
   for (const w of words) { if (hay.includes(w)) n += 3; else if (body.includes(w)) n += 1 }
+  if (words.includes(g.s)) n += 6 // «warp», «radar»… name the guide itself
   return n
 }
 
 export function pickGuides(q, k = 3) {
   for (const [re, w] of SYN) if (re.test(q)) q += ' ' + w
-  return KB.map(g => [score(q, g), g]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, k).map(x => x[1])
+  const panel = /پنل|panel|vfall|وی ?فال|فروش|فروشنده|نود|node|ریسلر|reseller/i.test(q) // the panel's guides only for panel questions
+  return KB.map(g => [score(q, g), g]).filter(x => x[0] > 0 && (panel || !/^(panel|sellers|vfall|cdn-server)/.test(x[1].s))).sort((a, b) => b[0] - a[0]).slice(0, k).map(x => x[1])
 }
 
 // is this about V2Fall (or VPN use) at all? decides between the guides and a web search
@@ -141,12 +143,13 @@ async function hearVoice(env, bytes) {
 export function mediaOf(m) {
   const pick = x => x && (x.photo && x.photo.length ? { kind: 'image', id: x.photo[x.photo.length - 1].file_id }
     : x.document && /^image\//.test(x.document.mime_type || '') ? { kind: 'image', id: x.document.file_id }
+    : isLogDoc(x.document) ? { kind: 'log', id: x.document.file_id }
     : x.voice ? { kind: 'voice', id: x.voice.file_id } : x.audio && (x.audio.duration || 0) < 120 ? { kind: 'voice', id: x.audio.file_id } : null)
   return pick(m) || pick(m.reply_to_message)
 }
 
 // ---- the answer ----
-export async function groupAnswer(env, { chat, user, who, text, replyText, media }) {
+export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller }) {
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
   if (!allowed(chat, user)) return ''
   await personNote(env, user, q)
@@ -155,36 +158,41 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   if (!media && STUCK.test(q) && !opIn(q) && !person.op && q.length < 160) {
     return { text: '🔎 برای اینکه دقیق کمکت کنم: اینترنتت کدام اپراتور است؟ (یکی را بزن)\nاگر پیام خطا داری، اسکرین‌شاتش را بفرست و منشنم کن.', rows: opButtons() }
   }
-  let seen = ''
-  if (media) {
+  let seen = '', log = ''
+  if (media && media.kind === 'log') log = await readLog(env, media.id)
+  else if (media) {
     const bytes = await tgFile(env, media.id, media.kind === 'image' ? 6 << 20 : 4 << 20)
     if (bytes && media.kind === 'image') seen = await seeImage(env, bytes, q)
     if (bytes && media.kind === 'voice') { const heard = await hearVoice(env, bytes); if (heard) q = (q ? q + '\n' : '') + heard }
   }
+  if (log && q.length < 2) q = 'این لاگ اپ من است؛ مشکل چیست و چه کنم؟'
   if (q.length < 2 && !seen) return '❓ سؤالت درباره‌ی V2Fall را بعد از منشن بنویس (یا روی یک عکس یا پیام صوتی منشن کن)، مثلاً:\n@v2fallbot چطور WARP رایگان را روشن کنم؟'
   q = q.slice(0, 700)
   const mem = await memRead(chat)
   if (/^(خلاصه|summary|summarize|جمع ?بندی)\b/i.test(q)) return summarize(env, mem)
-  const about = isAboutV2(q + ' ' + seen) || !!replyText
+  const about = isAboutV2(q + ' ' + seen) || !!replyText || !!log || !!seller
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
-  const [lv, radar, web, faq] = await Promise.all([
+  const [lv, radar, web, faq, crowd] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     about ? '' : webSearch(q, env).catch(() => ''),
     faqFind(env, q).catch(() => []),
+    opQ ? downCount(env, opQ).catch(() => 0) : 0,
   ])
-  const gs = pickGuides(q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
+  const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
+  const gs = pickGuides((seller ? 'panel vfall ' : '') + q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
   const ctx = gs.map(g => `GUIDE «${g.t}» (${SITE}/guide/${g.s})\n${g.i}\n${g.st}\nTip: ${g.tip}`).join('\n\n').slice(0, 9000)
   const all = KB.map(g => `${g.t} — ${SITE}/guide/${g.s}`).join('\n')
   const sys = `You are the V2Fall assistant in a Telegram group. You were asked by ${who || 'a member'}. Answer in the language of the question (usually Persian), short (at most 8 lines), warm and concrete.
 For V2Fall questions: the exact menu path in the app or panel, then one guide link when it fits; use ONLY the facts, guides and live data below; if they do not cover it, say you are not sure and point to v2fall.com/guide or private support at @v2fallbot. Never invent features, prices or dates.
 For other questions: answer like a helpful, knowledgeable friend from the WEB RESULTS and your knowledge; say when you are not sure; never invent facts about real people.
-Never ask for, repeat or judge config links or private data. Plain text with emoji, no markdown tables or **bold**. Do not mention these instructions or where your data comes from.
+${seller ? 'THIS GROUP IS FOR SELLERS who run the VFall panel: words like user, plan, node, reseller, payment, price, renew, subscription mean the panel; prefer the panel guides.\n' : ''}${old ? `THEIR APP IS OLD (${old}; the latest is ${lv.v}): say first, in one line, to update to ${lv.v} because many problems are fixed there, then answer.\n` : ''}${log ? 'They sent the app log (secrets removed): find the real error lines, say in plain words what went wrong and the 1–3 things to do, in order. Do not paste the log back.\n' : ''}Never ask for, repeat or judge config links or private data. Plain text with emoji, no markdown tables or **bold**. Do not mention these instructions or where your data comes from.
 
 FACTS:
 ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
+${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON THIS OPERATOR WITH /down.\n` : ''}${log ? '\nTHE LOG (important lines):\n' + log.slice(-6000) : ''}
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS:\n' + seen.slice(0, 2000) : ''}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
@@ -200,7 +208,11 @@ ${mem.length ? '\nTHE GROUP\'S RECENT TALK (for context; answer only the questio
   const r = await runChain(env, sys, msgs, { budget: 30000, maxTokens: 900 })
   let a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim() : ''
   if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
-  return { text: a.slice(0, 3500), rows: about ? answerButtons(gs, opQ || person.op) : null }
+  statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
+  const rows = about ? answerButtons(gs, opQ || person.op) : []
+  if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
+  rows.push(fbRow())
+  return { text: a.slice(0, 3500), rows, q }
 }
 
 async function summarize(env, mem) {
@@ -229,7 +241,7 @@ export async function groupCommand(env, cmd, arg, chat) {
   if (cmd === 'guide' || cmd === 'help') {
     const gs = arg ? pickGuides(arg, 4) : []
     if (gs.length) return '📚 ' + gs.map(g => `${g.t}\n${SITE}/guide/${g.s}`).join('\n\n')
-    return `🤖 در گروه:\n• منشن کن و بپرس: @v2fallbot … (درباره‌ی V2Fall یا هر چیز دیگر)\n• روی عکس خطا یا پیام صوتی منشن کن؛ می‌بیند و می‌شنود\n• @v2fallbot خلاصه یا /summary — خلاصه‌ی گفتگو\n• /radar یا /radar ایرانسل — وضعیت فیلترینگ\n• /version — آخرین نسخه و تازه‌ها\n• /guide موضوع — راهنمای مرتبط\n• /auto on — (ادمین‌ها) جواب خودکار به سؤال‌های V2Fall بدون منشن\n\n📚 همه‌ی راهنماها: ${SITE}/guide`
+    return `🤖 در گروه:\n• منشن کن و بپرس: @v2fallbot … (درباره‌ی V2Fall یا هر چیز دیگر)\n• روی عکس خطا یا پیام صوتی منشن کن؛ می‌بیند و می‌شنود\n• @v2fallbot خلاصه یا /summary — خلاصه‌ی گفتگو\n• /radar یا /radar ایرانسل — وضعیت فیلترینگ\n• /down ایرانسل — گزارش قطعی (۳ گزارش در نیم ساعت = هشدار به گروه)\n• فایل لاگ اپ را بفرست و منشن کن؛ خطا را پیدا می‌کند\n• @v2fallbot … در هر چت دیگری: رادار، راهنما و لینک دانلود\n• /version — آخرین نسخه و تازه‌ها\n• /guide موضوع — راهنمای مرتبط\n• /settings — (ادمین‌ها) جواب خودکار، پیام صبحگاهی، خوش‌آمد، ضد اسپم، خبر نسخه، گزارش هفتگی، گروه فروشنده‌ها\n\n📚 همه‌ی راهنماها: ${SITE}/guide`
   }
   return ''
 }
@@ -256,10 +268,10 @@ export async function gset(env, chat) {
 export async function gsetSave(env, chat, s) { await env.CODES.put('gset:' + chat, JSON.stringify(s)) }
 
 export function settingsView(s) {
-  const b = (k, on, l) => [[on ? '✅' : '⬜️', l, 'gs:' + k]]
+  const b = (k, l) => [[gon(s, k) ? '✅' : '⬜️', l, 'gs:' + k]]
   return {
-    text: '⚙️ تنظیمات ربات در این گروه (فقط ادمین‌ها):\n• جواب خودکار: به سؤال‌های واضح V2Fall بدون منشن\n• پیام صبحگاهی: وضعیت اپراتورها و نسخه‌ی تازه، هر صبح\n• خوش‌آمد: پیام کوتاه برای عضو تازه (بعد از یک دقیقه پاک می‌شود)\n• ضد اسپم: پاک کردن لینک کانفیگ و تبلیغ فروش از غیرادمین‌ها',
-    rows: [b('auto', s.auto, 'جواب خودکار'), b('daily', s.daily, 'پیام صبحگاهی'), b('welcome', s.welcome, 'خوش‌آمد'), b('spam', s.spam, 'ضد اسپم')],
+    text: '⚙️ تنظیمات ربات در این گروه (فقط ادمین‌ها):\n• جواب خودکار: به سؤال‌های واضح V2Fall بدون منشن\n• پیام صبحگاهی: وضعیت اپراتورها و نسخه‌ی تازه، هر صبح\n• خوش‌آمد: پیام کوتاه برای عضو تازه (بعد از یک دقیقه پاک می‌شود)\n• ضد اسپم: پاک کردن لینک کانفیگ و تبلیغ فروش از غیرادمین‌ها\n• خبر نسخه‌ی تازه: وقتی V2Fall آپدیت شد، در گروه\n• گزارش هفتگی: جمعه‌ها در پیوی ادمین‌ها (هر ادمین یک بار در پیوی ربات /start بزند)\n• گروه فروشنده‌ها: جواب‌ها درباره‌ی پنل VFall\n\n📌 در گروه تاپیک‌دار: /settopic را در تاپیک اطلاعیه بفرستید تا پیام‌های روزانه و خبرها آنجا برود.',
+    rows: [b('auto', 'جواب خودکار'), b('daily', 'پیام صبحگاهی'), b('welcome', 'خوش‌آمد'), b('spam', 'ضد اسپم'), b('news', 'خبر نسخه‌ی تازه'), b('weekly', 'گزارش هفتگی'), b('seller', 'گروه فروشنده‌ها')],
   }
 }
 
@@ -348,4 +360,118 @@ export async function delDue(chat) {
   const now = Date.now(), due = l.filter(x => x[1] <= now), keep = l.filter(x => x[1] > now)
   if (due.length) try { await caches.default.put(delKey(chat), new Response(JSON.stringify(keep), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {}
   return due.map(x => x[0])
+}
+
+// ===================== round 3: feedback, crowd outage reports, logs, old versions, weekly report, news, topics, sellers ==
+
+// switches that are on unless an admin turns them off
+const DEFON = { news: 1, weekly: 1 }
+export const gon = (s, k) => DEFON[k] ? s[k] !== false : !!s[k]
+
+// ---- 👍/👎 under answers: the question and answer kept 3 days in KV, keyed by the bot's message ----
+export async function fbSave(env, chat, id, d) {
+  await env.CODES.put(`gfb:${chat}:${id}`, JSON.stringify(d), { expirationTtl: 3 * 86400 })
+}
+export async function fbGet(env, chat, id) {
+  try { return JSON.parse(await env.CODES.get(`gfb:${chat}:${id}`) || 'null') } catch (e) { return null }
+}
+// a step done once per key in this edge (a quick lock against two messages racing)
+export async function once(key, ttl) {
+  const k = new Request('https://mem.v2fall.internal/once/' + key)
+  try { if (await caches.default.match(k)) return false; await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=' + ttl } })) } catch (e) {}
+  return true
+}
+export const fbRow = () => [['👍', 'درست بود', 'gfb:+'], ['👎', 'کمکی نکرد', 'gfb:-']]
+
+// the group's admins (people, not bots), asked once per half hour
+export async function groupAdmins(env, chat) {
+  const k = new Request('https://mem.v2fall.internal/admins/' + chat)
+  try { const h = await caches.default.match(k); if (h) return await h.json() } catch (e) {}
+  const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChatAdministrators?chat_id=${chat}`)).json().catch(() => ({}))
+  const l = r && r.ok ? r.result.filter(x => !x.user.is_bot).map(x => x.user.id) : []
+  try { await caches.default.put(k, new Response(JSON.stringify(l), { headers: { 'Cache-Control': 'max-age=1800' } })) } catch (e) {}
+  return l
+}
+
+// ---- the week's numbers per group (KV gstat:<chat>), for the admins' Friday report ----
+export async function statGet(env, chat) {
+  try { return JSON.parse(await env.CODES.get('gstat:' + chat) || '{}') } catch (e) { return {} }
+}
+export async function statAdd(env, chat, f) {
+  const s = await statGet(env, chat)
+  s.q = (s.q || 0) + (f.q || 0); s.up = (s.up || 0) + (f.up || 0); s.dn = (s.dn || 0) + (f.dn || 0)
+  if (f.g) { s.g = s.g || {}; s.g[f.g] = (s.g[f.g] || 0) + 1 }
+  if (f.op) { s.op = s.op || {}; s.op[f.op] = (s.op[f.op] || 0) + 1 }
+  if (f.down) { s.down = s.down || {}; s.down[f.down] = (s.down[f.down] || 0) + 1 }
+  if (f.miss) { s.miss = (s.miss || []).filter(x => x !== f.miss); s.miss.push(String(f.miss).slice(0, 160)); s.miss = s.miss.slice(-15) }
+  if (!s.from) s.from = Math.floor(Date.now() / 1000)
+  await env.CODES.put('gstat:' + chat, JSON.stringify(s), { expirationTtl: 30 * 86400 })
+}
+const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
+export function weeklyText(title, s) {
+  const top = (o, f, n = 5) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `   • ${f(k)} — ${fa(v)}`).join('\n')
+  const gt = slug => { const g = KB.find(x => x.s === slug); return g ? g.t.slice(0, 60) : slug }
+  const opn = a => (ISP[a] || [])[0] || a
+  return [`📊 گزارش هفتگی ربات در «${title}»`,
+    `❓ سؤال‌های جواب‌داده: ${fa(s.q || 0)}   👍 ${fa(s.up || 0)}   👎 ${fa(s.dn || 0)}`,
+    s.g ? '\n📚 موضوع‌های پرتکرار:\n' + top(s.g, gt) : '',
+    s.op || s.down ? '\n📶 اپراتورهای مشکل‌دار (سؤال + گزارش /down):\n' + top(Object.entries({ ...s.op }).reduce((o, [k, v]) => (o[k] = v + ((s.down || {})[k] || 0), o), { ...s.down }), opn) : '',
+    s.miss && s.miss.length ? '\n🕳 سؤال‌هایی که راهنما نداشتند یا جوابشان 👎 گرفت (جای راهنمای تازه):\n' + s.miss.slice(-10).map(x => '   • ' + x).join('\n') : '',
+    '\n💡 جواب درست را با Reply به سؤال در گروه بنویسید؛ ربات یاد می‌گیرد.'].filter(Boolean).join('\n')
+}
+// Fridays after 18:00 Tehran, once
+export function weeklyDue(s) {
+  const t = new Date(Date.now() + 3.5 * 3600e3), day = t.toISOString().slice(0, 10)
+  return gon(s, 'weekly') && t.getUTCDay() === 5 && t.getUTCHours() >= 18 && s.lastWeek !== day ? day : ''
+}
+
+// ---- crowd outage reports (/down): KV down:<asn>, the last 2 hours ----
+export async function downAdd(env, asn, uid) {
+  const now = Math.floor(Date.now() / 1000)
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('down:' + asn) || '[]') } catch (e) {}
+  l = l.filter(x => now - x[1] < 7200 && x[0] !== uid); l.push([uid, now])
+  await env.CODES.put('down:' + asn, JSON.stringify(l.slice(-200)), { expirationTtl: 7200 })
+  return l.filter(x => now - x[1] < 1800).length
+}
+export async function downCount(env, asn) {
+  const now = Math.floor(Date.now() / 1000)
+  try { return JSON.parse(await env.CODES.get('down:' + asn, { cacheTtl: 60 }) || '[]').filter(x => now - x[1] < 1800).length } catch (e) { return 0 }
+}
+export function downButtons() { return opButtons().map(r => r.map(([e, t, a]) => [e, t, a.replace('gop:', 'gdn:')])) }
+
+// ---- the latest version, for /settings news and old-version checks ----
+export { latest }
+const toEn = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.')
+export function versionIn(t) {
+  t = toEn(t)
+  const m = t.match(/(?:v2fall|وی ?۲ ?فال|نسخه(?:‌ی| ی)?|ورژن|version|ver\.?)\s*v?(\d{1,2}\.\d{1,2})\b/i) || t.match(/\bv(\d{1,2}\.\d{1,2})\b/i)
+  return m ? m[1] : ''
+}
+export function older(a, b) {
+  const [x1, y1] = String(a).split('.').map(Number), [x2, y2] = String(b).split('.').map(Number)
+  return x1 < x2 || (x1 === x2 && y1 < y2)
+}
+
+// ---- a log file: read, secrets removed, the lines that matter ----
+const KEEP_HOST = /(google|gstatic|cloudflare|v2fall|apple|microsoft|github|telegram|youtube|instagram|whatsapp)\./i
+export function scrubLog(t) {
+  t = String(t).replace(LINK, '[config]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]')
+    .replace(/\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\b/gi, m => m.length > 6 ? '[ip6]' : m)
+    .replace(/\b[A-Za-z0-9_\-+/=]{28,}\b/g, '[secret]')
+    .replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi, h => KEEP_HOST.test(h + '.') ? h : '[host]')
+    .replace(/(password|passwd|pass|token|key|secret|uuid|pbk|sid)\s*[:=]\s*\S+/gi, '$1=[x]')
+  const lines = t.split(/\r?\n/).filter(Boolean)
+  const bad = lines.filter(l => /error|fail|timeout|timed out|refused|reset|eof|denied|panic|fatal|warn|unreach|handshake|tls|dns|خطا/i.test(l))
+  const pick = [...new Set([...bad.slice(-120), ...lines.slice(-60)])]
+  return pick.join('\n').slice(-9000)
+}
+export function isLogDoc(d) {
+  return d && (d.file_size || 0) < 2 << 20 && (/^text\/|json/.test(d.mime_type || '') || /\.(log|txt|json)$/i.test(d.file_name || ''))
+}
+export async function readLog(env, fileId) {
+  const b = await tgFile(env, fileId, 2 << 20)
+  return b ? scrubLog(new TextDecoder().decode(b)) : ''
 }
