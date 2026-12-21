@@ -98,6 +98,8 @@ const FLOOD = new Map()
 // a queue instead of silence: answers in one chat go out one after another (a group every 4 s, a private chat every
 // 1.5 s); a question that would wait more than 12 s, or a person over their hourly share, gets a short «wait» once
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+// a lookup that takes longer than 7 s is skipped, so the answer always fits the webhook's time
+const cap = (p, d, ms = 7000) => Promise.race([p, sleep(ms).then(() => d)])
 async function allowed(chat, user) {
   const now = Date.now(), priv = +chat > 0, gap = priv ? 1500 : 4000
   const k = 'u' + user, u = (FLOOD.get(k) || []).filter(t => now - t < 3600000)
@@ -130,51 +132,44 @@ const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s +=
 // what a picture shows, as text for the answer (a screenshot's error, settings, a speed test…)
 async function seeImage(env, bytes, q) {
   const ask = `Describe this picture for an assistant who will answer the user. If it is a screenshot of an app or an error: copy any error text, numbers and setting names exactly (in their language) and say which app or screen it is. If it is homework, an exam or test question, a worksheet, a document, a table, a chart, math or code: transcribe ALL of its text, every option (A/B/C/D or ۱/۲/۳/۴), formulas (in plain notation, e.g. x^2, sqrt(), ∫) , numbers, labels of any figure and code exactly, line by line, in its own language, without solving it; describe any diagram precisely (shapes, lengths, angles, arrows). Otherwise describe what it shows. The user's question: ${q || '(none)'}. Plain text.`
-  // several vision models, strongest first; the first that reads it wins. What failed is kept (KV dbg:vision) for /aidebug
+  // every vision model at once; the first good reading wins (13 s at most, so the answer still fits the time a
+  // webhook gets). What failed is kept in KV dbg:vision for /aidebug
   const errs = [], uri = 'data:image/jpeg;base64,' + b64(bytes), clean = t => String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
-  if (env.GEMINI_KEY) {
-    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3-flash-preview']) {
-      try {
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64(bytes) } }, { text: ask }] }] }) })
-        if (!r.ok) { errs.push(m + ' ' + r.status + ' ' + (await r.text()).slice(0, 120)); continue }
-        const j = await r.json(), t = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim()
-        if (t) return t
-        errs.push(m + ' empty')
-      } catch (e) { errs.push(m + ' ' + e.message) }
-    }
-  }
+  const jobs = []
+  const need = (name, p) => jobs.push(p.then(t => { t = clean(t); if (!t) throw new Error('empty'); return t }).catch(e => { errs.push(name + ': ' + String(e && e.message || e).slice(0, 140)); throw e }))
+  if (env.GEMINI_KEY) for (const m of ['gemini-flash-latest', 'gemini-2.5-flash']) need(m, (async () => {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(13000),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64(bytes) } }, { text: ask }] }] }) })
+    if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
+    return ((await r.json())?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')
+  })())
   for (const [key, url, model] of [['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-4-scout:free'], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'pixtral-12b-latest']]) {
-    if (!env[key]) continue
-    try {
-      const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(25000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
+    if (env[key]) need(model, (async () => {
+      const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(13000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
         body: JSON.stringify({ model, max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
-      if (!r.ok) { errs.push(model + ' ' + r.status); continue }
-      const t = clean((await r.json())?.choices?.[0]?.message?.content)
-      if (t) return t
-    } catch (e) { errs.push(model + ' ' + e.message) }
+      if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
+      return (await r.json())?.choices?.[0]?.message?.content
+    })())
   }
   if (env.AI) {
     const chat = { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }], max_tokens: 1500 }
-    const tries = [['@cf/meta/llama-4-scout-17b-16e-instruct', chat], ['@cf/mistralai/mistral-small-3.1-24b-instruct', chat], ['@cf/google/gemma-3-12b-it', chat],
-      ['@cf/meta/llama-3.2-11b-vision-instruct', { image: Array.from(bytes), prompt: ask, max_tokens: 1200 }], ['@cf/llava-hf/llava-1.5-7b-hf', { image: Array.from(bytes), prompt: ask, max_tokens: 600 }]]
-    for (const [m, input] of tries) {
-      try {
+    for (const [m, input] of [['@cf/meta/llama-4-scout-17b-16e-instruct', chat], ['@cf/mistralai/mistral-small-3.1-24b-instruct', chat], ['@cf/google/gemma-3-12b-it', chat], ['@cf/meta/llama-3.2-11b-vision-instruct', { image: Array.from(bytes), prompt: ask, max_tokens: 1200 }]]) {
+      need(m, (async () => {
         let r
         try { r = await env.AI.run(m, input) } catch (e) {
           if (!/agree|licen/i.test(e.message || '')) throw e
           await env.AI.run(m, { prompt: 'agree' }).catch(() => {}) // Meta's licence for the Llama 3.2 vision model, accepted once
           r = await env.AI.run(m, input)
         }
-        const t = clean(r?.response || r?.description || r?.choices?.[0]?.message?.content)
-        if (t) return t
-        errs.push(m + ' empty')
-      } catch (e) { errs.push(m + ' ' + String(e.message || e).slice(0, 120)) }
+        return r?.response || r?.description || r?.choices?.[0]?.message?.content
+      })())
     }
   }
-  try { await env.CODES.put('dbg:vision', JSON.stringify({ at: new Date().toISOString(), size: bytes.length, errs }), { expirationTtl: 7 * 86400 }) } catch (e) {}
-  return ''
+  let t = ''
+  if (jobs.length) t = await Promise.race([Promise.any(jobs).catch(() => ''), new Promise(r => setTimeout(() => r(''), 13000))])
+  if (!t) { if (!jobs.length) errs.push('no vision model available'); try { await env.CODES.put('dbg:vision', JSON.stringify({ at: new Date().toISOString(), size: bytes.length, errs: errs.length ? errs : ['timed out after 13 s'] }), { expirationTtl: 7 * 86400 }) } catch (e) {} }
+  return t
 }
 
 async function hearVoice(env, bytes) {
@@ -201,6 +196,7 @@ export function mediaOf(m) {
 
 // ---- the answer ----
 export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller, casual, quoted, auto }) {
+  const t0 = Date.now()
   if (casual) return casualReply(env, { chat, user, who, text })
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
   { const ok = await allowed(chat, user); if (ok !== 'ok') return auto ? '' : FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
@@ -237,11 +233,11 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const [lv, radar, wx, web, faq, crowd, radarAll, vids, facts] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
-    weatherFor(qn).catch(() => ''),
-    (!about && !(deep && !NEWSY.test(q))) || tech || (about && !gs.length && q.length > 12) || NEWSY.test(qn) ? webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => '') : '',
+    cap(weatherFor(qn).catch(() => ''), ''),
+    (!about && !(deep && !NEWSY.test(q))) || tech || (about && !gs.length && q.length > 12) || NEWSY.test(qn) ? cap(webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => ''), '') : '',
     faqFind(env, q).catch(() => []),
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
-    RADAR_Q.test(q) && !log && !file ? radarContext(env, q, opQ).catch(() => '') : '',
+    RADAR_Q.test(q) && !log && !file ? cap(radarContext(env, q, opQ).catch(() => ''), '') : '',
     videosAll(env).catch(() => VIDEOS),
     factsGet(env, chat).catch(() => []),
   ])
@@ -285,7 +281,8 @@ ${mem.length ? '\nTHE RECENT TALK (for context and follow-ups; answer the questi
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
   msgs.push({ role: 'user', content: q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
-  const r = await runChain(env, sys, msgs, { budget: tech || deep ? 45000 : 30000, maxTokens: deep ? 4000 : tech ? 2400 : 1200 })
+  const left = 27500 - (Date.now() - t0) // what is left of the ~30 s a webhook's background work gets
+  const r = await runChain(env, sys, msgs, { budget: Math.max(7000, left), maxTokens: deep ? 4000 : tech ? 2400 : 1200 })
   let a = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
   if (vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + vq.slice(0, 2).map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
   if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
