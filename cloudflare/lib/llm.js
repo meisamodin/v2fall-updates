@@ -36,6 +36,10 @@ export const PROVIDERS = [
   { key: 'NVIDIA_KEY', kind: 'oai', url: 'https://integrate.api.nvidia.com/v1/chat/completions', models: ['deepseek-ai/deepseek-v3.1', 'qwen/qwen3-235b-a22b', 'meta/llama-4-maverick-17b-128e-instruct'] },
   { key: 'HF_TOKEN', kind: 'oai', url: 'https://router.huggingface.co/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'meta-llama/Llama-3.3-70B-Instruct'] },
   { key: 'BASETEN_KEY', kind: 'oai', url: 'https://inference.baseten.co/v1/chat/completions', models: ['moonshotai/Kimi-K2-Instruct-0905', 'deepseek-ai/DeepSeek-V3.1', 'openai/gpt-oss-120b', 'Qwen/Qwen3-235B-A22B-Instruct-2507'] },
+  // Alibaba Model Studio (Qwen, free tokens for new accounts), Scaleway (1M free tokens), Vercel AI Gateway (monthly free credit)
+  { key: 'DASHSCOPE_KEY', kind: 'oai', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', models: ['qwen-max', 'qwen-plus', 'qwen-turbo'] },
+  { key: 'SCALEWAY_KEY', kind: 'oai', url: 'https://api.scaleway.ai/v1/chat/completions', models: ['qwen3-235b-a22b-instruct-2507', 'gpt-oss-120b', 'llama-3.3-70b-instruct'] },
+  { key: 'VERCEL_AI_KEY', kind: 'oai', url: 'https://ai-gateway.vercel.sh/v1/chat/completions', models: ['openai/gpt-4.1', 'google/gemini-2.5-pro', 'deepseek/deepseek-v3.1'] },
   { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
 ]
 // free models that need no key at all (shared, rate-limited): the last resort, and one voice in the ensemble
