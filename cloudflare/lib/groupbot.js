@@ -73,7 +73,7 @@ export async function memRead(chat) {
   try { const r = await caches.default.match(memKey(chat)); return r ? await r.json() : [] } catch (e) { return [] }
 }
 async function memWrite(chat, list) {
-  try { await caches.default.put(memKey(chat), new Response(JSON.stringify(list.slice(-80)), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=172800' } })) } catch (e) {}
+  try { await caches.default.put(memKey(chat), new Response(JSON.stringify(list.slice(-150)), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=172800' } })) } catch (e) {}
 }
 // every text the bot sees in a group goes here (config links removed)
 export async function memAdd(chat, who, text, bot = false) {
@@ -86,13 +86,23 @@ export async function memAdd(chat, who, text, bot = false) {
 const memText = (l, n) => l.slice(-n).map(m => `${m.n}: ${m.t}`).join('\n')
 
 const FLOOD = new Map()
-function allowed(chat, user) {
-  const now = Date.now(), g = FLOOD.get('g' + chat) || 0
-  if (now - g < 15000) return false
+// a queue instead of silence: answers in one chat go out one after another (a group every 4 s, a private chat every
+// 1.5 s); a question that would wait more than 12 s, or a person over their hourly share, gets a short «wait» once
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function allowed(chat, user) {
+  const now = Date.now(), priv = +chat > 0, gap = priv ? 1500 : 4000
   const k = 'u' + user, u = (FLOOD.get(k) || []).filter(t => now - t < 3600000)
-  if (u.length >= 8) return false
-  FLOOD.set('g' + chat, now); u.push(now); FLOOD.set(k, u)
-  return true
+  if (u.length >= (priv ? 60 : 20)) return 'limit'
+  const at = Math.max(now, (FLOOD.get('g' + chat) || 0) + gap)
+  if (at - now > 12000) return 'busy'
+  FLOOD.set('g' + chat, at); u.push(now); FLOOD.set(k, u)
+  if (at > now) await sleep(at - now)
+  return 'ok'
+}
+const busyText = (why, q) => {
+  const fa = /[\u0600-\u06ff]/.test(q || '') || !q
+  if (why === 'limit') return fa ? '⏳ این ساعت سؤال‌هایت زیاد شد؛ کمی بعد دوباره بپرس، یا در پیوی ربات بپرس: @v2fallbot' : '⏳ You asked a lot this hour; try again a little later, or ask me in private: @v2fallbot'
+  return fa ? '⏳ الان سرم شلوغ است؛ چند ثانیه‌ی دیگر دوباره بپرس، یا در پیوی ربات بپرس: @v2fallbot' : '⏳ Busy right now; ask again in a few seconds, or ask me in private: @v2fallbot'
 }
 
 // strips anything that looks like a config link
@@ -111,27 +121,50 @@ const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s +=
 // what a picture shows, as text for the answer (a screenshot's error, settings, a speed test…)
 async function seeImage(env, bytes, q) {
   const ask = `Describe this picture for an assistant who will answer the user. If it is a screenshot of an app or an error: copy any error text, numbers and setting names exactly (in their language) and say which app or screen it is. If it is homework, an exam or test question, a worksheet, a document, a table, a chart, math or code: transcribe ALL of its text, every option (A/B/C/D or ۱/۲/۳/۴), formulas (in plain notation, e.g. x^2, sqrt(), ∫) , numbers, labels of any figure and code exactly, line by line, in its own language, without solving it; describe any diagram precisely (shapes, lengths, angles, arrows). Otherwise describe what it shows. The user's question: ${q || '(none)'}. Plain text.`
+  // several vision models, strongest first; the first that reads it wins. What failed is kept (KV dbg:vision) for /aidebug
+  const errs = [], uri = 'data:image/jpeg;base64,' + b64(bytes), clean = t => String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   if (env.GEMINI_KEY) {
-    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash']) {
+    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3-flash-preview']) {
       try {
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64(bytes) } }, { text: ask }] }] }) })
-        if (!r.ok) continue
+        if (!r.ok) { errs.push(m + ' ' + r.status + ' ' + (await r.text()).slice(0, 120)); continue }
         const j = await r.json(), t = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim()
         if (t) return t
-      } catch (e) {}
+        errs.push(m + ' empty')
+      } catch (e) { errs.push(m + ' ' + e.message) }
     }
+  }
+  for (const [key, url, model] of [['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-4-scout:free'], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'pixtral-12b-latest']]) {
+    if (!env[key]) continue
+    try {
+      const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(25000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
+        body: JSON.stringify({ model, max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
+      if (!r.ok) { errs.push(model + ' ' + r.status); continue }
+      const t = clean((await r.json())?.choices?.[0]?.message?.content)
+      if (t) return t
+    } catch (e) { errs.push(model + ' ' + e.message) }
   }
   if (env.AI) {
-    for (const m of ['@cf/meta/llama-3.2-11b-vision-instruct', '@cf/llava-hf/llava-1.5-7b-hf']) {
+    const chat = { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }], max_tokens: 1500 }
+    const tries = [['@cf/meta/llama-4-scout-17b-16e-instruct', chat], ['@cf/mistralai/mistral-small-3.1-24b-instruct', chat], ['@cf/google/gemma-3-12b-it', chat],
+      ['@cf/meta/llama-3.2-11b-vision-instruct', { image: Array.from(bytes), prompt: ask, max_tokens: 1200 }], ['@cf/llava-hf/llava-1.5-7b-hf', { image: Array.from(bytes), prompt: ask, max_tokens: 600 }]]
+    for (const [m, input] of tries) {
       try {
-        const r = await env.AI.run(m, { image: Array.from(bytes), prompt: ask, max_tokens: 600 })
-        const t = String(r?.response || r?.description || '').trim()
+        let r
+        try { r = await env.AI.run(m, input) } catch (e) {
+          if (!/agree|licen/i.test(e.message || '')) throw e
+          await env.AI.run(m, { prompt: 'agree' }).catch(() => {}) // Meta's licence for the Llama 3.2 vision model, accepted once
+          r = await env.AI.run(m, input)
+        }
+        const t = clean(r?.response || r?.description || r?.choices?.[0]?.message?.content)
         if (t) return t
-      } catch (e) {}
+        errs.push(m + ' empty')
+      } catch (e) { errs.push(m + ' ' + String(e.message || e).slice(0, 120)) }
     }
   }
+  try { await env.CODES.put('dbg:vision', JSON.stringify({ at: new Date().toISOString(), size: bytes.length, errs }), { expirationTtl: 7 * 86400 }) } catch (e) {}
   return ''
 }
 
@@ -151,6 +184,7 @@ async function hearVoice(env, bytes) {
 export function mediaOf(m) {
   const pick = x => x && (x.photo && x.photo.length ? { kind: 'image', id: x.photo[x.photo.length - 1].file_id }
     : x.document && /^image\//.test(x.document.mime_type || '') ? { kind: 'image', id: x.document.file_id }
+    : isOfficeDoc(x.document) ? { kind: 'doc', id: x.document.file_id, name: x.document.file_name || '', mime: x.document.mime_type || '' }
     : isLogDoc(x.document) ? { kind: /\.(log|txt)$|^text\/plain/i.test((x.document.file_name || '') + ' ' + (x.document.mime_type || '')) && !/\.(py|js|ts|go|java|c|cpp|php|sh|sql)$/i.test(x.document.file_name || '') ? 'log' : 'file', id: x.document.file_id, name: x.document.file_name || '' }
     : x.voice ? { kind: 'voice', id: x.voice.file_id } : x.audio && (x.audio.duration || 0) < 120 ? { kind: 'voice', id: x.audio.file_id } : null)
   return pick(m) || pick(m.reply_to_message)
@@ -160,7 +194,7 @@ export function mediaOf(m) {
 export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller, casual, quoted }) {
   if (casual) return casualReply(env, { chat, user, who, text })
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
-  if (!allowed(chat, user)) return ''
+  { const ok = await allowed(chat, user); if (ok !== 'ok') return FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
   await personNote(env, user, q)
   const person = await personGet(env, user)
   // «it does not connect» with no operator known: one short question with buttons, then the radar answers
@@ -169,6 +203,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   }
   let seen = '', log = '', file = ''
   if (media && media.kind === 'log') log = await readLog(env, media.id)
+  else if (media && media.kind === 'doc') file = scrubFile(await readDoc(env, media).catch(() => '')).slice(0, 16000)
   else if (media && media.kind === 'file') { const b = await tgFile(env, media.id, 2 << 20); if (b) file = scrubFile(new TextDecoder().decode(b)).slice(0, 14000) }
   else if (media) {
     const bytes = await tgFile(env, media.id, media.kind === 'image' ? 6 << 20 : 4 << 20)
@@ -176,7 +211,8 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     if (bytes && media.kind === 'voice') { const heard = await hearVoice(env, bytes); if (heard) q = (q ? q + '\n' : '') + heard }
   }
   if (log && q.length < 2) q = 'این لاگ اپ من است؛ مشکل چیست و چه کنم؟'
-  if (file && q.length < 2) q = 'این فایل را بررسی کن: چه کار می‌کند، مشکلی دارد، و چطور بهترش کنم؟'
+  if (file && q.length < 2) q = media.kind === 'doc' ? 'این فایل را بخوان: خلاصه‌اش را بگو و اگر سؤال یا تمرین دارد، جوابشان را بده.' : 'این فایل را بررسی کن: چه کار می‌کند، مشکلی دارد، و چطور بهترش کنم؟'
+  if (media && media.kind === 'doc' && !file) return /[\u0600-\u06ff]/.test(q) || !q ? '📄 نتوانستم این فایل را بخوانم (شاید رمز دارد یا اسکن تصویری است). اگر عکس صفحه‌ها را بفرستی، می‌خوانمشان.' : '📄 I could not read this file (it may be locked or a scanned image). Send photos of the pages and I will read them.'
   quoted = String(quoted || '').replace(LINK, '[config]').slice(0, 6000)
   if (quoted && q.length < 2) q = 'به این پیام جواب بده یا تحلیلش کن'
   if (q.length < 2 && !seen) return '❓ سؤالت درباره‌ی V2Fall را بعد از منشن بنویس (یا روی یک عکس یا پیام صوتی منشن کن)، مثلاً:\n@v2fallbot چطور WARP رایگان را روشن کنم؟'
@@ -218,6 +254,7 @@ ${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON T
 ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it):\n' + quoted : ''}
 ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed):\n' + file : ''}
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS (if it holds a question or a problem, answer or solve it fully):\n' + seen.slice(0, 6000) : ''}
+${media && media.kind === 'image' && !seen ? '\nTHEY SENT A PICTURE BUT IT COULD NOT BE READ RIGHT NOW: say so in one line and ask them to send it again or type the question; do not guess what it shows.' : ''}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
@@ -238,10 +275,10 @@ ${mem.length ? '\nTHE GROUP\'S RECENT TALK (for context; answer only the questio
   let a = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
   if (vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + vq.slice(0, 2).map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
   if (!a) a = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
-  statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
+  if (+chat < 0) statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
   const rows = about && !deep ? answerButtons(gs, opQ || person.op) : []
   if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
-  rows.push(fbRow())
+  if (+chat < 0) rows.push(fbRow())
   return { text: a.slice(0, 12000), rows, q, md: true }
 }
 
@@ -542,7 +579,7 @@ export async function grpList(env) {
 
 // someone named V2Fall in passing (praise, a story, a comparison): a short, warm reply that fits what they said
 async function casualReply(env, { chat, user, who, text }) {
-  if (!allowed(chat, user)) return ''
+  if ((await allowed(chat, user)) !== 'ok') return ''
   const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
   const mem = await memRead(chat)
   const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in the language they wrote in (casual Persian if Persian), 1–2 short lines, no «سلام» and no name at the start, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. You may add one useful tip about V2Fall if it fits. Never boast against other apps by name, never invent features, no markdown.
@@ -651,12 +688,12 @@ export function pickVideos(list, q, k = 3) {
 function inlineParse(src, base, ents) {
   src = src.replace(/^#{1,4}\s+(.+)$/gm, '**$1**').replace(/^(\s*)[-*]\s+/gm, '$1• ')
   let out = '', last = 0
-  const re = /`([^`\n]+)`|\*\*([^*\n]+?)\*\*/g
+  const re = /`([^`\n]+)`|\*\*([^*\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g
   let m
   while ((m = re.exec(src))) {
     out += src.slice(last, m.index)
-    const inner = m[1] != null ? m[1] : m[2]
-    ents.push({ type: m[1] != null ? 'code' : 'bold', offset: base + out.length, length: inner.length })
+    const inner = m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]
+    ents.push(m[3] != null ? { type: 'text_link', url: m[4], offset: base + out.length, length: inner.length } : { type: m[1] != null ? 'code' : 'bold', offset: base + out.length, length: inner.length })
     out += inner; last = m.index + m[0].length
   }
   return out + src.slice(last)
@@ -732,6 +769,38 @@ export async function weatherFor(q) {
     const d = w.daily || {}
     return `${c.name}${c.country ? '، ' + c.country : ''} — now: ${Math.round(w.current.temperature_2m)}°C (feels ${Math.round(w.current.apparent_temperature)}°C), ${WX[w.current.weather_code] || 'code ' + w.current.weather_code}, humidity ${w.current.relative_humidity_2m}%, wind ${Math.round(w.current.wind_speed_10m)} km/h\n` +
       (d.time || []).map((t, i) => `${t}: ${Math.round(d.temperature_2m_min[i])}–${Math.round(d.temperature_2m_max[i])}°C, ${WX[d.weather_code[i]] || ''}, rain chance ${d.precipitation_probability_max ? d.precipitation_probability_max[i] : '?'}%`).join('\n')
+  }
+  return ''
+}
+
+// ---- PDF, Word, Excel and the like: Workers AI turns them into Markdown; a PDF can also go to Gemini ----
+const OFFICE = /\.(pdf|docx|doc|xlsx|xls|xlsm|ods|odt|pptx|rtf)$/i
+export function isOfficeDoc(d) {
+  return d && (d.file_size || 0) < 15 << 20 && (OFFICE.test(d.file_name || '') || /pdf|officedocument|msword|ms-excel|opendocument/.test(d.mime_type || ''))
+}
+export async function readDoc(env, media) {
+  const b = await tgFile(env, media.id, 15 << 20)
+  if (!b) return ''
+  const name = media.name || (/pdf/.test(media.mime) ? 'file.pdf' : 'file.docx')
+  const mime = media.mime || (/\.pdf$/i.test(name) ? 'application/pdf' : 'application/octet-stream')
+  if (env.AI && env.AI.toMarkdown) {
+    try {
+      const r = await env.AI.toMarkdown([{ name, blob: new Blob([b], { type: mime }) }])
+      const t = (Array.isArray(r) ? r : [r]).map(x => x && x.data || '').join('\n').trim()
+      if (t.length > 20) return t
+    } catch (e) {}
+  }
+  if (env.GEMINI_KEY && /pdf/i.test(mime + name) && b.length < 15 << 20) {
+    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash']) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: b64(b) } }, { text: 'Transcribe all the text of this document faithfully, in its own language, keeping headings, lists, tables (as simple rows), questions and their options, formulas in plain notation and code. No commentary.' }] }] }) })
+        if (!r.ok) continue
+        const j = await r.json(), t = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim()
+        if (t) return t
+      } catch (e) {}
+    }
   }
   return ''
 }

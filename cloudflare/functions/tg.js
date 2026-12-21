@@ -55,7 +55,7 @@ const GUIDE_KB = [
 const T = {
   donate: '⭐ حمایت از V2Fall\n\nV2Fall رایگان است و رایگان می‌ماند. اگر دوست داری کمک کنی سرورها و توسعه ادامه پیدا کند، با «ستارهٔ تلگرام» حمایت کن — بدون کارت بانکی، مستقیم از خود تلگرام.\n\nمقدار را انتخاب کن 👇',
   thanks: '💙 ممنون از حمایتت! این کمک مستقیم صرف سرورها و توسعهٔ V2Fall می‌شود.',
-  start: '👋 سلام! من ربات V2Fall هستم.\n\n🛡 V2Fall فیلترشکن رایگان و سریع برای اندروید، ویندوز، مک و لینوکس است.\n\n🚀 «باز کردن V2Fall در تلگرام» همه‌چیز را یک‌جا دارد: دانلود، آموزش‌ها و پشتیبانی.\n🔒 ربات هیچ لینک یا کانفیگی از شما نمی‌گیرد.',
+  start: '👋 سلام! من ربات V2Fall هستم.\n\n🛡 V2Fall فیلترشکن رایگان و سریع برای اندروید، ویندوز، مک و لینوکس است.\n\n🚀 «باز کردن V2Fall در تلگرام» همه‌چیز را یک‌جا دارد: دانلود، آموزش‌ها و پشتیبانی.\n🔒 ربات هیچ لینک یا کانفیگی از شما نمی‌گیرد.\n\n🤖 هر سؤالی داری همین‌جا بنویس: درباره‌ی V2Fall، سرور و تانل، درس، کد، ترجمه یا هر چیز دیگر. عکس، فایل (PDF، Word، کد)، لاگ و پیام صوتی را هم می‌فهمم. پشتیبانی انسانی: دکمه‌ی 🐞 پشتیبانی.',
   guide: '📚 آموزش‌های V2Fall\n\nیکی را انتخاب کن 👇',
   dns: '🌐 حالت «فقط DNS» (نسخهٔ 18.9.17 به بعد)\n\n✅ بدون سرور و بدون مصرف حجم، DNS کل دستگاه عوض می‌شود: شکن، الکترو، ۴۰۳، بگذر، رادار گیم یا DNS دلخواه خودت.\n\n🔒 DoH و DoT هم پشتیبانی می‌شود، پس آدرس اختصاصی DNS پولی را هم می‌توانی بدهی.\n\n💡 برای سایت‌ها و بازی‌هایی خوب است که ایران را تحریم کرده‌اند؛ برای فیلترینگ، کانفیگ لازم است.',
   ashflake: '🌍 Ashflake (نسخهٔ 18.9.28 به بعد)\n\nایرانی‌های خارج از کشور با V2Fall پل می‌شوند برای کاربران داخل ایران؛ مثل دانه‌های خاکستر که با باد همه‌جا پخش می‌شوند و بستن همه‌شان ناممکن است.\n\n✈️ خارج از ایرانی؟\nابزارها ← Ashflake ← روشن\n🔒 محتوا رمزگذاری‌شده است (WebRTC)؛ فقط IP دو طرف، مثل تماس تصویری، برای اتصال دیده می‌شود\n🛡 ایمیل و اسپم، تورنت و شبکهٔ خانگی‌ات همیشه بسته است\n⚙️ سقف ۲، ۵ یا ۱۰ کاربر و سرعت ۱، ۲ یا ۵ مگابیت؛ روی گوشی فقط وای‌فای و موقع شارژ\n🔒 فقط برای خانواده؟ «فقط با کد خصوصی» را بزن و لینک یا کد را برایشان بفرست\n\n🇮🇷 داخل ایرانی؟\nافزودن ← Ashflake ← افزودن سرور، بعد وصل شو. بدون کانفیگ، از طریق داوطلب‌ها؛ اگر یکی قطع شد خودکار سراغ نفر بعدی می‌رود. کد خصوصی داری؟ همان را در «+» بچسبان.\n\n🙏 این را برای دوستان و خانوادهٔ خارج از ایرانت بفرست.',
@@ -75,7 +75,7 @@ const EN = {
   'سهمیهٔ مصرف': 'Data quota', 'کنسول بازی': 'Game consoles', 'ویدیوها': 'Videos', 'فرم پشتیبانی': 'Support form', 'مقدار دلخواه': 'Custom amount', 'رادار فیلترینگ': 'Filter Radar', 'رادار کامل در سایت': 'Full radar on the website', 'رادار کامل داخل تلگرام': 'Full radar inside Telegram', 'تازه کردن': 'Refresh', 'جزئیات یک اپراتور': 'One operator in detail', 'اپراتور دیگر': 'Another operator', 'دانلود از سایت': 'Download from the website', 'تست یکی دیگر': 'Test another one', 'ویندوز': 'Windows', 'مک M': 'Mac (M chip)', 'مک اینتل': 'Mac (Intel)', 'لینوکس deb': 'Linux deb', 'لینوکس tar.gz': 'Linux tar.gz',
   donate: '⭐ Support V2Fall\n\nV2Fall is free and stays free. If you would like to help keep the servers and development going, support it with Telegram Stars — no bank card, straight from Telegram.\n\nPick an amount 👇',
   thanks: '💙 Thank you for your support! It goes straight into V2Fall\'s servers and development.',
-  start: '👋 Hi! I am the V2Fall bot.\n\n🛡 V2Fall is a free, fast VPN app for Android, Windows, macOS and Linux.\n\n🚀 "Open V2Fall in Telegram" has everything in one place: downloads, guides and support.\n🔒 The bot never asks for or keeps your links or configs.',
+  start: '👋 Hi! I am the V2Fall bot.\n\n🛡 V2Fall is a free, fast VPN app for Android, Windows, macOS and Linux.\n\n🚀 "Open V2Fall in Telegram" has everything in one place: downloads, guides and support.\n🔒 The bot never asks for or keeps your links or configs.\n\n🤖 Ask me anything right here: V2Fall, servers and tunnels, studies, code, translation or anything else — in any language. I understand photos, files (PDF, Word, code), logs and voice notes too. A human: the 🐞 Support button.',
   guide: '📚 V2Fall guides\n\nPick one 👇',
   dns: '🌐 DNS-only mode (version 18.9.17 and later)\n\n✅ No server and no data use: switches the DNS of the whole device — Shecan, Electro, 403, Begzar, Radar Game or your own.\n\n🔒 DoH and DoT are supported too, so paid DNS addresses work.\n\n💡 Good for sites and games that block Iran; for censorship you need a config.',
   ashflake: '🌍 Ashflake (version 18.9.28 and later)\n\nIranians abroad become bridges for users inside Iran with V2Fall — like flakes of ash carried everywhere by the wind, far too many to block.\n\n✈️ Outside Iran?\nTools → Ashflake → On\n🔒 Encrypted (WebRTC): nobody sees the content; as in any video call, only the two IP addresses are seen\n🛡 Mail and spam, torrents and your home network are always blocked\n⚙️ 2, 5 or 10 users and 1, 2 or 5 Mbit; on phones Wi-Fi only and only while charging\n🔒 Only for family? Choose "Only with my private code" and send them the link or code\n\n🇮🇷 In Iran?\nAdd → Ashflake → Add the server, then connect. No config needed; if a volunteer leaves, the next one takes over. Got a private code? Paste it with +.\n\n🙏 Share this with your friends and family outside Iran.',
@@ -139,6 +139,29 @@ async function say(env, chat, text, rows, lang) {
     r = await tg(env, 'sendMessage', body);
   }
   return r;
+}
+
+// an answer (Markdown from the assistant) into any chat: code blocks with Telegram's copy button, premium emoji
+// outside code, split into several messages when long; buttons on the last one
+async function sendAnswer(env, chatId, t, o = {}) {
+  if (!t) return null
+  const text = typeof t === 'object' ? t.text : t, rows = o.rows || (typeof t === 'object' ? t.rows : null)
+  const md = typeof t === 'object' && t.md, map = await emo(env.CODES)
+  const pieces = md ? mdChunks(text) : [String(text).slice(0, 3900)]
+  let r = null
+  for (let i = 0; i < pieces.length; i++) {
+    const lastP = i === pieces.length - 1
+    const f = md ? mdToTg(pieces[i]) : { text: pieces[i], entities: [] }
+    const code = f.entities.filter(e => e.type === 'pre' || e.type === 'code')
+    const emj = deco(f.text, map).filter(e => !code.some(c => e.offset < c.offset + c.length && e.offset + e.length > c.offset))
+    const body = Object.assign({ chat_id: chatId, text: f.text, entities: [...f.entities, ...emj].sort((a, b) => a.offset - b.offset), link_preview_options: { is_disabled: true } },
+      o.thread ? { message_thread_id: o.thread } : {}, o.replyTo ? { reply_to_message_id: o.replyTo, allow_sending_without_reply: true } : {}, o.extra || {})
+    if (lastP && rows && rows.length) body.reply_markup = kb(rows, map)
+    r = await tg(env, 'sendMessage', body)
+    if (r && !r.ok) { body.entities = f.entities; if (lastP && rows && rows.length) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here
+    if (r && !r.ok) { delete body.entities; r = await tg(env, 'sendMessage', body) } // anything else: plain
+  }
+  return r
 }
 
 async function download(env, chat, lang) {
@@ -346,6 +369,17 @@ export async function onRequestPost(ctx) {
         else { await kv.put('gans:w:' + chat, JSON.stringify({ g, mid }), { expirationTtl: 3600 }); await say(env, chat, '✍️ جواب درست را همین‌جا بنویس (یک پیام). زیر سؤال در گروه گذاشته می‌شود و ربات یادش می‌گیرد.\nبرای لغو: /cancel') }
         return new Response('ok')
       }
+      if (/^hs:\d{1,10}$/.test(c.data) && admin) { // «a human, please»: the question the assistant answered goes to support
+        const who = [from.first_name, from.username ? '@' + from.username : ''].filter(Boolean).join(' ')
+        await tg(env, 'sendMessage', { chat_id: admin, text: `👤 ${who || 'کاربر'} #u${chat}\n(جواب ربات کافی نبود؛ سؤالش 👇)` })
+        await tg(env, 'copyMessage', { chat_id: admin, from_chat_id: chat, message_id: +c.data.slice(3) })
+        await say(env, chat, isEn(lang) ? '✉️ Sent to support; the answer will come here.' : '✉️ برای پشتیبانی فرستادم؛ جواب همین‌جا می‌آید.', null, lang)
+        return new Response('ok')
+      }
+      if (/^gdl:[a-z0-9]{2,8}$/.test(c.data)) { await sendFile(chat, 0, c.data.slice(4)); return new Response('ok') }
+      if (/^gop:\d{1,7}$/.test(c.data)) { await personNote(env, from.id, '', { op: +c.data.slice(4) }); await radarOp(env, chat, +c.data.slice(4), lang); return new Response('ok') }
+      if (c.data === 'grd') { const pp = await personGet(env, from.id); if (pp.op) await radarOp(env, chat, pp.op, lang); else await radar(env, chat, lang); return new Response('ok') }
+      if (c.data === 'support') await kv.put('sup:w:' + chat, '1', { expirationTtl: 1800 })
       if (c.data === 'download') await download(env, chat, lang);
       else if (c.data.startsWith('f:')) { const f = await kv.get('tg:f:' + c.data.slice(2)); if (f) { const j = JSON.parse(f); await tg(env, 'copyMessage', { chat_id: chat, from_chat_id: j.chat, message_id: j.id }); } }
       else if (c.data === 'start') await menu(chat);
@@ -436,23 +470,8 @@ export async function onRequestPost(ctx) {
       const reply = gm.reply_to_message && gm.reply_to_message.from && gm.reply_to_message.from.is_bot && /^v2fallbot$/i.test(gm.reply_to_message.from.username || '') ? gm.reply_to_message : null
       const send = async (t, rows, extra) => {
         if (!t) return null
-        const text = typeof t === 'object' ? t.text : t
-        rows = rows || (typeof t === 'object' ? t.rows : null)
-        const md = typeof t === 'object' && t.md, map = await emo(kv)
-        const pieces = md ? mdChunks(text) : [String(text).slice(0, 3900)]
-        let r = null
-        for (let i = 0; i < pieces.length; i++) {
-          const lastP = i === pieces.length - 1
-          const f = md ? mdToTg(pieces[i]) : { text: pieces[i], entities: [] }
-          const code = f.entities.filter(e => e.type === 'pre' || e.type === 'code')
-          const emj = deco(f.text, map).filter(e => !code.some(c => e.offset < c.offset + c.length && e.offset + e.length > c.offset))
-          const body = Object.assign({ chat_id: gch, message_thread_id: gm.is_topic_message ? gm.message_thread_id : undefined, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: f.text, entities: [...f.entities, ...emj].sort((a, b) => a.offset - b.offset), link_preview_options: { is_disabled: true } }, extra || {})
-          if (lastP && rows) body.reply_markup = kb(rows, map)
-          r = await tg(env, 'sendMessage', body)
-          if (r && !r.ok) { body.entities = f.entities; if (lastP && rows) body.reply_markup = kb(rows, {}); r = await tg(env, 'sendMessage', body) } // premium emoji not allowed here
-          if (r && !r.ok) { delete body.entities; r = await tg(env, 'sendMessage', body) } // anything else: plain
-        }
-        await memAdd(gch, '', String(text).replace(/```[\s\S]*?```/g, '[code]'), true)
+        const r = await sendAnswer(env, gch, t, { rows, extra, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 })
+        await memAdd(gch, '', String(typeof t === 'object' ? t.text : t).replace(/```[\s\S]*?```/g, '[code]'), true)
         return r
       }
       const s = await gset(env, gch)
@@ -639,6 +658,12 @@ export async function onRequestPost(ctx) {
         await say(env, chat, `✅ ${ce.length} ایموجی پرمیوم ذخیره شد. از این به بعد ربات از این‌ها استفاده می‌کند.`, BACK); return new Response('ok');
       }
       // /broadcast as a reply to any message → that message goes to everyone who started the bot
+      if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
+        const keys = ['GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
+        const v = await kv.get('dbg:vision')
+        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 3000) : 'خطایی ثبت نشده'}`)
+        return new Response('ok')
+      }
       if (/^\/groups\b/.test(text)) { // every group the bot is in, with members, questions and last activity
         const l = await grpList(env), on = l.filter(g => !g.gone), off = l.filter(g => g.gone)
         await Promise.all(on.slice(0, 40).map(async g => { const r = await tg(env, 'getChatMemberCount', { chat_id: g.id }).catch(() => null); if (r && r.ok) g.n = r.result; else if (r && !r.ok && /not found|kicked|forbidden/i.test(r.description || '')) g.gone = 1 }))
@@ -715,6 +740,26 @@ export async function onRequestPost(ctx) {
       return new Response('ok');
     }
     if (cmd) { await menu(chat); return new Response('ok'); }
+    // a person who asked for support (the menu button or words like «پشتیبانی») reaches the admin as before;
+    // everything else is answered by the assistant, with a button to hand it to a human
+    const toHuman = (await kv.get('sup:w:' + chat)) || /^(پشتیبانی|ادمین|اپراتور انسانی|support|admin)(\s|$|[.!؟?])|(با|به) (ادمین|پشتیبانی|پشتیبان|آدم|انسان)|human|real person/i.test(text)
+    if (toHuman) await kv.delete('sup:w:' + chat)
+    const askAI = !toHuman && (text || m.photo || m.voice || m.audio || (m.document && mediaOf(m)))
+    if (askAI) {
+      const who = [m.from && m.from.first_name].filter(Boolean).join(' ')
+      ctx.waitUntil((async () => {
+        await tg(env, 'sendChatAction', { chat_id: chat, action: m.photo || m.document ? 'upload_document' : 'typing' })
+        const rq = m.reply_to_message
+        const a = await groupAnswer(env, { chat, user: chat, who, text, replyText: rq && rq.from && rq.from.is_bot ? (rq.text || '') : '', media: mediaOf(m), quoted: rq && !(rq.from && rq.from.is_bot) ? (rq.text || rq.caption || '') : '' })
+        if (!a) return
+        const rows = [...((typeof a === 'object' && a.rows) || [])]
+        if (admin && !isAdmin) rows.push([['🧑‍💻', isEn(lang) ? 'Talk to a human' : 'پشتیبانی انسانی', 'hs:' + m.message_id]])
+        await sendAnswer(env, chat, a, { rows, replyTo: m.message_id })
+        await memAdd(chat, who, text)
+        await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+      })())
+      return new Response('ok')
+    }
     if (admin && !isAdmin) {
       const who = [m.from && m.from.first_name, m.from && m.from.username ? '@' + m.from.username : ''].filter(Boolean).join(' ');
       // support without storing anything: the message goes to the admin with the user's id in it (#u123);
