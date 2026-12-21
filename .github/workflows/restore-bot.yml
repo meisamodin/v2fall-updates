@@ -32,7 +32,7 @@ jobs:
             R=$(curl -sS -m 30 -X POST "$B/setWebhook" \
                   --data-urlencode "url=https://$DOMAIN/tg" \
                   --data-urlencode "secret_token=$SEC" \
-                  --data-urlencode 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query"]')
+                  --data-urlencode 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query","inline_query","my_chat_member"]')
             [ -n "$R" ] || R='{"ok":false,"description":"no answer"}'
             echo "$R" | jq -c '{ok, description}'
             echo "$R" | jq -e .ok >/dev/null && { ok=1; break; }

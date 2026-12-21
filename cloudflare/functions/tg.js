@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -385,6 +385,25 @@ export async function onRequestPost(ctx) {
       if (admin) await say(env, admin, `⭐ حمایت جدید: ${p.total_amount} ستاره از ${[w.first_name, w.username ? '@' + w.username : ''].filter(Boolean).join(' ') || 'کاربر'}`);
       return new Response('ok');
     }
+    // the bot was added to a group or removed: remembered for /groups, and the owner is told
+    if (u.my_chat_member) {
+      const mc = u.my_chat_member, ch = mc.chat || {}
+      if (ch.type === 'group' || ch.type === 'supergroup') {
+        const st = mc.new_chat_member && mc.new_chat_member.status, by = mc.from || {}
+        const byName = [by.first_name, by.username ? '@' + by.username : ''].filter(Boolean).join(' ')
+        const n = await tg(env, 'getChatMemberCount', { chat_id: ch.id }).then(r => r && r.ok ? r.result : 0).catch(() => 0)
+        if (st === 'member' || st === 'administrator') {
+          const was = await grpGet(env, ch.id)
+          await grpSet(env, ch.id, { t: ch.title || '', u: ch.username || '', role: st, by: byName, n, at: Math.floor(Date.now() / 1000), gone: 0 })
+          if (admin && (!was.since || was.gone)) await say(env, admin, `➕ ربات به گروه «${ch.title || ch.id}» اضافه شد${ch.username ? ' (@' + ch.username + ')' : ''}\n👥 ${n.toLocaleString('fa-IR')} عضو · توسط ${byName || 'ناشناس'}${st === 'administrator' ? ' · ادمین است' : ''}\nهمه‌ی گروه‌ها: /groups`)
+          else if (was.role !== st) await grpSet(env, ch.id, { role: st })
+        } else if (st === 'left' || st === 'kicked') {
+          await grpSet(env, ch.id, { gone: Math.floor(Date.now() / 1000), role: st })
+          if (admin) await say(env, admin, `➖ ربات از گروه «${ch.title || ch.id}» ${st === 'kicked' ? 'بیرون شد' : 'خارج شد'}${byName ? ' (توسط ' + byName + ')' : ''}.`)
+        }
+      }
+      return new Response('ok')
+    }
     // inline radar: «@v2fallbot ایرانسل» in any chat → a status card to send there (inline mode must be on in BotFather)
     if (u.inline_query) {
       const iq = u.inline_query, q = String(iq.query || '').trim().toLowerCase(), en = /^[a-z0-9 ]*$/.test(q) && q !== '';
@@ -425,6 +444,7 @@ export async function onRequestPost(ctx) {
         return r
       }
       const s = await gset(env, gch)
+      ctx.waitUntil(grpSeen(env, gch, gm.chat.title || '', gm.chat.username || ''))
       // messages that are not answers (daily, news, notices) go to the announcements topic when one is set (/settopic)
       const post = (text, rows) => tg(env, 'sendMessage', Object.assign({ chat_id: gch, text: String(text).slice(0, 3900), link_preview_options: { is_disabled: true } }, s.topic ? { message_thread_id: s.topic } : {}, rows ? { reply_markup: kb(rows, {}) } : {}))
       ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
@@ -525,6 +545,12 @@ export async function onRequestPost(ctx) {
       const media = mediaOf(gm)
       const voiceToBot = reply && (gm.voice || gm.audio || (media && media.kind === 'log' && gm.document))
       let ask = mentioned || (reply && (gt || voiceToBot))
+      // someone names V2Fall (in any spelling) without a mention: a reaction; a question or a problem also gets an answer
+      if (!ask && gt && !cmd && !gf.is_bot && NAME.test(gt)) {
+        const emoji = nameReaction(gt), rl = FLOOD.get('r' + gch) || 0
+        if (Date.now() - rl > 8000) { FLOOD.set('r' + gch, Date.now()); ctx.waitUntil(tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji }] })) }
+        if ((emoji === '👀' || emoji === '🫡') && gt.length > 8 && gt.length < 500) ask = true
+      }
       if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true
       if (ask) {
         ctx.waitUntil((async () => {
@@ -584,6 +610,17 @@ export async function onRequestPost(ctx) {
         await say(env, chat, `✅ ${ce.length} ایموجی پرمیوم ذخیره شد. از این به بعد ربات از این‌ها استفاده می‌کند.`, BACK); return new Response('ok');
       }
       // /broadcast as a reply to any message → that message goes to everyone who started the bot
+      if (/^\/groups\b/.test(text)) { // every group the bot is in, with members, questions and last activity
+        const l = await grpList(env), on = l.filter(g => !g.gone), off = l.filter(g => g.gone)
+        await Promise.all(on.slice(0, 40).map(async g => { const r = await tg(env, 'getChatMemberCount', { chat_id: g.id }).catch(() => null); if (r && r.ok) g.n = r.result; else if (r && !r.ok && /not found|kicked|forbidden/i.test(r.description || '')) g.gone = 1 }))
+        const live = on.filter(g => !g.gone).sort((a, b) => (b.n || 0) - (a.n || 0))
+        const fa = n => Number(n || 0).toLocaleString('fa-IR'), ago = t => { if (!t) return '—'; const m = Math.floor((Date.now() / 1000 - t) / 60); return m < 60 ? fa(m) + ' دقیقه پیش' : m < 1440 ? fa(Math.floor(m / 60)) + ' ساعت پیش' : fa(Math.floor(m / 1440)) + ' روز پیش' }
+        const lines = live.map((g, i) => `${fa(i + 1)}. ${g.t || g.id}${g.u ? ' (@' + g.u + ')' : ''}\n   👥 ${fa(g.n)} · ❓ ${fa(g.q)} سؤال · ${g.role === 'administrator' ? '🛡 ادمین · ' : g.role ? '👤 عضو · ' : ''}آخرین پیام ${ago(g.at)}`)
+        const head = `📊 ربات در ${fa(live.length)} گروه است · 👥 ${fa(live.reduce((a, g) => a + (g.n || 0), 0))} نفر · ❓ ${fa(live.reduce((a, g) => a + (g.q || 0), 0))} سؤال جواب داده`
+        let out = head + '\n\n' + (lines.join('\n') || 'هنوز در هیچ گروهی نیست (یا از بعد از این آپدیت پیامی در گروه‌ها نیامده).') + (off.length ? `\n\n➖ بیرون آمده: ${off.map(g => g.t || g.id).slice(0, 10).join('، ')}` : '')
+        for (let i = 0; i < out.length; i += 3900) await say(env, chat, out.slice(i, i + 3900))
+        return new Response('ok')
+      }
       if (/^\/broadcast\b/.test(text)) {
         if (!m.reply_to_message) { await say(env, chat, '📣 روی پیامی که می‌خواهی برای همه برود «ریپلای» بزن و بنویس /broadcast'); return new Response('ok'); }
         const job = JSON.parse(await kv.get('tg:bc') || 'null');
