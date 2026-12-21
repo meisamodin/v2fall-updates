@@ -10,7 +10,7 @@
 //    times an hour per person, and says «I don't know» rather than inventing features.
 
 import { KB } from './kb.js'
-import { runChain, callGemini } from './llm.js'
+import { runChain, runEnsemble, callGemini } from './llm.js'
 import { botOpText, botText, ISP, siteSummary, SITES } from './radar.js'
 import { pvSummary, dcSummary, sniSummary, tunSummary, anomaly, changeList, PV, DC } from './radar2.js'
 import { national } from './national.js'
@@ -290,7 +290,7 @@ ${mem.length ? '\nTHE RECENT TALK (only for context and follow-ups — do not dr
   const videos = vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) ? vq.slice(0, 2) : []
   const fallback = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
   const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
-    verify: deep, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
+    verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '' }
   // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
   // real calculator afterwards and corrects the message if it finds a mistake (the job chain)
@@ -304,9 +304,10 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
   const left = () => 27500 - (Date.now() - t0)
   if (phase === 'draft') {
     if (job.pages && left() > 18000) { const p = await cap(readPages(job.pages).catch(() => ''), '', 6000); if (p) job.sys += '\n\nFULL TEXT OF THE TOP WEB PAGES (read them; prefer these over snippets; name the source site when it helps):\n' + p }
-    const r = await runChain(env, job.sys, [{ role: 'system', content: job.sys }, ...job.msgs.slice(1)], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
+    const run = job.verify || job.tech ? runEnsemble : runChain // hard questions: several models, then one merged answer
+    const r = await run(env, job.sys, [{ role: 'system', content: job.sys }, ...job.msgs.slice(1)], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
     job.draft = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
-    if (job.verify && job.draft && left() > 16000) return runJob(env, job, t0, 'verify')
+    if (job.verify && job.draft && left() > 16000 && !/^ensemble/.test((r && r.by) || '')) return runJob(env, job, t0, 'verify')
   } else if (phase === 'verify') {
     let calc = ''
     if (job.math) {
@@ -1013,5 +1014,10 @@ export async function drawPicture(env, q) {
       if (o instanceof Uint8Array || o instanceof ArrayBuffer) return new Uint8Array(o)
     } catch (e) {}
   }
+  // no Workers AI picture: Pollinations' free image service (no key)
+  try {
+    const r = await fetch('https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&nologo=true&model=flux', { signal: AbortSignal.timeout(20000) })
+    if (r.ok && /image/.test(r.headers.get('content-type') || '')) return new Uint8Array(await r.arrayBuffer())
+  } catch (e) {}
   return null
 }

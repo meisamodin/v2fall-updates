@@ -35,6 +35,11 @@ export const PROVIDERS = [
   { key: 'HF_TOKEN', kind: 'oai', url: 'https://router.huggingface.co/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'meta-llama/Llama-3.3-70B-Instruct'] },
   { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
 ]
+// free models that need no key at all (shared, rate-limited): the last resort, and one voice in the ensemble
+export const KEYLESS = [
+  { url: 'https://text.pollinations.ai/openai', key: 'POLLINATIONS_KEY', models: ['openai-large', 'openai', 'deepseek', 'mistral'] },
+  { url: 'https://api.llm7.io/v1/chat/completions', key: 'LLM7_KEY', models: ['gpt-4.1-2025-04-14', 'deepseek-v3-0324', 'mistral-medium-2505'] },
+]
 export const MAX_TOKENS = 2400
 
 
@@ -112,7 +117,39 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       } catch (e) {}
     }
   }
+  for (const p of KEYLESS) {
+    for (const m of p.models) {
+      if (Date.now() > until) break
+      try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, messages, AbortSignal.timeout(leftP()), { maxTokens }); if (a) return { answer: a, by: m } } catch (e) {}
+    }
+  }
   return null
+}
+
+// the ensemble for hard questions: several strong models answer at the same time, then the strongest one reads all
+// the drafts and writes one final answer (taking what is right from each, fixing what is wrong). Falls back to the
+// plain chain when fewer than two drafts came back in time.
+export async function runEnsemble(env, sys, messages, { budget = 27000, maxTokens = MAX_TOKENS } = {}) {
+  const t0 = Date.now(), wait = Math.min(15000, budget * 0.55)
+  const jobs = []
+  const add = (name, f) => jobs.push(f(AbortSignal.timeout(wait)).then(a => (a = String(a || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()) ? { by: name, a } : null).catch(() => null))
+  if (env.OPENAI_KEY) add('gpt-4.1', s => callOAI('https://api.openai.com/v1/chat/completions', env.OPENAI_KEY, 'gpt-4.1', messages, s, { maxTokens }))
+  if (env.DEEPSEEK_KEY) add('deepseek', s => callOAI('https://api.deepseek.com/chat/completions', env.DEEPSEEK_KEY, 'deepseek-chat', messages, s, { maxTokens }))
+  if (env.GEMINI_KEY) add('gemini', s => callGemini(env.GEMINI_KEY, 'gemini-flash-latest', sys, messages, s, { maxTokens }))
+  if (env.GROQ_KEY) add('gpt-oss-120b', s => callOAI('https://api.groq.com/openai/v1/chat/completions', env.GROQ_KEY, 'openai/gpt-oss-120b', messages, s, { maxTokens }))
+  if (env.GITHUB_MODELS_KEY) add('gh-gpt-4.1', s => callOAI('https://models.github.ai/inference/chat/completions', env.GITHUB_MODELS_KEY, 'openai/gpt-4.1', messages, s, { maxTokens }))
+  if (env.CEREBRAS_KEY) add('qwen-235b', s => callOAI('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_KEY, 'qwen-3-235b-a22b-instruct-2507', messages, s, { maxTokens }))
+  if (env.AI) for (const m of ['@cf/moonshotai/kimi-k2.6', '@cf/deepseek-ai/deepseek-v4-flash-0731', '@cf/openai/gpt-oss-120b'])
+    add(m.split('/').pop(), async () => answerText(await env.AI.run(m, { messages, max_tokens: maxTokens, temperature: 0.3 })))
+  add('pollinations', s => callOAI(KEYLESS[0].url, env.POLLINATIONS_KEY || 'anonymous', 'openai-large', messages, s, { maxTokens }))
+  // the first four that answer are enough
+  const got = []
+  await new Promise(res => { let n = 0; if (!jobs.length) res(); jobs.forEach(j => j.then(x => { if (x) got.push(x); if (++n === jobs.length || got.length >= 4) res() })); setTimeout(res, wait + 500) })
+  if (got.length < 2) return got[0] ? { answer: got[0].a, by: got[0].by } : runChain(env, sys, messages, { budget: Math.max(6000, budget - (Date.now() - t0)), maxTokens })
+  const ask = messages[messages.length - 1]
+  const judge = sys + '\n\nSEVERAL EXPERTS ALREADY ANSWERED THIS (below). Read them all critically: find where they disagree, work out which is right (redo any calculation or code step yourself), and write ONE final answer for the user that keeps the best of them and fixes every mistake. Follow all the rules above (language, tone, formatting). Do not mention the experts or that there were drafts.\n\n' + got.slice(0, 4).map((g, i) => `--- DRAFT ${i + 1} ---\n${g.a.slice(0, 5000)}`).join('\n\n')
+  const r = await runChain(env, judge, [{ role: 'system', content: judge }, ask], { budget: Math.max(6000, budget - (Date.now() - t0)), maxTokens })
+  return r && r.answer ? { answer: r.answer, by: 'ensemble(' + got.map(g => g.by).join('+') + ')→' + r.by } : { answer: got[0].a, by: got[0].by }
 }
 
 // per-IP and global daily caps, counted in KV; false when today's share is used up
