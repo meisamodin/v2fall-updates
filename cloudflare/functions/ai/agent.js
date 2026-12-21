@@ -6,6 +6,7 @@
 // Unknown tools and malformed calls are dropped, so the model can never reach beyond the list it was given.
 import { CORS } from '../../lib/backup-guard.js'
 import { PROVIDERS, runChain, cleanHistory, underCap } from '../../lib/llm.js'
+import { today } from '../../lib/groupbot.js'
 
 const PER_IP = 80, GLOBAL = 6000
 const MAX_ACTIONS = 15
@@ -180,7 +181,7 @@ async function handle({ request, env }) {
   const lang = j.lang === 'fa' ? 'fa' : 'en'
   if (j.kind === 'support' || j.kind === 'translate') {
     if (!await underCap(env, request, 'sp', PER_IP * 4, GLOBAL)) return Response.json({ error: 'limit' }, { status: 429, headers: CORS })
-    const sys = supportRules(j.kind)
+    const sys = supportRules(j.kind) + '\n' + today() // the same clock as the Telegram bot
     const ctx = j.kind === 'translate' ? 'LANG: ' + String(j.to || 'fa').slice(0, 12) : 'STATE:\n' + (String(j.state || '').slice(0, 6000) || '(none)')
     const messages = [{ role: 'system', content: sys + '\n\n' + ctx }, ...cleanHistory(j.history), { role: 'user', content: (j.kind === 'translate' ? 'TEXT: ' : '') + text }]
     const r = await runChain(env, sys + '\n\n' + ctx, messages, { json: true, budget: 45000, maxTokens: 900 })
@@ -193,7 +194,7 @@ async function handle({ request, env }) {
   const state = String(j.state || '').slice(0, 8000)
   if (!await underCap(env, request, 'ag', PER_IP, GLOBAL)) return Response.json({ error: 'limit' }, { status: 429, headers: CORS })
 
-  const sys = rules(kind, lang)
+  const sys = rules(kind, lang) + '\n' + today()
   const ctx = 'TOOLS:\n' + tools.map(t => `- ${t.n}: ${t.d}${t.a ? ' | args: ' + t.a : ''}`).join('\n') + '\n\nSTATE:\n' + (state || '(none)')
   const messages = [{ role: 'system', content: sys + '\n\n' + ctx }, ...cleanHistory(j.history), { role: 'user', content: text }]
   let r = await runChain(env, sys + '\n\n' + ctx, messages, { json: true, budget: 28000, maxTokens: 2400 })
