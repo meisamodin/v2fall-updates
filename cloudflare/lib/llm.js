@@ -33,6 +33,7 @@ export const PROVIDERS = [
   { key: 'SAMBANOVA_KEY', kind: 'oai', url: 'https://api.sambanova.ai/v1/chat/completions', models: ['DeepSeek-V3.1', 'Llama-4-Maverick-17B-128E-Instruct', 'Meta-Llama-3.3-70B-Instruct'] },
   { key: 'NVIDIA_KEY', kind: 'oai', url: 'https://integrate.api.nvidia.com/v1/chat/completions', models: ['deepseek-ai/deepseek-v3.1', 'qwen/qwen3-235b-a22b', 'meta/llama-4-maverick-17b-128e-instruct'] },
   { key: 'HF_TOKEN', kind: 'oai', url: 'https://router.huggingface.co/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'meta-llama/Llama-3.3-70B-Instruct'] },
+  { key: 'BASETEN_KEY', kind: 'oai', url: 'https://inference.baseten.co/v1/chat/completions', models: ['moonshotai/Kimi-K2-Instruct-0905', 'deepseek-ai/DeepSeek-V3.1', 'openai/gpt-oss-120b', 'Qwen/Qwen3-235B-A22B-Instruct-2507'] },
   { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
 ]
 // free models that need no key at all (shared, rate-limited): the last resort, and one voice in the ensemble
