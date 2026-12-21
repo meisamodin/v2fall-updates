@@ -9,6 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
+import { groupAnswer, groupCommand } from '../lib/groupbot.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -329,17 +330,34 @@ export async function onRequestPost(ctx) {
         input_message_content: { message_text: String(text).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } } }] });
       return new Response('ok');
     }
-    // in a group the admins added it to: /radar (or /radar ایرانسل) and «@v2fallbot» mentions get the radar; nothing else
+    // in a group: /radar (or /radar ایرانسل) gets the radar; /version, /guide, /help quick answers; a mention or a reply
+    // to the bot is a question about V2Fall, answered from the site's guides (groupbot.js); nothing else
     if (u.message && u.message.chat && (u.message.chat.type === 'group' || u.message.chat.type === 'supergroup')) {
-      const gm = u.message, gt = String(gm.text || '').trim();
-      if (/^\/(radar|qat|status)(@\w+)?\b/i.test(gt) || /@v2fallbot\b/i.test(gt)) {
-        const gch = gm.chat.id, now = Date.now(), gl = FLOOD.get('g' + gch) || { t: 0 };
-        if (now - gl.t < 60000) return new Response('ok'); // at most once a minute per group
-        FLOOD.set('g' + gch, { t: now });
-        const q = gt.replace(/^\/\w+(@\w+)?/, '').replace(/@v2fallbot/i, '').trim().toLowerCase();
-        const a = AL_OPS.find(x => q && (ISP[x] || []).some(n => String(n).toLowerCase().includes(q)));
-        const body = env.STATS ? (a ? await botOpText(env.STATS, a, false) : await botText(env.STATS, false)) : '📡 v2fall.com/radar';
-        await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } });
+      const gm = u.message, gt = String(gm.text || gm.caption || '').trim(), gch = gm.chat.id
+      const reply = gm.reply_to_message && gm.reply_to_message.from && gm.reply_to_message.from.is_bot && /^v2fallbot$/i.test(gm.reply_to_message.from.username || '') ? gm.reply_to_message : null
+      const send = t => t && tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(t).slice(0, 3900), link_preview_options: { is_disabled: true } })
+      const cm = gt.match(/^\/(\w+)(@\w+)?\s*(.*)$/s)
+      if (cm && cm[2] && !/^@v2fallbot$/i.test(cm[2])) return new Response('ok') // another bot's command
+      const cmd = cm ? cm[1].toLowerCase() : ''
+      const radarQ = cmd === 'radar' || cmd === 'qat' || cmd === 'status' ? (cm[3] || '') : (/@v2fallbot/i.test(gt) ? gt.replace(/@v2fallbot/i, '').trim() : null)
+      const opHit = radarQ != null && AL_OPS.find(x => radarQ && (ISP[x] || []).some(n => String(n).toLowerCase() === radarQ.toLowerCase()))
+      if (cmd === 'radar' || cmd === 'qat' || cmd === 'status' || opHit || (radarQ != null && /^(رادار|radar|وضعیت|قطعی)$/i.test(radarQ))) {
+        const now = Date.now(), gl = FLOOD.get('g' + gch) || { t: 0 }
+        if (now - gl.t < 60000) return new Response('ok') // at most once a minute per group
+        FLOOD.set('g' + gch, { t: now })
+        const q = String(radarQ || '').toLowerCase()
+        const a = AL_OPS.find(x => q && (ISP[x] || []).some(n => String(n).toLowerCase().includes(q)))
+        const body = env.STATS ? (a ? await botOpText(env.STATS, a, false) : await botText(env.STATS, false)) : '📡 v2fall.com/radar'
+        await send(String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar')
+        return new Response('ok')
+      }
+      if (['version', 'new', 'guide', 'help'].includes(cmd)) { await send(await groupCommand(cmd, cm[3] || '')); return new Response('ok') }
+      if (/@v2fallbot/i.test(gt) || reply) {
+        ctx.waitUntil((async () => {
+          await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
+          const a = await groupAnswer(env, { chat: gch, user: (gm.from || {}).id || 0, text: gt, replyText: reply ? reply.text || '' : '' })
+          if (a) await send(a)
+        })())
       }
       return new Response('ok');
     }
