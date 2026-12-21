@@ -213,7 +213,15 @@ json.dump(m, open(f'{U}/latest.json', 'w'), ensure_ascii=False, indent=2)
 e = dict(m); e['stable'] = True
 os.makedirs(f'{U}/experimental', exist_ok=True)
 json.dump(e, open(f'{U}/experimental/latest.json', 'w'), ensure_ascii=False, indent=2)
-sh('git', 'add', 'latest.json', 'experimental/latest.json', cwd=U)
+# the official APKs' fingerprints, for the app's «is this APK genuine?» check (kept for every version)
+try: hl = json.load(open(f'{U}/apk-sha256.json'))
+except Exception: hl = {'files': []}
+have = {x['sha256'] for x in hl.get('files', [])}
+for k in ('android', 'android_arm64', 'android_armv7', 'android6'):
+    if k in m and m[k].get('sha256') and m[k]['sha256'] not in have and K.get(k):
+        hl['files'].append({'version': V, 'kind': k, 'sha256': m[k]['sha256']})
+json.dump(hl, open(f'{U}/apk-sha256.json', 'w'), indent=1)
+sh('git', 'add', 'latest.json', 'experimental/latest.json', 'apk-sha256.json', cwd=U)
 sh('git', '-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com', 'commit', '-qm',
    f'V2Fall {V}: manifest (stable and experimental)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01WgJmrnMdYo7ybEAikyer79', cwd=U)
 sync_push()
