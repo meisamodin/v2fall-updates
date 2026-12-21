@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -607,13 +607,15 @@ export async function onRequestPost(ctx) {
         }
         // a question or a problem: a full answer; anything else (praise, a passing word): a short warm reply, at most once a minute per group
         if (((emoji === '👀' || emoji === '🫡') && gt.length > 6 && gt.length < 600) || (media && (gm.photo || gm.document)) || DEEP_Q.test(gt)) ask = true
+        // a request in any form (بگو، بده، بفرست، چنده، آب و هوا…) is a question too; only praise or a passing word gets the short reply
+        else if (gt.length > 8 && emoji !== '❤' && /بگو|بده|بفرست|بنویس|بساز|پیدا کن|حساب کن|ترجمه|توضیح|چند|چنده|کجا|کی |کیه|چیه|چی |چطور|چجوری|آیا|هوا|دما|قیمت|ساعت|تاریخ|معنی|tell|give|send|write|what|how|who|where|when|why|which/i.test(gt)) ask = true
         else if (gt.length > 3 && gt.length < 600 && Date.now() - (FLOOD.get('c' + gch) || 0) > 60000) { FLOOD.set('c' + gch, Date.now()); ask = 'casual' }
       }
-      if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true
+      if (!ask && gt && !cmd && s.auto && !(gm.reply_to_message && !gm.reply_to_message.from?.is_bot) && !gf.is_bot && looksLikeQuestion(gt)) ask = 'auto'
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
-          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
+          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
           const r = await send(a)
           if (r && r.ok && typeof a === 'object' && a.q) await fbSave(env, gch, r.result.message_id, { q: a.q, a: a.text.slice(0, 2000), qm: gm.message_id })
