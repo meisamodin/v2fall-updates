@@ -131,7 +131,7 @@ const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s +=
 
 // what a picture shows, as text for the answer (a screenshot's error, settings, a speed test…)
 async function seeImage(env, bytes, q) {
-  const ask = `Describe this picture for an assistant who will answer the user. If it is a screenshot of an app or an error: copy any error text, numbers and setting names exactly (in their language) and say which app or screen it is. If it is homework, an exam or test question, a worksheet, a document, a table, a chart, math or code: transcribe ALL of its text, every option (A/B/C/D or ۱/۲/۳/۴), formulas (in plain notation, e.g. x^2, sqrt(), ∫) , numbers, labels of any figure and code exactly, line by line, in its own language, without solving it; describe any diagram precisely (shapes, lengths, angles, arrows). Otherwise describe what it shows. The user's question: ${q || '(none)'}. Plain text.`
+  const ask = `Describe this picture for an assistant who will answer the user. If it is a screenshot of an app or an error: copy any error text, numbers and setting names exactly (in their language) and say which app or screen it is. If it is homework, an exam or test question, a worksheet, a document, a table, a chart, math or code: transcribe ALL of its text, every option (A/B/C/D or ۱/۲/۳/۴), formulas (in plain notation, e.g. x^2, sqrt(), ∫) , numbers, labels of any figure and code exactly, line by line, in its own language, without solving it; describe any diagram precisely (shapes, lengths, angles, arrows). If it shows people: describe what is visible (apparent age range, expression, clothing, pose, setting, what they are doing, any visible name, caption or text) but never guess or state who a real person is from their face. Otherwise describe what it shows. The user's question: ${q || '(none)'}. Plain text.`
   // every vision model at once; the first good reading wins (13 s at most, so the answer still fits the time a
   // webhook gets). What failed is kept in KV dbg:vision for /aidebug
   const errs = [], uri = 'data:image/jpeg;base64,' + b64(bytes), clean = t => String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
@@ -206,6 +206,10 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   if (!media && STUCK.test(q) && !opIn(q) && !person.op && q.length < 160) {
     return { text: /[\u0600-\u06ff]/.test(q) ? '🔎 برای اینکه دقیق کمکت کنم: اینترنتت کدام اپراتور است؟ (یکی را بزن)\nاگر پیام خطا داری، اسکرین‌شاتش را بفرست و منشنم کن.' : '🔎 To help you exactly: which Iranian operator are you on? (tap one)\nIf you have an error message, send a screenshot and mention me.', rows: opButtons() }
   }
+  if (media && media.kind === 'image' && EDIT_Q.test(q)) {
+    await botCount(env, [+chat < 0 ? 'ans:g' : 'ans:p', 'who:' + user])
+    return { text: '', rows: +chat < 0 ? [fbRow()] : [], q, md: true, edit: { id: media.id, how: q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' ').trim() } }
+  }
   let seen = '', log = '', file = ''
   if (media && media.kind === 'log') log = await readLog(env, media.id)
   else if (media && media.kind === 'doc') file = scrubFile(await readDoc(env, media).catch(() => '')).slice(0, 16000)
@@ -245,7 +249,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const ctx = gs.map(g => `GUIDE «${g.t}» (${SITE}/guide/${g.s})\n${g.i}\n${g.st}\nTip: ${g.tip}`).join('\n\n').slice(0, 9000)
   const all = KB.map(g => `${g.t} — ${SITE}/guide/${g.s}`).join('\n')
   const nv = /جدید|تازه|آخرین|latest|new/i.test(q) ? 4 : 3, vq = pickVideos(vids, q, nv), vs = vq.length ? vq : pickVideos(vids, q + ' ' + gs.slice(0, 1).map(g => g.t).join(' '), 2)
-  const sys = `You are the V2Fall bot: a smart, friendly, witty member of this Telegram chat who knows almost everything (and V2Fall inside out). You were asked by ${who || 'a member'}. Get straight to the answer: do NOT start with a greeting («سلام»، «سلام X عزیز»، «Hi») or their name, and do not end with «چیز دیگری لازم داری؟»-style lines — only greet back if their whole message is just a greeting. In a reply to your earlier answer, continue the conversation naturally. You are very knowledgeable: V2Fall, VPNs and networking, but also school and university subjects (math, physics, chemistry, biology, literature, languages, history), programming and code review, and everyday questions. ALWAYS answer in the same language the question is written in — Persian, English, Russian, Chinese, Arabic, Turkish, German, French or any other — even though everything below is in Persian or English (translate menu names and guide titles; keep links as they are). Keep your easygoing, playful, friendly tone (a little humour is welcome, like a smart friend in the group) while being clear and correct. Match the length to the question: a quick question gets 1–6 lines; a how-to, a lesson, a problem to solve or code gets a full, well-structured answer (as long as it needs, with complete code) — never pad. Be precise: check facts, numbers and code before you answer; if you are not sure, say so.
+  const sys = `You are the V2Fall bot: a smart, friendly, witty member of this Telegram chat who knows almost everything (and V2Fall inside out). You were asked by ${who || 'a member'}. People call you «وی تو فال» / «V2Fall» / @v2fallbot: when the message contains that name they are ADDRESSING you, the question is the rest of it (e.g. «این کیه وی تو فال» with a photo = «who/what is in this picture?», not «who is V2Fall»). If they ask who a person in a photo is, describe the person and the scene and say kindly that you don't identify people from their faces; use a name only if it is written in the picture or the message. Get straight to the answer: do NOT start with a greeting («سلام»، «سلام X عزیز»، «Hi») or their name, and do not end with «چیز دیگری لازم داری؟»-style lines — only greet back if their whole message is just a greeting. In a reply to your earlier answer, continue the conversation naturally. You are very knowledgeable: V2Fall, VPNs and networking, but also school and university subjects (math, physics, chemistry, biology, literature, languages, history), programming and code review, and everyday questions. ALWAYS answer in the same language the question is written in — Persian, English, Russian, Chinese, Arabic, Turkish, German, French or any other — even though everything below is in Persian or English (translate menu names and guide titles; keep links as they are). Keep your easygoing, playful, friendly tone (a little humour is welcome, like a smart friend in the group) while being clear and correct. Match the length to the question: a quick question gets 1–6 lines; a how-to, a lesson, a problem to solve or code gets a full, well-structured answer (as long as it needs, with complete code) — never pad. Be precise: check facts, numbers and code before you answer; if you are not sure, say so.
 For V2Fall questions: the exact menu path in the app or panel, then one guide link when it fits; use ONLY the facts, guides and live data below; if they do not cover it, say you are not sure and point to v2fall.com/guide or private support at @v2fallbot. Never invent features, prices or dates.
 ${tech ? `THIS IS A SERVER / TUNNEL / NETWORK QUESTION: answer as a senior network engineer who runs VPN servers in Iran and abroad. Up to 25 lines. Give the real steps with exact commands or config lines (in \`\`\`bash\`\`\` or \`\`\`json\`\`\` blocks), say why each step matters, and warn before anything risky (firewall rules that can lock them out, reboots). When a VFall panel tool or V2Fall guide solves it, say so with the link, but also answer for whatever they use (x-ui/3x-ui, Marzban, Hiddify, sing-box, Xray, gost, backhaul, rathole, nginx, WireGuard…). Use the WEB RESULTS for versions and current flags; if a detail depends on their setup, say what to check (with the command) instead of guessing.\n` : ''}${deep ? `THIS IS A STUDY, CODE OR ANALYSIS QUESTION: think it through carefully before answering. For a problem: solve it step by step and give the final answer clearly; check the arithmetic. For a lesson: explain simply with one example. For code or a file: say what it does, point out real bugs and risks (with line or function names), and give the fixed or improved code in a \`\`\`lang block. When they ask you to WRITE code: give complete, runnable, well-commented code in one block, then 2–4 lines on how to run it and an example. For a translation or a text: do it well and naturally. If the picture or text is unclear, say what is missing.\n` : ''}STAY ON THEIR TOPIC: mention V2Fall, the app, the panel, servers or configs ONLY when the message is about them. For chit-chat, banter, jokes, teasing or a rude word aimed at you, answer in kind — short, witty and friendly, never rude back, no lecture — and say nothing about V2Fall. For any other subject (school, weather, sport, news, life…), just answer it; no «by the way, V2Fall…» lines.
 NEVER LEAVE A QUESTION UNANSWERED: never say you cannot access something, are not a weather service, or that they should look elsewhere, when the WEB RESULTS, LIVE WEATHER, radar or your own knowledge can answer. Give the best real answer you can (numbers, names, dates), and only add a short note of uncertainty if the data is thin.
@@ -281,7 +285,7 @@ ${ctx ? '\nMOST RELEVANT GUIDES:\n' + ctx : ''}
 ${mem.length ? '\nTHE RECENT TALK (only for context and follow-ups — do not drag its topics, like nodes or the panel, into an answer about something else):\n' + memText(mem, 40) : ''}`
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
-  msgs.push({ role: 'user', content: q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
+  msgs.push({ role: 'user', content: qn.trim() || q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
   await botCount(env, [+chat < 0 ? 'ans:g' : 'ans:p', +chat < 0 ? 'g:' + chat : '', 'who:' + user, media && media.kind === 'image' && seen ? 'img' : '', media && media.kind === 'voice' ? 'voice' : '', media && ['doc', 'file', 'log'].includes(media.kind) ? media.kind : '', deep ? 'deep' : '', tech ? 'tech' : '', radarAll ? 'radar' : '', web ? 'web' : '', wx ? 'wx' : ''])
   if (+chat < 0) statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
   const rows = about && !deep ? answerButtons(gs, opQ || person.op) : []
@@ -931,7 +935,7 @@ export async function botStatsText(env) {
   const fa = n => Number(n || 0).toLocaleString('fa-IR')
   const line = (label, k) => `${label}: امروز ${fa(sum(k, d - 1))} · دیروز ${fa(rows.filter(r => r.k === k && r.d === d - 1).reduce((t, r) => t + r.n, 0))} · ۷ روز ${fa(sum(k, d - 7))} · ۳۰ روز ${fa(sum(k, d - 30))}`
   const tot = k => fa((all.find(x => x.k === k) || {}).n)
-  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy'], ['🎨 عکس ساخته', 'draw'], ['✏️ جواب اصلاح‌شده بعد از بررسی', 'fixed']]
+  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy'], ['🎨 عکس ساخته', 'draw'], ['🪄 عکس ادیت‌شده', 'edit'], ['✏️ جواب اصلاح‌شده بعد از بررسی', 'fixed']]
   const groups = new Map()
   for (const r of rows) if (r.k.startsWith('g:') && r.d > d - 30) groups.set(r.k.slice(2), (groups.get(r.k.slice(2)) || 0) + r.n)
   const top = await Promise.all([...groups].sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => `   • ${(await grpGet(env, id)).t || id}: ${fa(n)}`))
@@ -1019,5 +1023,37 @@ export async function drawPicture(env, q) {
     const r = await fetch('https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&nologo=true&model=flux', { signal: AbortSignal.timeout(20000) })
     if (r.ok && /image/.test(r.headers.get('content-type') || '')) return new Uint8Array(await r.arrayBuffer())
   } catch (e) {}
+  return null
+}
+
+// ---- photo editing: «پس‌زمینه‌اش رو عوض کن»، «کارتونی‌اش کن»، «یه کلاه بذار سرش» on a photo (or a reply to one) ----
+export const EDIT_Q = /ادیت|ویرایش|تغییر بده|تغییرش بده|عوض کن|عوضش کن|اضافه کن|حذف کن|پاک کن|بردار|پس ?زمینه|بک ?گراند|کارتونی|انیمه|نقاشی(‌|\s)?(اش|ش) کن|سیاه ?سفید|رنگی کن|شبیه .{1,20} کن|بذار (رو|روی|سر|توی|تو)|\bedit\b|\bchange\b|\bremove\b|\badd\b|make (it|him|her|me|this)|background|cartoon|anime|ghibli|recolor|colorize/i
+export async function editPhoto(env, fileId, how) {
+  const bytes = await tgFile(env, fileId, 8 << 20)
+  if (!bytes) return null
+  const g = await runChain(env, 'Turn the photo-editing request into one short, precise English instruction for an image editor. Keep the people recognisable and the edit tasteful. If it asks for nudity or sexual content, for making someone look like a criminal, injured or humiliated, or for anything hateful, output exactly SAFE. Output only the instruction.', [{ role: 'user', content: String(how || 'make it look better').slice(0, 500) }], { budget: 5000, maxTokens: 150 })
+  const ins = String(g && g.answer || how).trim().slice(0, 600)
+  if (!ins || /^SAFE\b/i.test(ins)) return { refused: true }
+  // Gemini's image model edits best; Workers AI's img2img is the free fallback
+  if (env.GEMINI_KEY) {
+    for (const m of ['gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-2.0-flash-preview-image-generation']) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(16000),
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64(bytes) } }, { text: ins }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }) })
+        if (!r.ok) continue
+        const part = ((await r.json())?.candidates?.[0]?.content?.parts || []).find(p => (p.inlineData || p.inline_data))
+        const d = part && (part.inlineData || part.inline_data)
+        if (d && d.data) { const bin = atob(d.data), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k); return { image: u8, by: m } }
+      } catch (e) {}
+    }
+  }
+  if (env.AI) {
+    try {
+      const o = await env.AI.run('@cf/runwayml/stable-diffusion-v1-5-img2img', { prompt: ins, image: Array.from(bytes), strength: 0.55, num_steps: 20, guidance: 7.5 })
+      const u8 = o instanceof ReadableStream ? new Uint8Array(await new Response(o).arrayBuffer()) : o instanceof Uint8Array ? o : o && o.image ? Uint8Array.from(atob(o.image), c => c.charCodeAt(0)) : null
+      if (u8 && u8.length > 1000) return { image: u8, by: 'sd-img2img' }
+    } catch (e) {}
+  }
   return null
 }

@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -211,17 +211,27 @@ export async function deliver(env, d, a) {
   const rows = [...((typeof a === 'object' && a.rows) || [])]
   if (d.human) rows.push([['🧑‍💻', d.en ? 'Talk to a human' : 'پشتیبانی انسانی', 'hs:' + d.human]])
   let r = null
+  const sendPhoto = async (pic, caption) => {
+    const f = new FormData()
+    f.append('chat_id', String(d.chat)); if (d.thread) f.append('message_thread_id', String(d.thread))
+    if (d.replyTo) { f.append('reply_to_message_id', String(d.replyTo)); f.append('allow_sending_without_reply', 'true') }
+    if (caption) f.append('caption', caption.slice(0, 1000))
+    f.append('photo', new Blob([pic], { type: pic[0] === 0x89 ? 'image/png' : 'image/jpeg' }), pic[0] === 0x89 ? 'v2fall.png' : 'v2fall.jpg')
+    if (rows.length) f.append('reply_markup', JSON.stringify(kb(rows, {})))
+    return (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: f })).json().catch(() => null)
+  }
+  if (typeof a === 'object' && a.edit) { // photo editing
+    await tg(env, 'sendChatAction', { chat_id: d.chat, action: 'upload_photo', message_thread_id: d.thread || undefined })
+    const e = await editPhoto(env, a.edit.id, a.edit.how).catch(() => null)
+    const fa = /[\u0600-\u06ff]/.test(a.edit.how || 'ا')
+    if (e && e.image) { r = await sendPhoto(e.image, fa ? '✨ اینم ادیتش!' : '✨ Here you go!'); if (r && r.ok) { await botCount(env, ['edit', 'msg']); return r } }
+    return sendAnswer(env, d.chat, e && e.refused ? (fa ? '🙅 این یکی را ادیت نمی‌کنم؛ یه ادیت دیگه بگو.' : '🙅 I won\'t do that edit; try another one.') : (fa ? '😕 الان نتوانستم ادیتش کنم؛ چند دقیقه دیگه دوباره بفرست.' : '😕 I could not edit it right now; try again in a few minutes.'), { replyTo: d.replyTo, thread: d.thread })
+  }
   if (typeof a === 'object' && a.img) {
     await tg(env, 'sendChatAction', { chat_id: d.chat, action: 'upload_photo', message_thread_id: d.thread || undefined })
     const pic = await drawPicture(env, a.img).catch(() => null)
     if (pic) {
-      const f = new FormData()
-      f.append('chat_id', String(d.chat)); if (d.thread) f.append('message_thread_id', String(d.thread))
-      if (d.replyTo) { f.append('reply_to_message_id', String(d.replyTo)); f.append('allow_sending_without_reply', 'true') }
-      f.append('caption', String(a.text || '').replace(/```[\s\S]*?```/g, '').replace(/\*\*|`/g, '').slice(0, 1000))
-      f.append('photo', new Blob([pic], { type: 'image/jpeg' }), 'v2fall.jpg')
-      if (rows.length) f.append('reply_markup', JSON.stringify(kb(rows, {})))
-      r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: f })).json().catch(() => null)
+      r = await sendPhoto(pic, String(a.text || '').replace(/```[\s\S]*?```/g, '').replace(/\*\*|`/g, ''))
       if (r && r.ok) await botCount(env, ['draw', 'msg'])
     }
   }
