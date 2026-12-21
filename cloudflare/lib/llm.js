@@ -24,6 +24,8 @@ export const PROVIDERS = [
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
   { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
+  { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   { key: 'OPENROUTER_KEY', kind: 'oai', url: 'https://openrouter.ai/api/v1/chat/completions', models: ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'meta-llama/llama-3.3-70b-instruct:free'] },
@@ -143,6 +145,7 @@ export async function runEnsemble(env, sys, messages, { budget = 27000, maxToken
   if (env.OPENAI_KEY) add('gpt-4.1', s => callOAI('https://api.openai.com/v1/chat/completions', env.OPENAI_KEY, 'gpt-4.1', messages, s, { maxTokens }))
   if (env.DEEPSEEK_KEY) add('deepseek', s => callOAI('https://api.deepseek.com/chat/completions', env.DEEPSEEK_KEY, 'deepseek-chat', messages, s, { maxTokens }))
   if (env.GEMINI_KEY) add('gemini', s => callGemini(env.GEMINI_KEY, 'gemini-flash-latest', sys, messages, s, { maxTokens }))
+  if (env.ZAI_KEY) add('glm-4.7-flash', s => callOAI('https://api.z.ai/api/paas/v4/chat/completions', env.ZAI_KEY, 'glm-4.7-flash', messages, s, { maxTokens }))
   if (env.GROQ_KEY) add('gpt-oss-120b', s => callOAI('https://api.groq.com/openai/v1/chat/completions', env.GROQ_KEY, 'openai/gpt-oss-120b', messages, s, { maxTokens }))
   if (env.GITHUB_MODELS_KEY) add('gh-gpt-4.1', s => callOAI('https://models.github.ai/inference/chat/completions', env.GITHUB_MODELS_KEY, 'openai/gpt-4.1', messages, s, { maxTokens }))
   if (env.CEREBRAS_KEY) add('qwen-235b', s => callOAI('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_KEY, 'qwen-3-235b-a22b-instruct-2507', messages, s, { maxTokens }))

@@ -144,7 +144,7 @@ async function seeImage(env, bytes, q) {
     if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
     return ((await r.json())?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')
   })())
-  for (const [key, url, model] of [['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-4-scout:free'], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'pixtral-12b-latest']]) {
+  for (const [key, url, model] of [['ZAI_KEY', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.6v-flash'], ['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-4-scout:free'], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'pixtral-12b-latest']]) {
     if (env[key]) need(model, (async () => {
       const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(13000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
         body: JSON.stringify({ model, max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })

@@ -132,13 +132,14 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           COHERE_KEY: ${{ secrets.COHERE_KEY }}
           BASETEN_KEY: ${{ secrets.BASETEN_KEY }}
+          ZAI_KEY: ${{ secrets.ZAI_KEY }}
         run: |
           # optional: a Google AI Studio key makes "Ask the AI" use Gemini first (free tier); without it, Workers AI
           if [ -n "$GEMINI_KEY" ]; then
             printf %s "$GEMINI_KEY" | npx --yes wrangler@4 pages secret put GEMINI_KEY --project-name "$PROJECT"
           else echo "no GEMINI_KEY secret (Ask the AI uses Workers AI only)"; fi
           # more free-tier models for the assistant, each optional (keys from each provider's own site)
-          for k in GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY GITHUB_MODELS_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY; do
+          for k in GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY GITHUB_MODELS_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY ZAI_KEY; do
             v="${!k}"; if [ -n "$v" ]; then printf %s "$v" | npx --yes wrangler@4 pages secret put "$k" --project-name "$PROJECT" >/dev/null && echo "$k set"; fi
           done
           # Ashflake: TURN relay key (Cloudflare Realtime) for /rb/ice
