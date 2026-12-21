@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question } from '../lib/groupbot.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -330,16 +330,19 @@ export async function onRequestPost(ctx) {
         input_message_content: { message_text: String(text).slice(0, 3900) + '\n\n📡 v2fall.com/radar', link_preview_options: { is_disabled: true } } }] });
       return new Response('ok');
     }
-    // in a group: /radar (or /radar ایرانسل) gets the radar; /version, /guide, /help quick answers; a mention or a reply
-    // to the bot is a question about V2Fall, answered from the site's guides (groupbot.js); nothing else
+    // in a group: /radar gets the radar; /version /guide /help /summary /auto; a mention or a reply to the bot (text,
+    // a picture or a voice note) is a question for the assistant (groupbot.js); every text seen is remembered briefly
     if (u.message && u.message.chat && (u.message.chat.type === 'group' || u.message.chat.type === 'supergroup')) {
-      const gm = u.message, gt = String(gm.text || gm.caption || '').trim(), gch = gm.chat.id
+      const gm = u.message, gt = String(gm.text || gm.caption || '').trim(), gch = gm.chat.id, gf = gm.from || {}
+      const who = [gf.first_name, gf.last_name].filter(Boolean).join(' ') || gf.username || ''
       const reply = gm.reply_to_message && gm.reply_to_message.from && gm.reply_to_message.from.is_bot && /^v2fallbot$/i.test(gm.reply_to_message.from.username || '') ? gm.reply_to_message : null
-      const send = t => t && tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(t).slice(0, 3900), link_preview_options: { is_disabled: true } })
+      const send = async t => { if (!t) return; await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: String(t).slice(0, 3900), link_preview_options: { is_disabled: true } }); await memAdd(gch, '', t, true) }
+      if (gt && !gf.is_bot) ctx.waitUntil(memAdd(gch, who, gt))
       const cm = gt.match(/^\/(\w+)(@\w+)?\s*(.*)$/s)
       if (cm && cm[2] && !/^@v2fallbot$/i.test(cm[2])) return new Response('ok') // another bot's command
       const cmd = cm ? cm[1].toLowerCase() : ''
-      const radarQ = cmd === 'radar' || cmd === 'qat' || cmd === 'status' ? (cm[3] || '') : (/@v2fallbot/i.test(gt) ? gt.replace(/@v2fallbot/i, '').trim() : null)
+      const mentioned = /@v2fallbot/i.test(gt)
+      const radarQ = cmd === 'radar' || cmd === 'qat' || cmd === 'status' ? (cm[3] || '') : (mentioned ? gt.replace(/@v2fallbot/i, '').trim() : null)
       const opHit = radarQ != null && AL_OPS.find(x => radarQ && (ISP[x] || []).some(n => String(n).toLowerCase() === radarQ.toLowerCase()))
       if (cmd === 'radar' || cmd === 'qat' || cmd === 'status' || opHit || (radarQ != null && /^(رادار|radar|وضعیت|قطعی)$/i.test(radarQ))) {
         const now = Date.now(), gl = FLOOD.get('g' + gch) || { t: 0 }
@@ -351,11 +354,24 @@ export async function onRequestPost(ctx) {
         await send(String(body).slice(0, 3900) + '\n\n📡 v2fall.com/radar')
         return new Response('ok')
       }
-      if (['version', 'new', 'guide', 'help'].includes(cmd)) { await send(await groupCommand(cmd, cm[3] || '')); return new Response('ok') }
-      if (/@v2fallbot/i.test(gt) || reply) {
+      if (cmd === 'auto') { // group admins only
+        const st = await tg(env, 'getChatMember', { chat_id: gch, user_id: gf.id })
+        const ok = st && st.ok && /^(administrator|creator)$/.test(st.result.status)
+        if (!ok) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
+        const on = /^(on|روشن|1)$/i.test((cm[3] || '').trim())
+        if (on) await env.CODES.put(autoKey(gch), '1'); else await env.CODES.delete(autoKey(gch))
+        await send(on ? '✅ از این به بعد به سؤال‌های واضح درباره‌ی V2Fall بدون منشن هم جواب می‌دهم (برای دیدن همه‌ی پیام‌ها، حالت Privacy ربات باید خاموش باشد).' : '⏸ جواب خودکار خاموش شد؛ فقط با منشن جواب می‌دهم.')
+        return new Response('ok')
+      }
+      if (['version', 'new', 'guide', 'help', 'summary'].includes(cmd)) { await send(await groupCommand(env, cmd, cm[3] || '', gch)); return new Response('ok') }
+      const media = mediaOf(gm)
+      const voiceToBot = reply && (gm.voice || gm.audio)
+      let ask = mentioned || (reply && (gt || voiceToBot))
+      if (!ask && gt && !cmd && looksLikeV2Question(gt) && await env.CODES.get(autoKey(gch))) ask = true
+      if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
-          const a = await groupAnswer(env, { chat: gch, user: (gm.from || {}).id || 0, text: gt, replyText: reply ? reply.text || '' : '' })
+          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null })
           if (a) await send(a)
         })())
       }
