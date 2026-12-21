@@ -558,13 +558,15 @@ export async function onRequestPost(ctx) {
             }
           })())
         }
-        if ((emoji === '👀' || emoji === '🫡') && gt.length > 8 && gt.length < 500) ask = true
+        // a question or a problem: a full answer; anything else (praise, a passing word): a short warm reply, at most once a minute per group
+        if ((emoji === '👀' || emoji === '🫡') && gt.length > 6 && gt.length < 600) ask = true
+        else if (gt.length > 3 && gt.length < 600 && Date.now() - (FLOOD.get('c' + gch) || 0) > 60000) { FLOOD.set('c' + gch, Date.now()); ask = 'casual' }
       }
       if (!ask && gt && !cmd && s.auto && looksLikeV2Question(gt)) ask = true
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
-          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null, seller: !!s.seller })
+          const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media: mentioned || voiceToBot ? media : null, seller: !!s.seller, casual: ask === 'casual' })
           if (!a) return
           const r = await send(a)
           if (r && r.ok && typeof a === 'object' && a.q) await fbSave(env, gch, r.result.message_id, { q: a.q, a: a.text.slice(0, 2000), qm: gm.message_id })

@@ -152,7 +152,8 @@ export function mediaOf(m) {
 }
 
 // ---- the answer ----
-export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller }) {
+export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller, casual }) {
+  if (casual) return casualReply(env, { chat, user, who, text })
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
   if (!allowed(chat, user)) return ''
   await personNote(env, user, q)
@@ -512,4 +513,18 @@ export async function grpList(env) {
     cur = r.list_complete ? null : r.cursor
   } while (cur && out.length < 300)
   return out
+}
+
+// someone named V2Fall in passing (praise, a story, a comparison): a short, warm reply that fits what they said
+async function casualReply(env, { chat, user, who, text }) {
+  if (!allowed(chat, user)) return ''
+  const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
+  const mem = await memRead(chat)
+  const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in their language (usually casual Persian), 1–2 short lines, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. You may add one useful tip about V2Fall if it fits. Never boast against other apps by name, never invent features, no markdown.
+FACTS:
+${FACTS}
+${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}`
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 200 })
+  const a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 600) : ''
+  return a ? { text: a, rows: null } : ''
 }
