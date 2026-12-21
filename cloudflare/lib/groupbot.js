@@ -292,20 +292,21 @@ ${mem.length ? '\nTHE RECENT TALK (only for context and follow-ups — do not dr
   const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '' }
-  // a question that needs more than ~30 s (a self-check, whole web pages, a picture to draw) goes to the job chain
-  if (useJobs && (job.verify || job.pages || job.img)) return { job }
-  return runJob(env, job, t0)
+  // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
+  // real calculator afterwards and corrects the message if it finds a mistake (the job chain)
+  const a = await runJob(env, job, t0)
+  if (useJobs && job.verify && !job.verified && job.draft) a.check = { sys: job.sys, msgs: job.msgs.slice(-1), draft: job.draft, math: job.math, maxTokens: job.maxTokens }
+  return a
 }
 // one hop of the answer: whole web pages (when asked), the draft, then — for studies and code — a check with a
 // real calculator; each hop fits the ~30 s a webhook's background work gets
 export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
   const left = () => 27500 - (Date.now() - t0)
   if (phase === 'draft') {
-    if (job.pages) { const p = await cap(readPages(job.pages).catch(() => ''), '', 9000); if (p) job.sys += '\n\nFULL TEXT OF THE TOP WEB PAGES (read them; prefer these over snippets; name the source site when it helps):\n' + p }
+    if (job.pages && left() > 18000) { const p = await cap(readPages(job.pages).catch(() => ''), '', 6000); if (p) job.sys += '\n\nFULL TEXT OF THE TOP WEB PAGES (read them; prefer these over snippets; name the source site when it helps):\n' + p }
     const r = await runChain(env, job.sys, [{ role: 'system', content: job.sys }, ...job.msgs.slice(1)], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
     job.draft = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
-    if (job.verify && job.draft && job.hop) return { next: 'verify', job }
-    if (job.verify && job.draft && left() > 15000) return runJob(env, job, t0, 'verify')
+    if (job.verify && job.draft && left() > 16000) return runJob(env, job, t0, 'verify')
   } else if (phase === 'verify') {
     let calc = ''
     if (job.math) {
@@ -317,6 +318,7 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
     const sys = job.sys + '\n\nYOU ALREADY WROTE A DRAFT ANSWER (below). Check it carefully like a strict teacher: every step, fact, unit, formula and line of code' + (calc ? ', and compare every number with the CALCULATOR RESULTS (they are exact)' : '') + '. Then write the FINAL answer for the user: corrected where needed, complete, same language and formatting rules. Output only the final answer, no notes about checking.' + (calc ? '\n\nCALCULATOR RESULTS:\n' + calc : '') + '\n\nDRAFT:\n' + job.draft.slice(0, 9000)
     const r = await runChain(env, sys, [{ role: 'system', content: sys }, job.msgs[job.msgs.length - 1]], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
     if (r && r.answer && r.answer.length > job.draft.length * 0.4) job.draft = r.answer.replace(LINK, '').trim()
+    job.verified = true
   }
   let a = job.draft || ''
   if (job.videos && job.videos.length && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + job.videos.map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
@@ -928,7 +930,7 @@ export async function botStatsText(env) {
   const fa = n => Number(n || 0).toLocaleString('fa-IR')
   const line = (label, k) => `${label}: امروز ${fa(sum(k, d - 1))} · دیروز ${fa(rows.filter(r => r.k === k && r.d === d - 1).reduce((t, r) => t + r.n, 0))} · ۷ روز ${fa(sum(k, d - 7))} · ۳۰ روز ${fa(sum(k, d - 30))}`
   const tot = k => fa((all.find(x => x.k === k) || {}).n)
-  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy'], ['🎨 عکس ساخته', 'draw']]
+  const kinds = [['🖼 عکس خوانده', 'img'], ['🎤 صدا', 'voice'], ['📄 PDF/Word', 'doc'], ['💻 فایل کد', 'file'], ['📜 لاگ', 'log'], ['📚 درس و کد', 'deep'], ['🛠 سرور و تانل', 'tech'], ['📡 رادار', 'radar'], ['🔎 جستجوی وب', 'web'], ['🌤 آب‌وهوا', 'wx'], ['🔥 واکنش به اسم', 'react'], ['💬 جواب کوتاه', 'ans:casual'], ['📶 گزارش قطعی', 'down'], ['🧠 یادت باشه', 'remember'], ['👍', 'fb+'], ['👎', 'fb-'], ['⏳ صف شلوغ', 'busy'], ['🎨 عکس ساخته', 'draw'], ['✏️ جواب اصلاح‌شده بعد از بررسی', 'fixed']]
   const groups = new Map()
   for (const r of rows) if (r.k.startsWith('g:') && r.d > d - 30) groups.set(r.k.slice(2), (groups.get(r.k.slice(2)) || 0) + r.n)
   const top = await Promise.all([...groups].sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => `   • ${(await grpGet(env, id)).t || id}: ${fa(n)}`))

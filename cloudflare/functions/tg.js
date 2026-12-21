@@ -171,23 +171,38 @@ setJobs(true)
 const JOB_HOSTS = ['https://multiap-files.pages.dev']
 export async function handoff(env, origin, p) {
   const sec = await secretOf(env.TELEGRAM_BOT_TOKEN)
-  for (const h of [...JOB_HOSTS, origin].filter(Boolean)) {
+  for (const h of [origin, ...JOB_HOSTS].filter(Boolean)) {
     try {
-      const r = await fetch(h + '/tg/job', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job': sec }, body: JSON.stringify(p), signal: AbortSignal.timeout(6000) })
+      const r = await fetch(h + '/tg/job', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job': sec }, body: JSON.stringify(p), signal: AbortSignal.timeout(5000) })
       if (r.ok && (await r.text()) === 'queued') return true
-    } catch (e) {}
+      await jobLog(env, 'handoff ' + h + ' ' + r.status)
+    } catch (e) { await jobLog(env, 'handoff ' + h + ' ' + e.message) }
   }
-  await jobHop(env, '', Object.assign(p, { local: true })) // the chain could not be reached: answer here, as well as time allows
   return false
 }
+async function jobLog(env, msg) { try { await env.CODES.put('dbg:job', JSON.stringify({ at: new Date().toISOString(), msg: String(msg).slice(0, 300) }), { expirationTtl: 7 * 86400 }) } catch (e) {} }
+// the second pass: the answer already sent is checked (a real calculator for the numbers) and, when the check
+// changed it, the message is corrected in place (or a corrected copy is sent when it was long)
 export async function jobHop(env, origin, p) {
-  const t0 = Date.now()
-  await tg(env, 'sendChatAction', { chat_id: p.d.chat, action: p.job.img ? 'upload_photo' : 'typing', message_thread_id: p.d.thread || undefined })
-  if (!p.local) p.job.hop = true
-  else delete p.job.hop
-  const a = await runJob(env, p.job, t0, p.phase || 'draft').catch(() => null)
-  if (a && a.next) return handoff(env, origin, { job: a.job, d: p.d, phase: a.next })
-  await deliver(env, p.d, a || { text: p.job.fallback, rows: p.job.rows, md: true })
+  try {
+    const c = p.check, job = { sys: c.sys, msgs: [{ role: 'system', content: c.sys }, ...c.msgs], draft: c.draft, math: c.math, maxTokens: c.maxTokens, rows: p.rows || [], q: '', fallback: c.draft }
+    const a = await runJob(env, job, Date.now(), 'verify')
+    const norm = t => String(t || '').replace(/\s+/g, ' ').trim()
+    if (!a || !a.text || norm(a.text) === norm(c.draft)) return
+    // how different is it? only a real correction is shown (numbers or code changed, or a lot of the text)
+    const nums = t => (norm(t).match(/-?\d+(\.\d+)?/g) || []).join(',')
+    const words = t => new Set(norm(t).toLowerCase().split(' '))
+    const wa = words(a.text), wb = words(c.draft), same = [...wa].filter(w => wb.has(w)).length / Math.max(1, Math.max(wa.size, wb.size))
+    if (nums(a.text) === nums(c.draft) && same > 0.8) return
+    const pieces = mdChunks(a.text)
+    if (pieces.length === 1 && p.d.msg) {
+      const f = mdToTg('✏️ ' + pieces[0])
+      const r = await tg(env, 'editMessageText', { chat_id: p.d.chat, message_id: p.d.msg, text: f.text, entities: f.entities, link_preview_options: { is_disabled: true }, reply_markup: p.rows && p.rows.length ? kb(p.rows, {}) : undefined })
+      if (r && r.ok) return botCount(env, ['fixed'])
+    }
+    await sendAnswer(env, p.d.chat, { text: '✏️ بعد از بررسی دوباره، جواب دقیق‌تر:\n\n' + a.text, md: true }, { replyTo: p.d.msg || p.d.replyTo, thread: p.d.thread })
+    await botCount(env, ['fixed'])
+  } catch (e) { await jobLog(env, 'hop ' + e.message) }
 }
 // an answer into its chat: a drawn picture when one was asked for, otherwise the text (with copy buttons); in a
 // group the answer is remembered and its 👍/👎 kept, in private a «talk to a human» button is added
@@ -213,6 +228,7 @@ export async function deliver(env, d, a) {
   if (!r || !r.ok) r = await sendAnswer(env, d.chat, a, { rows, replyTo: d.replyTo, thread: d.thread })
   if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
   if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo })
+  if (r && r.ok && typeof a === 'object' && a.check && d.origin) await handoff(env, d.origin, { check: a.check, rows, d: { chat: d.chat, msg: mdChunks(a.text).length === 1 ? r.result.message_id : 0, replyTo: d.replyTo, thread: d.thread } })
   return r
 }
 
@@ -673,8 +689,8 @@ export async function onRequestPost(ctx) {
           const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
           const d = { chat: gch, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
-          if (a.job) await handoff(env, new URL(ctx.request.url).origin, { job: a.job, d })
-          else await deliver(env, d, a)
+          d.origin = new URL(ctx.request.url).origin
+          await deliver(env, d, a)
         })())
       }
       return new Response('ok');
@@ -729,8 +745,8 @@ export async function onRequestPost(ctx) {
       if (/^\/botstats\b/.test(text)) { await say(env, chat, (await botStatsText(env)).slice(0, 4000)); return new Response('ok') }
       if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
         const keys = ['OPENAI_KEY', 'DEEPSEEK_KEY', 'GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY', 'GITHUB_MODELS_KEY', 'SAMBANOVA_KEY', 'NVIDIA_KEY', 'HF_TOKEN', 'COHERE_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
-        const v = await kv.get('dbg:vision')
-        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 3000) : 'خطایی ثبت نشده'}`)
+        const v = await kv.get('dbg:vision'), jl = await kv.get('dbg:job')
+        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 2500) : 'خطایی ثبت نشده'}\n\n🔁 بررسی دوباره:\n${jl || 'خطایی ثبت نشده'}`)
         return new Response('ok')
       }
       if (/^\/groups\b/.test(text)) { // every group the bot is in, with members, questions and last activity
@@ -825,8 +841,8 @@ export async function onRequestPost(ctx) {
         if (!a) return
         const d = { chat, replyTo: m.message_id, human: admin && !isAdmin ? m.message_id : 0, en: isEn(lang) }
         await memAdd(chat, who, text)
-        if (a.job) await handoff(env, new URL(ctx.request.url).origin, { job: a.job, d })
-        else { await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true) }
+        d.origin = new URL(ctx.request.url).origin
+        await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
         await factsLearn(env, chat).catch(() => {})
       })())
       return new Response('ok')
