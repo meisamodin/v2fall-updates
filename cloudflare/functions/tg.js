@@ -225,7 +225,7 @@ export async function deliver(env, d, a) {
     const e = await editPhoto(env, a.edit.id, a.edit.how, a.edit.small).catch(() => null)
     const fa = /[\u0600-\u06ff]/.test(a.edit.how || 'ا')
     if (e && e.image) { r = await sendPhoto(e.image, fa ? '✨ اینم ادیتش!' : '✨ Here you go!'); if (r && r.ok) { await botCount(env, ['edit', 'msg']); return r } }
-    return sendAnswer(env, d.chat, e && e.refused ? (fa ? '🙅 این یکی را ادیت نمی‌کنم؛ یه ادیت دیگه بگو.' : '🙅 I won\'t do that edit; try another one.') : (fa ? '😕 الان نتوانستم ادیتش کنم؛ چند دقیقه دیگه دوباره بفرست.' : '😕 I could not edit it right now; try again in a few minutes.'), { replyTo: d.replyTo, thread: d.thread })
+    return sendAnswer(env, d.chat, e && e.refused ? (fa ? '🙅 این یکی را ادیت نمی‌کنم؛ یه ادیت دیگه بگو.' : '🙅 I won\'t do that edit; try another one.') : e && e.quota ? (fa ? '😅 سهمیه‌ی رایگان ادیت عکس امروز تمام شد؛ بعد از ساعت ۳:۳۰ بامداد دوباره بفرست تا ادیتش کنم.' : '😅 Today\'s free photo-edit quota is used up; send it again after 00:00 UTC.') : (fa ? '😕 الان نتوانستم ادیتش کنم؛ چند دقیقه دیگه دوباره بفرست.' : '😕 I could not edit it right now; try again in a few minutes.'), { replyTo: d.replyTo, thread: d.thread })
   }
   if (typeof a === 'object' && a.img) {
     await tg(env, 'sendChatAction', { chat_id: d.chat, action: 'upload_photo', message_thread_id: d.thread || undefined })

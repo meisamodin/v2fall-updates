@@ -1247,6 +1247,8 @@ export async function editPhoto(env, fileId, how, smallId) {
     }
   } else errs.push('no Workers AI')
   await log()
+  // every model said «quota used up»: tell them when it comes back instead of «try in a few minutes»
+  if (errs.length && errs.every(e => /4006|429|quota|neurons/i.test(e))) return { quota: true }
   return null
 }
 
