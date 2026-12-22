@@ -62,7 +62,11 @@ async function readChannel(name) {
     if (!id) continue
     const tm = part.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/)
     const text = tm ? tm[1].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim() : ''
-    const ph = (part.match(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
+    // the post's pictures and clips (an album has several); a clip too big for the web page has no file and is left out
+    const pics = [...part.matchAll(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/g)].map(x => ({ t: 'photo', u: x[1] }))
+    const vids = [...part.matchAll(/<video[^>]*src="(https:[^"]+)"/g)].map(x => ({ t: 'video', u: x[1].replace(/&amp;/g, '&') }))
+    const md = pics.concat(vids).slice(0, 10)
+    const ph = md.length > 1 || (md[0] && md[0].t === 'video') ? md : md[0] ? md[0].u : ''
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
     const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
     const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
@@ -136,6 +140,13 @@ const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { day:
 async function publish(env, c, text, ph) {
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
   const body = text + (c.sign ? '\n\n' + c.sign : '')
+  // ph: a photo (URL or file id), or a list of pictures and clips (an album, a clip)
+  if (Array.isArray(ph) && ph.length) {
+    const cap = body.length <= 1024
+    if (ph.length === 1) { const x = ph[0], r = await call(env, x.t === 'video' ? 'sendVideo' : x.t === 'animation' ? 'sendAnimation' : 'sendPhoto', Object.assign({ chat_id: c.to, caption: cap ? body : undefined, supports_streaming: x.t === 'video' || undefined }, { [x.t === 'video' ? 'video' : x.t === 'animation' ? 'animation' : 'photo']: x.u })); if (r && r.ok) { if (!cap) return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } }); return r } }
+    else { const r = await call(env, 'sendMediaGroup', { chat_id: c.to, media: ph.slice(0, 10).map((x, i) => Object.assign({ type: x.t === 'video' ? 'video' : 'photo', media: x.u }, i === 0 && cap ? { caption: body } : {})) }); if (r && r.ok) { if (!cap) return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } }); return { ok: true, result: (r.result || [])[0] } } }
+    const first = ph.find(x => x.t === 'photo'); ph = first ? first.u : '' // a clip that would not go: the picture, or the text alone
+  }
   if (ph) { const r = await call(env, 'sendPhoto', { chat_id: c.to, photo: ph, caption: body.slice(0, 1024) }); if (r && r.ok) return r }
   return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
 }
@@ -252,7 +263,7 @@ export async function feedCron(env) {
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
       await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
-      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
+      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
       sent++
     }
   }
@@ -297,7 +308,7 @@ export async function feedForward(env, m) {
   if (!m.forward_origin || !(m.text || m.caption)) return false
   const c = await cfgGet(env)
   if (!c.to) return false
-  const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : ''
+  const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : m.video ? [{ t: 'video', u: m.video.file_id }] : m.animation ? [{ t: 'animation', u: m.animation.file_id }] : ''
   const o = m.forward_origin, from = (o.chat && o.chat.username) || (o.sender_chat && o.sender_chat.username) || ''
   await FS(env).put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const ad = AD.test(m.text || m.caption || ''), sx = SEX.test(m.text || m.caption || ''), cp = COPY.test(m.text || m.caption || ''), pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
