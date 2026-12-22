@@ -17,6 +17,7 @@ import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
+import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { partyCmd, partyCb, partyWord, PARTY_CMDS, wordleStart, wordleGuess, ALERT_Q } from '../lib/gparty.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
@@ -418,7 +419,7 @@ export async function onRequestPost(ctx) {
     {
       const chatType = (u.message && u.message.chat && u.message.chat.type) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.type) || '';
       const chatId = (u.message && u.message.chat.id) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.id);
-      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.message && /^\/start\s+wdl_/.test(u.message.text || '')) && !(u.callback_query && /^(hk|qa|gx|gq|hp|pf):/.test(u.callback_query.data || '')) && !(u.message && u.message.text && !u.message.text.startsWith('/') && (await kv.get('jrq:' + from.id) || await kv.get('anw:' + from.id) || await kv.get('wdl:' + from.id + ':' + new Date(Date.now() + 3.5 * 3600e3).toISOString().slice(0, 10))))) { // join-request answers and anonymous messages are not stopped either // a Hokm player's cards are never stopped mid-game
+      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.message && /^\/start\s+wdl_/.test(u.message.text || '')) && !(u.callback_query && /^(hk|qa|gx|gq|hp|pf|gt):/.test(u.callback_query.data || '')) && !(u.message && u.message.text && !u.message.text.startsWith('/') && (await kv.get('jrq:' + from.id) || await kv.get('anw:' + from.id) || await kv.get('wdl:' + from.id + ':' + new Date(Date.now() + 3.5 * 3600e3).toISOString().slice(0, 10))))) { // join-request answers and anonymous messages are not stopped either // a Hokm player's cards are never stopped mid-game
         const recheck = u.callback_query && u.callback_query.data === 'jchk';
         if (recheck || !(await kv.get('tgm:' + from.id))) {
           const ok = await isMember(env, from.id);
@@ -441,6 +442,7 @@ export async function onRequestPost(ctx) {
       if (await funCb(gctx, c)) return new Response('ok') // text games (gfun.js)
       if (await moreCb(gctx, c)) return new Response('ok') // announcements, players wanted (gmore.js)
       if (await partyCb(gctx, c)) return new Response('ok') // mafia, spy, truth or dare, wordle (gparty.js)
+      if (await toolCb(gctx, c)) return new Response('ok') // the toolbox (gtools.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -488,6 +490,7 @@ export async function onRequestPost(ctx) {
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await feedCb(env, c)) return new Response('ok') // the owner's channel feed (feed.js)
       if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
+      if (/^gt:/.test(c.data || '') && await toolCb(gctx, c)) return new Response('ok') // the toolbox in private (gtools.js)
       if (/^pf:/.test(c.data || '') && await partyCb(gctx, c)) return new Response('ok') // mafia night actions in private (gparty.js)
       if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
       await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
@@ -693,6 +696,7 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      if (TOOL_CMDS.includes(cmd) || (mentioned && TOOL_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { if (await toolCmd(gctx, gm, TOOL_CMDS.includes(cmd) ? cmd : 'toolbox', cm ? cm[3] || '' : '')) return new Response('ok') } // the toolbox (gtools.js)
       { // party games and price alerts (gparty.js)
         const pw = mentioned ? partyWord(gt.replace(/@v2fallbot/ig, '')) : ''
         if (PARTY_CMDS.includes(cmd) || pw) { if (await partyCmd(gctx, gm, pw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') }
@@ -792,6 +796,7 @@ export async function onRequestPost(ctx) {
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
+      if (TOOL_CMDS.includes(qc) || TOOL_WORD.test(qt.trim())) { await toolCmd(gctx, m, TOOL_CMDS.includes(qc) ? qc : 'toolbox', qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(TOOL_WORD, '')); return new Response('ok'); } // the toolbox (gtools.js)
       if (PARTY_CMDS.includes(qc)) { await partyCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (qt && !qt.startsWith('/') && await wordleGuess(env, m)) return new Response('ok');
       if (qt && !qt.startsWith('/') && ALERT_Q.test(qt)) { await partyCmd(gctx, m, 'alert', qt); return new Response('ok'); }
