@@ -15,6 +15,15 @@ async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(awai
 const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'جالب', tech: 'فناوری' }
 
+// the public channels of a shared folder link (t.me/addlist/…), when its web page lists them
+async function folderChannels(link) {
+  const slug = (link.match(/addlist\/([\w-]+)/) || [])[1]
+  if (!slug) return []
+  const h = await (await fetch('https://t.me/addlist/' + slug, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })).text()
+  const out = new Set()
+  for (const m of h.matchAll(/(?:href="https?:\/\/t\.me\/|tg:\/\/resolve\?domain=)([A-Za-z]\w{3,31})["&]/g)) if (!/^(addlist|share|joinchat|s|iv|proxy|socks)$/i.test(m[1])) out.add(m[1])
+  return [...out]
+}
 // the newest posts of a public channel, from its web page
 async function readChannel(name) {
   const r = await fetch(`https://t.me/s/${name}`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })
@@ -84,10 +93,14 @@ export async function feedCron(env) {
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
   let sent = +(await env.CODES.get(sentKey)) || 0
   const admin = env.TELEGRAM_ADMIN_ID
-  for (const s of c.src) {
+  // many channels (a whole folder): read up to 8 per run, in turn, all at once
+  const rr = (+(await env.CODES.get('feed:rr')) || 0) % c.src.length, pick = []
+  for (let i = 0; i < Math.min(8, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
+  await env.CODES.put('feed:rr', String((rr + pick.length) % c.src.length))
+  const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
+  for (const [si, s] of pick.entries()) {
     if (sent >= c.rate) break
-    let posts = []
-    try { posts = await readChannel(s.name) } catch (e) { continue }
+    const posts = pages[si]
     if (!posts.length) continue
     const lk = 'feed:last:' + s.name, last = +(await env.CODES.get(lk)) || 0
     const top = Math.max(...posts.map(p => p.id))
@@ -155,11 +168,17 @@ export async function feedCmd(env, chat, arg) {
   if (sub === 'sign') { c.sign = r.replace(/\\n/g, '\n').slice(0, 300); await cfgSave(env, c); await say(env, chat, '✍️ امضا: ' + (c.sign ? '\n' + esc(c.sign) : 'بدون امضا')); return }
   if (sub === 'add') { // one or several channels: /feed add @a @b t.me/c sport ورزش
     const toks = r.trim().split(/\s+/).filter(Boolean), names = [], rest = []
-    for (const t of toks) { const h = t.match(/^(?:@|(?:https?:\/\/)?t\.me\/(?:s\/)?)([A-Za-z]\w{3,31})\/?$/); if (h) names.push(h[1]); else rest.push(t) }
+    for (const t of toks.filter(t => /t\.me\/addlist\//.test(t))) { const l = await folderChannels(t).catch(() => []); if (!l.length) { await say(env, chat, '❗️ تلگرام کانال‌های این لینک پوشه را به ربات نشان نمی‌دهد.\nیوزرنیم‌ها را یک‌جا بفرست (هر تعداد، با فاصله یا هر کدام در یک خط):\n<code>/feed add @a @b @c …</code>'); return } toks.push(...l.map(x => '@' + x)) }
+    for (const t of toks.filter(t => !/addlist/.test(t))) { const h = t.match(/^(?:@|(?:https?:\/\/)?t\.me\/(?:s\/)?)([A-Za-z]\w{3,31})\/?$/); if (h) names.push(h[1]); else rest.push(t) }
     if (!names.length && rest[0] && /^[A-Za-z]\w{3,31}$/.test(rest[0]) && !TOPIC[rest[0]]) names.push(rest.shift())
     if (!names.length) { await say(env, chat, '❗️ یوزرنیم واقعی کانال رو بذار (با حروف انگلیسی)، مثلاً:\n<code>/feed add @varzesh3 sport</code>\n<code>/feed add @farsna @isna_ir news</code>\nیا لینکش: <code>/feed add t.me/varzesh3 sport</code>\n\nموضوع‌ها: news · sport · price · fun · tech'); return }
     const topic = rest[0] && TOPIC[rest[0]] ? rest.shift() : 'news', label = rest.join(' ').slice(0, 30), done = [], bad = []
-    for (const nm of names.slice(0, 10)) { const posts = await readChannel(nm).catch(() => []); if (!posts.length) { bad.push(nm); continue } c.src = c.src.filter(x => x.name.toLowerCase() !== nm.toLowerCase()).concat({ name: nm, topic, label: label || nm }).slice(0, 25); done.push(nm) }
+    const uniq = [...new Set(names.map(x => x.toLowerCase()))].slice(0, 60)
+    for (let i = 0; i < uniq.length; i += 12) { // checked 12 at a time
+      const part = uniq.slice(i, i + 12), got = await Promise.all(part.map(nm => readChannel(nm).catch(() => [])))
+      part.forEach((nm, j) => { if (!got[j].length) { bad.push(nm); return } c.src = c.src.filter(x => x.name.toLowerCase() !== nm).concat({ name: nm, topic, label: label || nm }); done.push(nm) })
+    }
+    c.src = c.src.slice(-60)
     if (done.length) await cfgSave(env, c)
     await say(env, chat, (done.length ? `➕ اضافه شد: ${done.map(x => '@' + esc(x)).join(' ')} (${esc(TOPIC[topic] || topic)})؛ از پست‌های تازه شروع می‌کنم.` : '') + (bad.length ? `\n❗️ خوانده نشد: ${bad.map(x => '@' + esc(x)).join(' ')} (کانال باید عمومی باشد).` : '')); return }
   if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }
