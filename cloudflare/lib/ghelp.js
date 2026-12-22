@@ -6,6 +6,7 @@
 // Settings per group in KV gh:<chat>; notes in ghn:<chat>; warnings in ghw:<chat>:<uid>.
 import { isAdmin, groupAdmins } from './groupbot.js'
 import { later } from './games.js'
+import { punRec, punDM, lastReason, MOD_OK, MOD_HELP } from './gmod.js'
 
 const fa = n => Number(n).toLocaleString('fa-IR')
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -35,11 +36,21 @@ export async function ghGet(env, chat) {
 export const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
 const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie
 
-const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', foreign: '🈲 خط‌های خارجی (چینی، روسی…)', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات' }
+const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', foreign: '🈲 خط‌های خارجی (چینی، روسی…)', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات', channel: '📢 پیام به اسم کانال', story: '📖 استوری' }
+// /linkallow: when links are locked, these sites still go through (every link in the message must be one of them)
+function linkOk(s, t, m) {
+  const ok = s.linkok || []
+  if (!ok.length) return false
+  const urls = (t.match(/(https?:\/\/[^\s]+|www\.[^\s]+|t\.me\/[^\s]+)/gi) || []).concat((m.entities || m.caption_entities || []).filter(e => e.type === 'text_link').map(e => e.url))
+  if (!urls.length) return false
+  return urls.every(u => { const h = String(u).replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].toLowerCase(); return ok.some(d => h === d || h.endsWith('.' + d)) })
+}
 function lockHit(s, m) {
   const L = s.locks, t = String(m.text || m.caption || '')
+  if (L.channel && m.sender_chat && m.sender_chat.type === 'channel' && !m.is_automatic_forward && m.sender_chat.id !== m.chat.id) return 'channel' // someone writing as their channel (not the linked channel's posts)
+  if (L.story && m.story) return 'story'
   if (L.fwd && (m.forward_origin || m.forward_from || m.forward_from_chat)) return 'fwd'
-  if (L.link && (/(https?:\/\/|www\.|t\.me\/|telegram\.me\/)/i.test(t) || (m.entities || m.caption_entities || []).some(e => e.type === 'url' || e.type === 'text_link'))) return 'link'
+  if (L.link && !linkOk(s, t, m) && (/(https?:\/\/|www\.|t\.me\/|telegram\.me\/)/i.test(t) || (m.entities || m.caption_entities || []).some(e => e.type === 'url' || e.type === 'text_link'))) return 'link'
   if (L.media && (m.photo || m.video)) return 'media'
   if (L.sticker && m.sticker) return 'sticker'
   if (L.gif && m.animation) return 'gif'
@@ -368,7 +379,7 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 /captcha on|off [دقیقه] — عضو تازه تا جواب یک جمع ساده را ندهد نمی‌تواند پیام بدهد
 
 <b>محافظت</b>
-/lock link|fwd|media|sticker|gif|voice|doc|bots   /unlock …   /locks
+/lock link|fwd|media|sticker|gif|voice|doc|bots|channel|story   /unlock …   /locks
 /antiflood on|off [تعداد] [ثانیه] [mute|kick|ban|warn]
 /night on ۰ ۷ | off — حالت شب (ساعت تهران)
 /cleanservice on|off — پاک کردن پیام «عضو شد / رفت»
@@ -393,6 +404,8 @@ export function panel(s, pre = 'gh:') {
   const ks = Object.keys(LOCKS)
   for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B((s.locks[k] ? '🔒 ' : '🔓 ') + LOCKS[k], pre + 'l:' + k, s.locks[k] ? 'danger' : undefined)))
   rows.push([3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, pre + 'w:' + n, s.warn.max === n ? 'success' : undefined)).concat(['mute', 'kick', 'ban'].map(a => B({ mute: '🔇', kick: '👢', ban: '⛔️' }[a], pre + 'wa:' + a, s.warn.act === a ? 'success' : undefined))))
+  rows.push([B(on(s.nsfw) + ' 🔞 فیلتر مستهجن', pre + 't:nsfw'), B(on(s.unpinch) + ' 📢 پین کانال', pre + 't:unpinch')])
+  rows.push([B(on(s.checks && s.checks.user) + ' 🪪 یوزرنیم اجباری', pre + 't:chku'), B(on(s.checks && s.checks.photo) + ' 🖼 عکس پروفایل اجباری', pre + 't:chkp')])
   rows.push([B('📖 راهنمای دستورها', pre + 'help')])
   return { text, rows }
 }
@@ -408,11 +421,11 @@ export async function ghCmd(ctx, m, cmd, arg) {
   if (cmd === 'notes') { const n = Object.keys(await notesGet(env, chat)); await say(env, chat, n.length ? '📝 یادداشت‌ها (بنویس #اسم):\n' + n.map(x => '#' + esc(x)).join('  ') : 'یادداشتی نیست. (ادمین‌ها: /save اسم متن)'); return true }
   if (cmd === 'filters') { const f = Object.keys(s.filters); await say(env, chat, f.length ? '🔍 فیلترها:\n' + f.map(esc).join('، ') : 'فیلتری نیست. (ادمین‌ها: /filter کلمه جواب)'); return true }
   if (cmd === 'admins') { const r = await call(env, 'getChatAdministrators', { chat_id: chat }); const l = r && r.ok ? r.result.filter(x => !x.user.is_bot && !x.is_anonymous) : []; await say(env, chat, '👮 ادمین‌ها:\n' + (l.map(x => (x.status === 'creator' ? '👑 ' : '• ') + esc(nm(x.user))).join('\n') || '—')); return true }
-  if (cmd === 'ghelp') { await say(env, chat, HELP); return true }
+  if (cmd === 'ghelp') { await say(env, chat, HELP + '\n\n' + MOD_HELP); return true }
   if (cmd === 'locks') { const l = Object.keys(LOCKS).filter(k => s.locks[k]); await say(env, chat, l.length ? '🔒 قفل‌ها: ' + l.map(k => LOCKS[k]).join('، ') : '🔓 هیچ قفلی روشن نیست.'); return true }
   if (cmd === 'warns' && !m.reply_to_message) { await say(env, chat, `⚠️ تو ${fa(+(await env.CODES.get(`ghw:${chat}:${u.id}`)) || 0)} اخطار داری (از ${fa(s.warn.max)}).`); return true }
   // admins only
-  const isA = u.id === ANON || (m.sender_chat && m.sender_chat.id === chat) || await isAdmin(env, chat, u.id)
+  const isA = u.id === ANON || (m.sender_chat && m.sender_chat.id === chat) || await isAdmin(env, chat, u.id) || (MOD_OK.has(cmd) && (s.mods || []).includes(u.id)) // bot moderators (gmod.js)
   if (!isA) { if (cmd !== 'info') { await sayTmp(ctx, chat, 'این دستور مال ادمین‌هاست 🙂', 15000); return true } }
   if (ctx.waitUntil) ctx.waitUntil(rememberAdmin(env, u.id, chat, m.chat.title || '').catch(() => {}))
   const [tu, rest] = target(m, arg)
@@ -422,13 +435,20 @@ export async function ghCmd(ctx, m, cmd, arg) {
     case 'panel': case 'manage': { const v = panel(s); await say(env, chat, v.text, v.rows); return true }
     case 'ban': case 'mute': {
       if (!tu) { await need(); return true }
-      const sec = parseDur(rest), r = await act(env, chat, tu.id, cmd, sec)
+      const sec = parseDur(rest), r = await act(env, chat, tu.id, cmd, sec), reason = rest.replace(/^\s*[\d۰-۹]+\s*\S*/, '').trim()
+      if (!why(r)) { await punRec(env, chat, tu.id, cmd, reason, u, sec); await punDM(env, tu.id, m.chat.title, cmd, reason, sec) } // the reason is kept and told to the person (gmod.js)
       if (!why(r)) { await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} (<code>${tu.id}</code>)${sec ? ' برای ' + durFa(sec) : ''} — از طرف ${esc(by)}`); await modRec(env, chat, u, cmd); if (cmd === 'ban' && /اسپم|تبلیغ|spam|scam|کلاهبردار/i.test(rest)) await netAdd(env, tu.id, chat, rest) }
       await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}${sec ? ` برای ${durFa(sec)}` : ''}` + (rest.replace(/^\s*[\d۰-۹]+\s*\S*/, '').trim() ? `\nدلیل: ${esc(rest.replace(/^\s*[\d۰-۹]+\s*\S*/, '').trim())}` : ''), why(r) ? null : [[B(cmd === 'ban' ? '✅ رفع بن' : '🔊 رفع سکوت', `gh:un:${cmd}:${tu.id}`, 'success')]])
       return true
     }
-    case 'unban': case 'unmute': case 'kick': { if (!tu) { await need(); return true }; const r = await act(env, chat, tu.id, cmd); if (!why(r)) { await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} — از طرف ${esc(by)}`); await modRec(env, chat, u, cmd) } await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}`); return true }
-    case 'warn': { if (!tu) { await need(); return true }; if (await isAdmin(env, chat, tu.id)) { await say(env, chat, 'به ادمین‌ها اخطار نمی‌شود 🙂'); return true } await warn(ctx, chat, tu, s, rest, by); await modRec(env, chat, u, 'warn'); return true }
+    case 'unban': case 'unmute': case 'kick': {
+      if (!tu) { await need(); return true }
+      const before = cmd === 'kick' ? '' : await lastReason(env, chat, tu.id, cmd === 'unban' ? 'ban' : 'mute'), r = await act(env, chat, tu.id, cmd)
+      if (!why(r)) { await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} — از طرف ${esc(by)}`); await modRec(env, chat, u, cmd); await punRec(env, chat, tu.id, cmd, rest, u, 0); if (cmd === 'kick') await punDM(env, tu.id, m.chat.title, 'kick', rest, 0) }
+      await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}` + (cmd === 'kick' && rest ? `\n📝 دلیل: ${esc(rest)}` : '') + (before ? `\n(دلیل ${cmd === 'unban' ? 'بن' : 'سکوت'} قبلی: ${esc(before)})` : ''))
+      return true
+    }
+    case 'warn': { if (!tu) { await need(); return true }; if (await isAdmin(env, chat, tu.id)) { await say(env, chat, 'به ادمین‌ها اخطار نمی‌شود 🙂'); return true } await warn(ctx, chat, tu, s, rest, by); await modRec(env, chat, u, 'warn'); await punRec(env, chat, tu.id, 'warn', rest, u, 0); await punDM(env, tu.id, m.chat.title, 'warn', rest, 0); return true }
     case 'unwarn': { if (!tu) { await need(); return true }; const n = await warnAdd(env, chat, tu.id, -1); await say(env, chat, `↩️ یک اخطار ${link(tu)} برداشته شد (${fa(n)} از ${fa(s.warn.max)}).`); return true }
     case 'resetwarns': { if (!tu) { await need(); return true }; await env.CODES.delete(`ghw:${chat}:${tu.id}`); await say(env, chat, `🧽 اخطارهای ${link(tu)} پاک شد.`); return true }
     case 'warns': { if (!tu) { await need(); return true }; await say(env, chat, `⚠️ ${link(tu)}: ${fa(+(await env.CODES.get(`ghw:${chat}:${tu.id}`)) || 0)} اخطار از ${fa(s.warn.max)}`); return true }
@@ -556,11 +576,11 @@ export async function ghCb(ctx, c) {
   }
   if (p[1] === 'rules') { const s = await ghGet(env, chat); await ans((s.rules || 'قانونی ثبت نشده.').slice(0, 190), true); return true }
   if (!(await isAdmin(env, chat, uid))) { await ans('فقط ادمین‌ها.', true); return true }
-  if (p[1] === 'help') { await ans(); await say(env, here, HELP); return true }
+  if (p[1] === 'help') { await ans(); await say(env, here, HELP + '\n\n' + MOD_HELP); return true }
   if (p[1] === 'uw') { const n = await warnAdd(env, chat, +p[2], -1); await ans(`اخطار برداشته شد (${fa(n)})`); await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   if (p[1] === 'un') { const r = await act(env, chat, +p[3], p[2] === 'ban' ? 'unban' : 'unmute'); await ans(why(r) || (p[2] === 'ban' ? '✅ رفع بن شد' : '🔊 رفع سکوت شد'), !!why(r)); if (!why(r)) await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   const s = await ghGet(env, chat)
-  if (p[1] === 't') { const k = p[2]; if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return true } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
+  if (p[1] === 't') { const k = p[2]; if (k === 'nsfw') s.nsfw = !s.nsfw; else if (k === 'unpinch') s.unpinch = !s.unpinch; else if (k === 'chku') s.checks = Object.assign({}, s.checks, { user: !(s.checks && s.checks.user) }); else if (k === 'chkp') s.checks = Object.assign({}, s.checks, { photo: !(s.checks && s.checks.photo) }); else if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return true } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
   else if (p[1] === 'l' && LOCKS[p[2]]) s.locks[p[2]] = !s.locks[p[2]]
   else if (p[1] === 'w') s.warn.max = +p[2] || 3
   else if (p[1] === 'wa' && ['mute', 'kick', 'ban'].includes(p[2])) s.warn.act = p[2]

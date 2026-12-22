@@ -51,14 +51,19 @@ const SEC = {
 💤 /inactive (یا 60 و 90): اعضایی که مدتی چیزی ننوشته‌اند، با دکمه‌ی اخراج
 روی پیام کسی ریپلای کن (یا فارسی بنویس):
 • /ban «بن ۲ روز» · /unban
-• /mute «سکوت ۱۰ دقیقه» · /unmute «آزاد»
+• /mute «سکوت ۲ ساعت فحش داد» (دلیل ثبت و به خودش هم گفته می‌شود) · /unmute «آزاد» یا «رفع سکوت»
+• /why «چرا»: دلیل سکوت یا بن · /history «سابقه»
+• «سکوت و پاک» /dmute /dban: پیامش هم پاک می‌شود · /smute /sban بی‌صدا
+• /nomedia «بدون رسانه» · /lockgroup «بستن گروه ۲ ساعت» · /unlockgroup
+• /mod «مدیر کردن»: مدیر ربات بدون ادمینی تلگرام · /checks · /maxlen
+• /addcmd دستور شخصی · /magic استیکر جادویی · /linkallow لینک مجاز · /autodel پاک شدن خودکار · /nsfw فیلتر مستهجن · /tagme خبر منشن در پیوی
 • /kick «اخراج» · /warn «اخطار» (۳ اخطار = سکوت، اخراج یا بن؛ /setwarn)
 • /del «پاک» · /purge پاک کردن یک‌جا · /pin «پین»
 • /info «اطلاعات» · /id «آیدی» · /admins
 • /approve «معاف»: قفل‌ها و فیلترها رویش اثر ندارد
 • /setlog: گزارش همه‌ی کارهای مدیریتی در پی‌وی تو
 همه‌ی دستورها: /ghelp`],
-  protect: ['🔒 محافظت از گروه', `• /lock link · fwd · mention · media · sticker · gif · voice · doc · finglish · other · bots (/unlock، /locks)
+  protect: ['🔒 محافظت از گروه', `• /lock link · fwd · mention · media · sticker · gif · voice · doc · finglish · other · bots · channel · story (/unlock، /locks)
 • /antiflood on ۶ ۸ mute: پیام پشت‌سرهم
 • /night on ۰ ۷: حالت شب (ساعت تهران)
 • /captcha on ۳: عضو تازه تا جواب یک جمع ساده را ندهد نمی‌تواند پیام بدهد

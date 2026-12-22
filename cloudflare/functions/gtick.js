@@ -9,6 +9,7 @@ import { feedCron } from '../lib/feed.js'
 import { partyTick, alertCron } from '../lib/gparty.js'
 import { oops, healthClean, withKV, kvBack } from '../lib/health.js'
 import { clubCron } from '../lib/gclub.js'
+import { modCron } from '../lib/gmod.js'
 
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
@@ -26,6 +27,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(alertCron(env).catch(e => oops(env, 'alertCron', e)))
     ctx.waitUntil(healthClean(env))
     ctx.waitUntil(clubCron(env).catch(e => oops(env, 'clubCron', e)))
+    ctx.waitUntil(modCron(env).catch(e => oops(env, 'modCron', e)))
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     return new Response('ok')
   }

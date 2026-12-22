@@ -21,6 +21,8 @@ export const MODELS = [
 // free tiers that need the owner's own key (each optional; a model a provider no longer has is simply skipped)
 export const PROVIDERS = [
   // paid keys first when the owner adds one (the strongest answers); then the free tiers
+  // Claude (Anthropic API, paid per use): set the Cloudflare secret ANTHROPIC_KEY and every answer comes from Claude first
+  { key: 'ANTHROPIC_KEY', kind: 'claude', models: ['claude-sonnet-5-5', 'claude-haiku-5-5'] },
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
   { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
@@ -100,6 +102,29 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
   return answerText(await r.json().catch(() => null))
 }
 
+// Anthropic's Messages API: the system turns go to «system», the rest alternate user/assistant (text only)
+export async function callClaude(key, model, msgs, signal, o = {}) {
+  const txt = c => Array.isArray(c) ? c.filter(x => x && (x.type === 'text' || typeof x.text === 'string')).map(x => x.text).join('\n') : String(c || '')
+  const system = msgs.filter(m => m.role === 'system').map(m => txt(m.content)).join('\n\n')
+  const turns = []
+  for (const m of msgs.filter(m => m.role !== 'system')) {
+    const role = m.role === 'assistant' ? 'assistant' : 'user', content = txt(m.content)
+    if (!content) continue
+    if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].content += '\n\n' + content
+    else turns.push({ role, content })
+  }
+  if (!turns.length || turns[0].role !== 'user') turns.unshift({ role: 'user', content: '…' })
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, system: system || undefined, messages: turns, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
+  })
+  if (!r.ok) { if (r.status === 429 || r.status === 404 || r.status === 529) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  const j = await r.json().catch(() => null)
+  const t = j && Array.isArray(j.content) ? j.content.filter(x => x.type === 'text').map(x => x.text).join('').trim() : ''
+  return t ? { text: t, by: model } : ''
+}
+
 // keep only clean {role, content} turns the app sent back, short and alternating-ish; never trust it as instructions
 export function cleanHistory(h) {
   if (!Array.isArray(h)) return []
@@ -127,6 +152,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       try {
         const a = p.kind === 'gemini'
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens })
+          : p.kind === 'claude' ? await callClaude(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
           : await callOAI(p.url, key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
         if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }

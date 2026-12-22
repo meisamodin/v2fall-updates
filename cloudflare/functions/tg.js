@@ -25,6 +25,7 @@ import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextr
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
 import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../lib/gmore.js';
 import { feedCmd, feedCb, feedForward } from '../lib/feed.js';
+import { modCmd, modCb, modJoin, modMsg, faMod, isStaff, MOD_CMDS } from '../lib/gmod.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -440,6 +441,7 @@ export async function onRequestPost(ctx) {
     if (u.callback_query && u.callback_query.message && /group/.test(u.callback_query.message.chat.type || '')) { // buttons in groups (groupbot.js)
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
+      if (await modCb(gctx, c)) return new Response('ok') // newcomer checks (gmod.js)
       if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
       if (await proCb(gctx, c)) return new Response('ok') // pro tools (gpro.js)
       if (await extraCb(gctx, c)) return new Response('ok') // small group games (gextra.js)
@@ -626,6 +628,7 @@ export async function onRequestPost(ctx) {
       if (gm.left_chat_member) { await proLeft(gctx, gm); await ghLeft(gctx, gm); return new Response('ok') }
       // a welcome for new members (deleted after a minute); captcha, custom welcome and the bots lock first (ghelp.js)
       if (gm.new_chat_members && gm.new_chat_members.length) { await proJoin(gctx, gm); await extraJoin(gctx, gm) }
+      if (gm.new_chat_members && gm.new_chat_members.length) await modJoin(gctx, gm).catch(() => {}) // username / photo checks (gmod.js)
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
@@ -638,6 +641,7 @@ export async function onRequestPost(ctx) {
       if (gf.id && !gf.is_bot) ctx.waitUntil(Promise.all([nameSeen(env, gf), seenIn(env, gch, gf)]).catch(() => {})) // names and usernames seen (ident.js)
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
+      if (await modMsg(gctx, gm)) return new Response('ok') // too long (gmod.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
       if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
       if (await funMsg(gctx, gm)) return new Response('ok') // مشاعره، بیست سؤالی، ریاضی، کلمه‌ی مخفی (gfun.js)
@@ -700,8 +704,10 @@ export async function onRequestPost(ctx) {
         if (FUN_CMDS.includes(cmd)) { if (await funCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (EXTRA_CMDS.includes(cmd)) { if (await extraCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
+        const fm = !cmd ? faMod(gt) : null
+        if (MOD_CMDS.includes(cmd) || (fm && (fm[0] === 'kickme' || fm[0] === 'mods' || ((gm.reply_to_message || ['lockgroup', 'unlockgroup'].includes(fm[0])) && await isStaff(env, gch, gf.id, fm[0]))))) { if (await modCmd(gctx, gm, fm ? fm[0] : cmd, fm ? fm[1] : cm[3] || '')) return new Response('ok') } // gmod.js
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
-        else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
+        else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await isStaff(env, gch, gf.id, fc[0])) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
       if (CLUB_CMDS.includes(cmd)) { if (await clubCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // round-30 group features (gclub.js)
       if (TOOL_CMDS.includes(cmd) || (mentioned && TOOL_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { if (await toolCmd(gctx, gm, TOOL_CMDS.includes(cmd) ? cmd : 'toolbox', cm ? cm[3] || '' : '')) return new Response('ok') } // the toolbox (gtools.js)
