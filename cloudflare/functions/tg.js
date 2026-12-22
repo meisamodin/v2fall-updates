@@ -11,7 +11,7 @@ import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
-import { gameCmd, gameCb, GAME_CMDS, GAME_WORD } from '../lib/games.js';
+import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -347,6 +347,7 @@ export async function onRequestPost(ctx) {
   if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secretOf(env.TELEGRAM_BOT_TOKEN)) return new Response('no', { status: 403 });
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
+  const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
   const from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
   const pref = from.id ? await kv.get('tgl:' + from.id) : null;
   const lang = pref || 'fa';
@@ -391,7 +392,7 @@ export async function onRequestPost(ctx) {
     {
       const chatType = (u.message && u.message.chat && u.message.chat.type) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.type) || '';
       const chatId = (u.message && u.message.chat.id) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.id);
-      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.callback_query && /^hk:/.test(u.callback_query.data || ''))) { // a Hokm player's cards are never stopped mid-game
+      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.callback_query && /^(hk|qa):/.test(u.callback_query.data || ''))) { // a Hokm player's cards are never stopped mid-game
         const recheck = u.callback_query && u.callback_query.data === 'jchk';
         if (recheck || !(await kv.get('tgm:' + from.id))) {
           const ok = await isMember(env, from.id);
@@ -407,7 +408,7 @@ export async function onRequestPost(ctx) {
     }
     if (u.callback_query && u.callback_query.message && /group/.test(u.callback_query.message.chat.type || '')) { // buttons in groups (groupbot.js)
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
-      if (await gameCb({ env, tg, isAdmin: gIsAdmin }, c)) return new Response('ok') // games (games.js)
+      if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
         await personNote(env, c.from.id, '', { op: a })
@@ -451,7 +452,7 @@ export async function onRequestPost(ctx) {
     }
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
-      if (/^hk:/.test(c.data || '') && await gameCb({ env, tg, isAdmin: gIsAdmin }, c)) return new Response('ok') // Hokm cards in private
+      if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
       await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
       if (/^gans:-?\d{1,16}:\d{1,10}$/.test(c.data)) {
         const [, g, mid] = c.data.split(':')
@@ -634,7 +635,7 @@ export async function onRequestPost(ctx) {
       const cmd = cm ? cm[1].toLowerCase() : ''
       const mentioned = /@v2fallbot/i.test(gt)
       if (GAME_CMDS.includes(cmd) || (mentioned && GAME_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { // games (games.js)
-        if (await gameCmd({ env, tg, isAdmin: gIsAdmin }, gm, GAME_CMDS.includes(cmd) ? cmd : 'games', cm ? cm[3] || '' : '')) return new Response('ok')
+        if (await gameCmd(gctx, gm, GAME_CMDS.includes(cmd) ? cmd : 'games', cm ? cm[3] || '' : '')) return new Response('ok')
       }
       const radarQ = cmd === 'radar' || cmd === 'qat' || cmd === 'status' ? (cm[3] || '') : (mentioned ? gt.replace(/@v2fallbot/i, '').trim() : null)
       const opHit = radarQ != null && AL_OPS.find(x => radarQ && (ISP[x] || []).some(n => String(n).toLowerCase() === radarQ.toLowerCase()))
@@ -724,6 +725,12 @@ export async function onRequestPost(ctx) {
       return new Response('ok');
     }
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
+    { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
+      const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
+      if (qc === 'addq' || /^\/start\s+addq\b/.test(qt)) { await addqStart(gctx, m.chat.id, m.from.id); return new Response('ok'); }
+      if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
+      if (await addqText(gctx, m)) return new Response('ok');
+    }
     const chat = m.chat.id, text = String(m.text || m.caption || '').trim(), isAdmin = admin && String(chat) === admin;
     const now = Date.now(), fl = FLOOD.get(chat) || { t: now, n: 0 }; if (now - fl.t > 60000) { fl.t = now; fl.n = 0; } fl.n++; FLOOD.set(chat, fl);
     if (fl.n > 30) return new Response('ok');
