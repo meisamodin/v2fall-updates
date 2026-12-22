@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   gemini-cli:
-    if: contains(github.event.comment.body, '@gemini-cli')
+    # public repo: anyone can comment, so only the owner may start it (it can write to the repo)
+    if: contains(github.event.comment.body, '@gemini-cli') && github.event.comment.user.login == 'meisamodin' && github.event.comment.author_association == 'OWNER'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
