@@ -13,6 +13,7 @@ import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Questio
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
+import { helpSend, helpCb } from '../lib/helpcenter.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -34,6 +35,9 @@ export async function secretOf(token) {
 // buttons: [emoji, text, action, style]; action = callback name, 'url:…' or 'app:…' (mini app)
 const MENU = [
   [['🚀', 'باز کردن V2Fall در تلگرام', 'app:', 'success']],
+  [['📖', 'راهنمای ربات و همه‌ی قابلیت‌ها', 'hp:home', 'success']],
+  [['🎮', 'بازی‌ها و کویز', 'hp:games', 'primary'], ['🛡', 'مدیریت گروه', 'hp:mod', 'primary']],
+  [['➕', 'افزودن ربات به گروه', 'url:https://t.me/v2fallbot?startgroup=true', 'primary']],
   [['📥', 'دریافت آخرین نسخه', 'download', 'primary']],
   [['📡', 'رادار فیلترینگ', 'radar', 'success']],
   [['🌍', 'Ashflake', 'ashflake', 'success']],
@@ -409,6 +413,7 @@ export async function onRequestPost(ctx) {
     }
     if (u.callback_query && u.callback_query.message && /group/.test(u.callback_query.message.chat.type || '')) { // buttons in groups (groupbot.js)
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
+      if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
@@ -454,6 +459,7 @@ export async function onRequestPost(ctx) {
     }
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
+      if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
       await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
       if (/^gans:-?\d{1,16}:\d{1,10}$/.test(c.data)) {
@@ -640,6 +646,7 @@ export async function onRequestPost(ctx) {
       const cmd = cm ? cm[1].toLowerCase() : ''
       const mentioned = /@v2fallbot/i.test(gt)
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
+        if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
@@ -862,7 +869,8 @@ export async function onRequestPost(ctx) {
     }
     if (cmd === 'donate' || /^\/start\s+donate\b/.test(text)) { await sayT(chat, 'donate', [...DONATE_KB, ...BACK]); return new Response('ok'); }
     if (/^\/start\s+hk\b/.test(text)) { await say(env, chat, '✅ آماده‌ای! برگرد به گروه و در بازی حکم «✋ می‌آم» را بزن؛ کارت‌هایت همین‌جا می‌آید. 🃏'); return new Response('ok'); }
-    if (cmd === 'start' || cmd === 'help') { await menu(chat); return new Response('ok'); }
+    if (cmd === 'help' || /^\/start\s+help\b/.test(text) || text === 'راهنما') { await helpSend(env, chat, 0, 'home'); return new Response('ok'); }
+    if (cmd === 'start') { await menu(chat); return new Response('ok'); }
     if (cmd === 'download') { await download(env, chat, lang); return new Response('ok'); }
     if (cmd === 'radar') { await radar(env, chat, lang); return new Response('ok'); }
     if (cmd === 'reviews' || /^\/start\s+reviews?\b/.test(text)) { await reviews(env, chat, lang); return new Response('ok'); }
