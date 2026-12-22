@@ -13,7 +13,19 @@ const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ 
 const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false }
 async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await env.CODES.get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
 const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
-const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'جالب', tech: 'فناوری' }
+const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
+// what a channel is about, from its recent posts: the AI picks one topic; words decide when no AI answers
+const TOPIC_WORDS = { sport: /فوتبال|لیگ|گل |بازیکن|مربی|پرسپولیس|استقلال|والیبال|جام|ورزش|رئال|بارسا/g, price: /دلار|طلا|سکه|قیمت|بورس|تتر|بیت ?کوین|ارز|بازار/g, tech: /گوشی|آیفون|اندروید|هوش مصنوعی|اپل|سامسونگ|تکنولوژی|لپ ?تاپ|ویندوز|اپلیکیشن/g, music: /آهنگ|موزیک|موسیقی|خواننده|آلبوم|ترانه|کنسرت/g, edu: /آموزش|یادگیری|نکته|درس|زبان انگلیسی|مهارت|ترفند|کنکور/g, fun: /😂|🤣|طنز|خنده|جوک|میم|فان/g, game: /بازی|گیم|پلی ?استیشن|ایکس ?باکس|pubg|کالاف|استیم/gi, film: /فیلم|سریال|سینما|بازیگر|نتفلیکس|مارول|دی ?سی/g }
+async function topicOf(env, posts) {
+  const txt = posts.slice(-12).map(p => p.text).join('\n---\n').slice(0, 3500)
+  if (!txt.trim()) return 'news'
+  const r = await runChain(env, `Classify this Telegram channel from its recent posts. Reply with exactly one word from: ${Object.keys(TOPIC).join(', ')}.`, [{ role: 'user', content: txt }], { budget: 4000, maxTokens: 10 }).catch(() => null)
+  const a = String(r && r.answer || '').toLowerCase().match(/[a-z]+/)
+  if (a && TOPIC[a[0]]) return a[0]
+  let best = 'news', n = 2
+  for (const [k, re] of Object.entries(TOPIC_WORDS)) { const c = (txt.match(re) || []).length; if (c > n) { best = k; n = c } }
+  return best
+}
 
 // the public channels of a shared folder link (t.me/addlist/…), when its web page lists them
 async function folderChannels(link) {
@@ -58,7 +70,7 @@ const COPY = /(دانلود (فیلم|سریال|آهنگ|موزیک|کتاب|ا
 async function rewrite(env, src, p) {
   const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
   if (t.length < 40 || p.rep || (!src.hand && (AD.test(p.text) || promo(src, p))) || POL.test(p.text) || SEX.test(p.text) || COPY.test(p.text) || (!OWN(src.name) && VPN.test(p.text))) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». Post ONLY real news, a useful or surprising fact, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (a) return a.replace(/\*\*/g, '').slice(0, 900)
@@ -102,6 +114,8 @@ export async function feedCron(env) {
   for (let i = 0; i < Math.min(8, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
   await env.CODES.put('feed:rr', String((rr + pick.length) % c.src.length))
   const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
+  { const i = pick.findIndex((s, j) => !s.auto && s.topic === 'news' && !s.given && pages[j].length) // channels added before topics were detected
+    if (i >= 0) { const t = await topicOf(env, pages[i]).catch(() => 'news'); const x = c.src.find(y => y.name === pick[i].name); if (x) { x.topic = t; x.auto = true; await cfgSave(env, c) } } }
   for (const [si, s] of pick.entries()) {
     if (sent >= c.rate) break
     const posts = pages[si]
@@ -175,16 +189,17 @@ export async function feedCmd(env, chat, arg) {
     for (const t of toks.filter(t => /t\.me\/addlist\//.test(t))) { const l = await folderChannels(t).catch(() => []); if (!l.length) { await say(env, chat, '❗️ تلگرام کانال‌های این لینک پوشه را به ربات نشان نمی‌دهد.\nیوزرنیم‌ها را یک‌جا بفرست (هر تعداد، با فاصله یا هر کدام در یک خط):\n<code>/feed add @a @b @c …</code>'); return } toks.push(...l.map(x => '@' + x)) }
     for (const t of toks.filter(t => !/addlist/.test(t))) { const h = t.match(/^(?:@|(?:https?:\/\/)?t\.me\/(?:s\/)?)([A-Za-z]\w{3,31})\/?$/); if (h) names.push(h[1]); else rest.push(t) }
     if (!names.length && rest[0] && /^[A-Za-z]\w{3,31}$/.test(rest[0]) && !TOPIC[rest[0]]) names.push(rest.shift())
-    if (!names.length) { await say(env, chat, '❗️ یوزرنیم واقعی کانال رو بذار (با حروف انگلیسی)، مثلاً:\n<code>/feed add @varzesh3 sport</code>\n<code>/feed add @farsna @isna_ir news</code>\nیا لینکش: <code>/feed add t.me/varzesh3 sport</code>\n\nموضوع‌ها: news · sport · price · fun · tech'); return }
-    const topic = rest[0] && TOPIC[rest[0]] ? rest.shift() : 'news', label = rest.join(' ').slice(0, 30), done = [], bad = []
+    if (!names.length) { await say(env, chat, '❗️ یوزرنیم واقعی کانال رو بذار (با حروف انگلیسی)، مثلاً:\n<code>/feed add @varzesh3 sport</code>\n<code>/feed add @farsna @isna_ir news</code>\nیا لینکش: <code>/feed add t.me/varzesh3 sport</code>\n\nموضوع را خودم از پست‌های کانال تشخیص می‌دهم؛ اگر خواستی خودت بنویس: news · sport · price · fun · tech · music · edu · game · film'); return }
+    const given = rest[0] && TOPIC[rest[0]] ? rest.shift() : '', label = rest.join(' ').slice(0, 30), done = [], bad = []
     const uniq = [...new Set(names.map(x => x.toLowerCase()))].slice(0, 60)
     for (let i = 0; i < uniq.length; i += 12) { // checked 12 at a time
       const part = uniq.slice(i, i + 12), got = await Promise.all(part.map(nm => readChannel(nm).catch(() => [])))
-      part.forEach((nm, j) => { if (!got[j].length) { bad.push(nm); return } c.src = c.src.filter(x => x.name.toLowerCase() !== nm).concat({ name: nm, topic, label: label || nm }); done.push(nm) })
+      const tps = await Promise.all(part.map((nm, j) => got[j].length ? (given || topicOf(env, got[j]).catch(() => 'news')) : ''))
+      part.forEach((nm, j) => { if (!got[j].length) { bad.push(nm); return } c.src = c.src.filter(x => x.name.toLowerCase() !== nm).concat({ name: nm, topic: tps[j], label: label || nm, auto: !given }); done.push([nm, tps[j]]) })
     }
     c.src = c.src.slice(-60)
     if (done.length) await cfgSave(env, c)
-    await say(env, chat, (done.length ? `➕ اضافه شد: ${done.map(x => '@' + esc(x)).join(' ')} (${esc(TOPIC[topic] || topic)})؛ از پست‌های تازه شروع می‌کنم.` : '') + (bad.length ? `\n❗️ خوانده نشد: ${bad.map(x => '@' + esc(x)).join(' ')} (کانال باید عمومی باشد).` : '')); return }
+    await say(env, chat, (done.length ? `➕ اضافه شد:\n${done.map(([x, t]) => `• @${esc(x)}: ${esc(TOPIC[t] || t)}`).join('\n')}\n${given ? '' : '(موضوع از روی پست‌های کانال تشخیص داده شد)\n'}از پست‌های تازه شروع می‌کنم.` : '') + (bad.length ? `\n❗️ خوانده نشد: ${bad.map(x => '@' + esc(x)).join(' ')} (کانال باید عمومی باشد).` : '')); return }
   if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }
   if (sub === 'mode') { c.mode = /auto|خودکار/.test(r) ? 'auto' : 'review'; await cfgSave(env, c); await say(env, chat, c.mode === 'auto' ? '⚡ خودکار: پست‌ها بی‌درنگ در کانال می‌روند.' : '👀 بررسی: هر پست اول با دکمه‌ی ✅ برای تو می‌آید.'); return }
   if (sub === 'rate') { c.rate = Math.max(1, Math.min(30, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 6)); await cfgSave(env, c); await say(env, chat, `⏱ حداکثر ${fa(c.rate)} پست در ساعت.`); return }
