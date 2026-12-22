@@ -1,0 +1,66 @@
+// The bot's health (round 31): every error is kept (D1 botlog), the person who wrote gets «try again» instead of
+// silence, the owner hears about errors as they happen (at most one message per 10 minutes, with a count), and /health
+// in private shows the owner the timers, the feed, today's errors and the size of things.
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const fa = n => Number(n).toLocaleString('fa-IR')
+async function call(env, method, body) {
+  try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return {} }
+}
+let LT = false
+async function ldb(env) {
+  const d = env.STATS
+  if (!d || !d.prepare) return null
+  if (!LT) { await d.prepare('CREATE TABLE IF NOT EXISTS botlog (t INTEGER, w TEXT, m TEXT)').run(); LT = true }
+  return d
+}
+// an error somewhere in the bot: keep it, tell the owner (throttled), and tell the person a short «try again»
+export async function oops(env, where, e, u) {
+  const msg = String((e && (e.stack || e.message)) || e).slice(0, 600)
+  try { const d = await ldb(env); if (d) await d.prepare('INSERT INTO botlog (t, w, m) VALUES (?, ?, ?)').bind(Date.now(), String(where).slice(0, 40), msg).run() } catch (x) {}
+  try {
+    const m = u && (u.message || (u.callback_query && u.callback_query.message))
+    if (u && u.callback_query) await call(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id, text: '⚠️ یه مشکلی پیش آمد؛ چند ثانیه‌ی دیگر دوباره بزن.' })
+    else if (m && m.chat && m.chat.type === 'private' && m.text) await call(env, 'sendMessage', { chat_id: m.chat.id, text: '⚠️ یه مشکلی پیش آمد و کارت انجام نشد؛ چند ثانیه‌ی دیگر دوباره بفرست.' })
+  } catch (x) {}
+  try {
+    const admin = env.TELEGRAM_ADMIN_ID, k = new Request('https://mem.v2fall.internal/oops/' + Math.floor(Date.now() / 600e3))
+    if (!admin || await caches.default.match(k)) return
+    await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=700' } }))
+    const d = await ldb(env), n = d ? ((await d.prepare('SELECT COUNT(*) AS n FROM botlog WHERE t > ?').bind(Date.now() - 600e3).first()) || {}).n : 1
+    await call(env, 'sendMessage', { chat_id: admin, parse_mode: 'HTML', text: `🚨 <b>خطا در ربات</b> (${fa(n || 1)} بار در ۱۰ دقیقه‌ی اخیر)\nکجا: ${esc(where)}\n<code>${esc(msg.slice(0, 500))}</code>\n\nجزئیات: /health` })
+  } catch (x) {}
+}
+// the feed has been quiet too long while it is on: one warning every 3 hours
+export async function feedQuiet(env, lastFound, cfg) {
+  if (!cfg || !cfg.on || !cfg.src || !cfg.src.length || !lastFound) return
+  if (Date.now() - lastFound < 90 * 60e3) return
+  const t = new Date(Date.now() + 3.5 * 3600e3).getUTCHours(); if (t < 9 || t >= 24) return // not at night
+  const k = new Request('https://mem.v2fall.internal/feedquiet/' + Math.floor(Date.now() / (3 * 3600e3)))
+  if (await caches.default.match(k)) return
+  await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=11000' } }))
+  await call(env, 'sendMessage', { chat_id: env.TELEGRAM_ADMIN_ID, text: `🔕 فید ${Math.round((Date.now() - lastFound) / 60e3).toLocaleString('fa-IR')} دقیقه است هیچ پست تازه‌ای پیدا نکرده. علتش را ببین: /feed check` })
+}
+// /health (the owner, in private)
+export async function healthText(env) {
+  const d = await ldb(env), now = Date.now(), lines = []
+  const get = async q => { try { return d ? await d.prepare(q).first() : null } catch (e) { return null } }
+  const feedRun = await get("SELECT v FROM feedkv WHERE k = 'cron:last'"), found = await get("SELECT v FROM feedkv WHERE k = 'feed:found'")
+  const ago = v => v ? fa(Math.round((now - +v) / 60000)) + ' دقیقه پیش' : 'هیچ‌وقت'
+  lines.push(`⏱ آخرین اجرای تایمر: ${ago(feedRun && feedRun.v)}`)
+  lines.push(`📰 آخرین پست تازه‌ی فید: ${ago(found && found.v)}`)
+  const e1 = await get(`SELECT COUNT(*) AS n FROM botlog WHERE t > ${now - 3600e3}`), e24 = await get(`SELECT COUNT(*) AS n FROM botlog WHERE t > ${now - 86400e3}`)
+  lines.push(`🚨 خطا: ${fa((e1 && e1.n) || 0)} در یک ساعت · ${fa((e24 && e24.n) || 0)} در ۲۴ ساعت`)
+  let last = []; try { last = d ? ((await d.prepare('SELECT t, w, m FROM botlog ORDER BY t DESC LIMIT 3').all()).results || []) : [] } catch (e) {}
+  if (last.length) lines.push('آخرین‌ها:\n' + last.map(x => `• ${ago(x.t)} — ${esc(x.w)}: <code>${esc(String(x.m).split('\n')[0].slice(0, 120))}</code>`).join('\n'))
+  const g = await get('SELECT COUNT(DISTINCT chat) AS c FROM gmsg'), gm = await get(`SELECT COUNT(*) AS n FROM gmsg WHERE at > ${Math.floor(now / 1000) - 86400}`)
+  if (g) lines.push(`👥 گروه‌هایی که ربات در آن‌ها حرف دیده: ${fa(g.c)} · پیام‌های ۲۴ ساعت: ${fa((gm && gm.n) || 0)}`)
+  let kvOk = '✅'; try { await env.CODES.put('health:probe', String(now), { expirationTtl: 120 }) } catch (e) { kvOk = '❌ (سقف نوشتن روزانه‌ی KV پر شده؛ ساعت ۳:۳۰ بامداد تهران باز می‌شود)' }
+  let dbOk = '✅'; try { await d.prepare('SELECT 1').first() } catch (e) { dbOk = '❌' }
+  lines.push(`💾 KV: ${kvOk} · D1: ${d ? dbOk : '—'}`)
+  return '🩺 <b>سلامت ربات</b>\n\n' + lines.join('\n')
+}
+// old log rows go after a week (from the cron, once a day is enough)
+export async function healthClean(env) {
+  if (new Date().getUTCMinutes() !== 7 || new Date().getUTCHours() !== 0) return
+  try { const d = await ldb(env); if (d) await d.prepare('DELETE FROM botlog WHERE t < ?').bind(Date.now() - 7 * 86400e3).run() } catch (e) {}
+}

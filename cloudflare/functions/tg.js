@@ -16,6 +16,7 @@ import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/g
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
+import { oops, healthText } from '../lib/health.js';
 import { partyCmd, partyCb, partyWord, PARTY_CMDS, wordleStart, wordleGuess, ALERT_Q } from '../lib/gparty.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
@@ -798,6 +799,7 @@ export async function onRequestPost(ctx) {
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
       if (String(m.from.id) === admin && m.forward_origin && !m.document && await feedForward(env, m)) return new Response('ok'); // the owner forwards a post for his channel (feed.js)
+      if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (MORE_CMDS.includes(qc)) { await moreCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (FUN_CMDS.includes(qc)) { await funCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
@@ -972,7 +974,7 @@ export async function onRequestPost(ctx) {
       else await tg(env, 'copyMessage', { chat_id: admin, from_chat_id: chat, message_id: m.message_id, caption: `${tag}${m.caption ? '\n\n' + m.caption : ''}`.slice(0, 1024) });
       await say(env, chat, '✉️ پیامت به پشتیبانی رسید؛ جواب همین‌جا می‌آید.', BACK, lang);
     } else if (!isAdmin) await menu(chat);
-  } catch (e) {}
+  } catch (e) { await oops(env, 'tg', e, u) } // never silent: the person hears «try again», the owner hears about it
   return new Response('ok');
 }
 export const onRequestGet = () => new Response('V2Fall bot');

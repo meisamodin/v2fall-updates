@@ -3,6 +3,7 @@
 // owner taps «✅» in private (review mode). Public channels only (their web page t.me/s/NAME); ads and links are left out.
 // Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
 import { runChain } from './llm.js'
+import { feedQuiet } from './health.js'
 
 // the feed's own state lives in D1 (table feedkv), not in KV: the feed writes on every run, and KV allows only so many
 // writes a day (when they run out, every KV write in the bot fails). KV stays the fallback when there is no D1.
@@ -237,6 +238,8 @@ export async function feedCron(env) {
       cand.push({ s, p })
     }
   }
+  if (cand.length) await FS(env).put('feed:found', String(Date.now()))
+  else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const take = cand.slice(0, Math.max(0, Math.min(5, c.rate - sent)))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const texts = await Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => '')))
