@@ -135,6 +135,7 @@ export async function gameTick(ctx, job, at) {
   await emo(ctx.env)
   if (job.g === 'q') return quizTick(ctx, job)
   if (job.g === 'h') return hkTick(ctx, job)
+  if (/^nx/.test(job.g || '')) { const x = await import('./gnext.js'); return x.nextTick(ctx, job) } // round 32 timers (gnext.js, gquick.js)
 }
 
 // ================= menu, commands, buttons =================

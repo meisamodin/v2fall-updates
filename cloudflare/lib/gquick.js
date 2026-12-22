@@ -9,7 +9,7 @@
 //  /mastermind («مسترمایند»)                          — guess the hidden four-colour code
 //  /race («مسابقه اسب»)                               — an emoji horse race; pick a horse, points only, never money
 import { rlOver } from './rl.js'
-import { load, save, mutate, drop, addPts } from './games.js'
+import { load, save, mutate, drop, addPts, later } from './games.js'
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const fa = n => Number(n).toLocaleString('fa-IR')
@@ -138,14 +138,13 @@ export async function quickCmd(ctx, m, cmd, arg) {
     const s = await load(env, id); if (s && Date.now() - s.at < 60000) { await say(env, m, 'یک مسابقه در جریان است.'); return true }
     await save(env, id, { at: Date.now(), bets: {} })
     const r = await say(env, m, '🏇 <b>مسابقه‌ی اسب</b> — اسبت را انتخاب کن! (۲۰ ثانیه)\nبرنده ۳ امتیاز می‌گیرد؛ فقط امتیاز، هیچ پولی در کار نیست.', [HORSES.map((h, i) => B(h, 'qk:rb:' + i))])
-    if (r && r.ok && ctx.waitUntil) ctx.waitUntil(raceRun(env, chat, r.result.message_id))
+    if (r && r.ok) later(ctx, { g: 'nxrace', chat, mid: r.result.message_id }, Date.now() + 20000)
     return true
   }
   return false
 }
 
-async function raceRun(env, chat, mid) {
-  await sleep(20000)
+export async function raceRun(env, chat, mid) {
   const id = 'rc' + chat, s = await load(env, id); if (!s) return
   const pos = [0, 0, 0, 0], L = 12, draw = () => HORSES.map((h, i) => '🏁' + '·'.repeat(Math.max(0, L - pos[i])) + h + '·'.repeat(Math.min(L, pos[i]))).join('\n')
   let win = -1
