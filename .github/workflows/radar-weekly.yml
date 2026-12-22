@@ -12,6 +12,10 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: write
+  actions: read
+
 concurrency: { group: radar-weekly, cancel-in-progress: false }
 
 jobs:
@@ -31,6 +35,38 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           if [ "${{ inputs.dry }}" = "true" ]; then python3 tools/radar_weekly.py; else python3 tools/radar_weekly.py --send; fi
+      - name: The week's radar as a Short for YouTube (into media/shorts-queue.json, next in line)
+        if: inputs.dry != true && hashFiles('radar_week.png') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          python3 -c "import numpy" 2>/dev/null || pip install -q numpy
+          git sparse-checkout set --no-cone tools media/shorts-queue.json
+          D=$(TZ=Asia/Tehran date +%F); F="V2Fall-short-radarweek-$D.mp4"
+          bash tools/radar_short.sh radar_week.png "media/$F" "$(date +%V)"
+          python3 - "$F" "$D" <<'PY'
+          import json, sys
+          f, d = sys.argv[1], sys.argv[2]
+          p = 'media/shorts-queue.json'; q = json.load(open(p, encoding='utf-8'))
+          if any(x['file'] == f for x in q['items']): sys.exit(0)
+          sig = '\n\n🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
+          item = {'file': f, 'date': d, 'title': 'رادار هفته: وضعیت اینترنت اپراتورهای ایران #Shorts',
+                  'description': 'رادار فیلترینگ این هفته: هر اپراتور چقدر وصل بود (از گزارش ناشناس کاربرها)\n\nجزئیات ساعت‌به‌ساعت: https://v2fall.com/radar\nدر ربات: /radar\n\n#V2Fall #رادار #اینترنت #فیلترشکن' + sig,
+                  'caption': '', 'tg': False, 'tags': 'V2Fall,رادار فیلترینگ,اینترنت ایران,ایرانسل,همراه اول,فیلترشکن'}
+          i = next((k for k, x in enumerate(q['items']) if x['file'] not in q['posted']), len(q['items']))
+          q['items'].insert(i, item)  # next in line: an old week is no news
+          json.dump(q, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          PY
+          # never push while a release is being published
+          for i in $(seq 1 30); do
+            r=$(gh api "repos/${{ github.repository }}/actions/workflows/publish.yml/runs?per_page=1" --jq '.workflow_runs[0].status' || echo completed)
+            [ "$r" = completed ] && break; sleep 60
+          done
+          git add "media/$F" media/shorts-queue.json
+          git -c user.name=v2fall-bot -c user.email=bot@users.noreply.github.com commit -qm "shorts: radar of the week $D"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 8; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: radar-week, path: radar_week.png, if-no-files-found: ignore, retention-days: 7 }
