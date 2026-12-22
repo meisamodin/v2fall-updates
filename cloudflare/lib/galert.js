@@ -88,7 +88,6 @@ export function alertWord(text) {
   if (/^یعنی چی[؟?]*$/.test(t)) return ['meme', '']
   if (/^(این )?(QR|کیوآر|کیو آر)(ه)? (چیه|چی میگه)[؟?]*$/i.test(t)) return ['qr', '']
   m = /^معنی ([a-zA-Z][a-zA-Z' -]{1,40})[؟?]*$/.exec(t); if (m) return ['dict', m[1]]
-  if (/^بهتر بنویسش$|^آگهی(ش)? رو بهتر کن$/.test(t)) return ['better', '']
   if (/^هشدار زلزله$/.test(t)) return ['quake', '']
   m = /^(?:اگه|اگر|هر وقت) (.{2,20}?) قطع شد خبرم کن$/.exec(t); if (m && opFind(m[1])) return ['downwatch', m[1]]
   m = /^(?:کیفیت هوای|آلودگی هوای|آلودگی) (.{2,20}?)[؟?]*$/.exec(t); if (m && cityOf(m[1])) return ['airnow', m[1]]
