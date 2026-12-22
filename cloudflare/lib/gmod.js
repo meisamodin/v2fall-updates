@@ -28,7 +28,7 @@ async function call(env, method, body) {
 }
 const say = (env, chat, text, rows, extra) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}, extra || {}))
 
-export const MOD_CMDS = ['tagme', 'addcmd', 'delcmd', 'cmds', 'magic', 'linkallow', 'autodel', 'nsfw', 'unpinchannel', 'why', 'history', 'dban', 'dmute', 'dkick', 'dwarn', 'sban', 'smute', 'skick', 'nomedia', 'media', 'lockgroup', 'unlockgroup', 'kickme', 'mod', 'unmod', 'mods', 'checks', 'maxlen']
+export const MOD_CMDS = ['tagme', 'dnd', 'addcmd', 'delcmd', 'cmds', 'magic', 'linkallow', 'autodel', 'nsfw', 'unpinchannel', 'why', 'history', 'dban', 'dmute', 'dkick', 'dwarn', 'sban', 'smute', 'skick', 'nomedia', 'media', 'lockgroup', 'unlockgroup', 'kickme', 'mod', 'unmod', 'mods', 'checks', 'maxlen']
 const FA_MOD = { 'چرا': 'why', 'علت': 'why', 'دلیل سکوت': 'why', 'سابقه': 'history', 'بن و پاک': 'dban', 'سکوت و پاک': 'dmute', 'اخراج و پاک': 'dkick', 'اخطار و پاک': 'dwarn', 'بن بی‌صدا': 'sban', 'سکوت بی‌صدا': 'smute', 'بدون رسانه': 'nomedia', 'رسانه آزاد': 'media', 'آزادی رسانه': 'media', 'بستن گروه': 'lockgroup', 'قفل گروه': 'lockgroup', 'باز کردن گروه': 'unlockgroup', 'بازکردن گروه': 'unlockgroup', 'خروج من': 'kickme', 'مدیر کردن': 'mod', 'ترفیع': 'mod', 'عزل': 'unmod', 'برکناری': 'unmod', 'مدیران ربات': 'mods', 'دستورها': 'cmds' }
 // everyday words («چرا»، «سابقه») count only alone, so a sentence that starts with them is left alone
 const EXACT = new Set(['cmds', 'why', 'history', 'kickme', 'mods', 'unlockgroup', 'media', 'unmod'])
@@ -54,6 +54,8 @@ async function db(env) {
       d.prepare('CREATE INDEX IF NOT EXISTS pun_cu ON pun(chat, uid, at)'),
       d.prepare('CREATE TABLE IF NOT EXISTS glock (chat INTEGER PRIMARY KEY, until INTEGER, perms TEXT)'),
       d.prepare('CREATE TABLE IF NOT EXISTS tagme (uid INTEGER PRIMARY KEY, uname TEXT)'),
+      d.prepare('CREATE TABLE IF NOT EXISTS tagdnd (uid INTEGER PRIMARY KEY, a INTEGER, b INTEGER)'),
+      d.prepare('CREATE TABLE IF NOT EXISTS tagq (uid INTEGER, at INTEGER, t TEXT)'),
       d.prepare('CREATE TABLE IF NOT EXISTS adel (chat INTEGER, mid INTEGER, at INTEGER)'),
       d.prepare('CREATE INDEX IF NOT EXISTS adel_at ON adel(at)'),
     ])
@@ -121,6 +123,18 @@ export async function modCmd(ctx, m, cmd, arg) {
     if (await isAdmin(env, chat, u.id)) { await say(env, chat, 'ادمین که نمی‌تواند خودش را اخراج کند 🙂'); return true }
     const r = await act(env, chat, u.id, 'kick')
     await say(env, chat, why(r) ? `❗️ ${why(r)}` : `👋 ${link(u)} خودش رفت.`); return true
+  }
+  if (cmd === 'dnd') { // quiet hours for the mention alerts (/tagme): held and sent together when they end
+    const d = await db(env); if (!d) return true
+    const a = String(arg || '').replace(/[۰-۹]/g, x => '۰۱۲۳۴۵۶۷۸۹'.indexOf(x)), mm = a.match(/(\d{1,2})\s*(?:-|تا|to)\s*(\d{1,2})/)
+    if (/\b(off|خاموش)\b/.test(a)) await d.prepare('DELETE FROM tagdnd WHERE uid = ?').bind(u.id).run()
+    else if (mm && +mm[1] < 24 && +mm[2] < 24 && mm[1] !== mm[2]) await d.prepare('INSERT OR REPLACE INTO tagdnd (uid, a, b) VALUES (?, ?, ?)').bind(u.id, +mm[1], +mm[2]).run()
+    else if (!a.trim()) await d.prepare('INSERT OR REPLACE INTO tagdnd (uid, a, b) VALUES (?, 23, 8)').bind(u.id).run()
+    else { await say(env, chat, '🌙 بنویس: <code>/dnd 23-8</code> (از ساعت ۲۳ تا ۸ صبح) · <code>/dnd off</code>'); return true }
+    const r = await d.prepare('SELECT a, b FROM tagdnd WHERE uid = ?').bind(u.id).first(), on = await d.prepare('SELECT 1 FROM tagme WHERE uid = ?').bind(u.id).first()
+    const f = n => String(n).replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x])
+    await say(env, chat, r ? `🌙 <b>مزاحم نشو</b>: از ساعت ${f(r.a)} تا ${f(r.b)} خبر منشن‌ها نگه داشته می‌شود و ساعت ${f(r.b)} یکجا در پیوی می‌آید.${on ? '' : '\nاول /tagme را روشن کن تا خبر منشن‌ها بیاید.'}` : '🌙 مزاحم نشو خاموش شد؛ خبر منشن‌ها همان لحظه می‌آید.')
+    return true
   }
   if (cmd === 'tagme') {
     const d = await db(env), off = /\b(off|خاموش)\b/.test(String(arg))
@@ -349,6 +363,7 @@ async function adelAdd(env, chat, mid, min) {
   try { const d = await db(env); if (d) await d.prepare('INSERT INTO adel (chat, mid, at) VALUES (?, ?, ?)').bind(chat, mid, now() + min * 60e3).run() } catch (e) {}
 }
 // someone who turned on /tagme was mentioned or replied to
+const quiet = (q, h) => q.a < q.b ? h >= q.a && h < q.b : h >= q.a || h < q.b
 async function tagNotify(env, m) {
   const names = [], ids = []
   const t = String(m.text || m.caption || '')
@@ -365,8 +380,16 @@ async function tagNotify(env, m) {
   if (ids.length) { q.push(`uid IN (${ids.map(() => '?').join(',')})`); b.push(...ids.slice(0, 10)) }
   const rows = (await d.prepare(`SELECT uid FROM tagme WHERE ${q.join(' OR ')}`).bind(...b).all()).results || []
   const from = m.from || {}, link = m.chat.username ? `https://t.me/${m.chat.username}/${m.message_id}` : `https://t.me/c/${String(m.chat.id).replace(/^-100/, '')}/${m.message_id}`
+  const hr = new Date(Date.now() + 12600000).getUTCHours(), dnd = new Map()
+  if (rows.length) for (const y of ((await d.prepare(`SELECT uid, a, b FROM tagdnd WHERE uid IN (${rows.map(() => '?').join(',')})`).bind(...rows.map(x => x.uid)).all()).results || [])) dnd.set(y.uid, y)
   for (const x of rows.slice(0, 5)) {
     if (x.uid === from.id) continue
+    const q = dnd.get(x.uid)
+    if (q && quiet(q, hr)) { // quiet hours: keep it (a short line) for the morning digest
+      const c = await d.prepare('SELECT COUNT(*) AS n FROM tagq WHERE uid = ?').bind(x.uid).first()
+      if (!c || c.n < 40) await d.prepare('INSERT INTO tagq (uid, at, t) VALUES (?, ?, ?)').bind(x.uid, now(), JSON.stringify([nm(from), m.chat.title || '', t.slice(0, 120), link])).run()
+      continue
+    }
     await call(env, 'sendMessage', { chat_id: x.uid, parse_mode: 'HTML', text: `🔔 <b>شما منشن شده‌اید</b>\n• از طرف: ${esc(nm(from))}${from.username ? ' @' + esc(from.username) : ''}\n• گروه: ${esc(m.chat.title || '')}\n\n${esc(t.slice(0, 300))}`, reply_markup: { inline_keyboard: [[{ text: '👉 مشاهده‌ی پیام', url: link }]] } })
   }
 }
@@ -383,6 +406,22 @@ async function nsfwHit(env, m) {
 
 // every minute (gtick): groups closed for a while open again
 export async function modCron(env) {
+  try { // quiet hours over (/dnd): the held mentions in one message
+    const d = await db(env)
+    if (d) {
+      const hr = new Date(Date.now() + 12600000).getUTCHours()
+      const us = ((await d.prepare('SELECT DISTINCT q.uid, n.a, n.b FROM tagq q LEFT JOIN tagdnd n ON n.uid = q.uid LIMIT 50').all()).results) || []
+      for (const x of us) {
+        if (x.a != null && quiet(x, hr)) continue
+        const l = ((await d.prepare('SELECT at, t FROM tagq WHERE uid = ? ORDER BY at LIMIT 40').bind(x.uid).all()).results) || []
+        await d.prepare('DELETE FROM tagq WHERE uid = ?').bind(x.uid).run()
+        const rows = l.map(y => { try { return JSON.parse(y.t) } catch (e) { return null } }).filter(Boolean)
+        if (!rows.length) continue
+        const f = n => String(n).replace(/\d/g, z => '۰۱۲۳۴۵۶۷۸۹'[z])
+        await call(env, 'sendMessage', { chat_id: x.uid, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: `🌙 <b>مزاحم نشو تمام شد؛ در این مدت ${f(rows.length)} بار منشنت کردند:</b>\n\n` + rows.slice(0, 15).map(([who, g, t, u]) => `• <a href="${esc(u)}">${esc(who)}</a> در ${esc(g)}: ${esc(t.slice(0, 80))}`).join('\n') + (rows.length > 15 ? `\n… و ${f(rows.length - 15)} تای دیگر` : '') })
+      }
+    }
+  } catch (e) {}
   try { // auto-delete (/autodel): what is due, a hundred at a time per group
     const d = await db(env)
     if (d) {
