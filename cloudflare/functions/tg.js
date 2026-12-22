@@ -32,7 +32,7 @@ import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
 import { aiHelp, aiWord } from '../lib/gai.js';
 import { whoWord, whoMe, whoSite } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
-import { teamCmd, teamJoin, teamMsg, TEAM_CMDS } from '../lib/gteam.js';
+import { teamCmd, teamJoin, teamMsg, TEAM_CMDS, TOPICS_WORD } from '../lib/gteam.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -728,7 +728,7 @@ export async function onRequestPost(ctx) {
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
       { const ww = !cmd && !gm.reply_to_message ? whoWord(gt) : '' // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js): unmentioned at most once in 5 minutes per group
         if (ww && (mentioned || !(await rlOver('who:' + gch, 1, 300)))) { const r = ww === 'me' ? await whoMe(env, gf.id) : await whoSite(env, +ww.slice(5)); await send({ text: r.text, md: true }, r.rows); return new Response('ok') } }
-      if (TEAM_CMDS.includes(cmd)) { if (await teamCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // member tags, newcomer slow mode (gteam.js)
+      { const tw = !cmd && TOPICS_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()); if (TEAM_CMDS.includes(cmd) || tw) { if (await teamCmd(gctx, gm, tw ? 'topics' : cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // member tags, newcomer slow mode (gteam.js)
       { const lw = !cmd ? lifeWord(gt) : null // «لیست خرید»، «خرج ۲۵۰ هزار ناهار»، /shop /todo /spend /budget /piggy (glife.js)
         if (LIFE_CMDS.includes(cmd) || lw) { if (await lifeCmd(gctx, gm, lw ? lw[0] : cmd, lw ? lw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } }
       { const pw2 = !cmd ? playWord(gt.replace(/@v2fallbot/ig, '')) : '' // more games: /flags, «تا حالا»، «دارت»، «میلیونر»، «تابو» (gplay.js)

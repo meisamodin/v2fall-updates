@@ -6,6 +6,7 @@
 import { ghGet, ghSave, link } from './ghelp.js'
 import { isAdmin } from './groupbot.js'
 import { rlOver } from './rl.js'
+import { runChain } from './llm.js'
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const fa = n => Number(n).toLocaleString('fa-IR')
@@ -29,7 +30,8 @@ async function db(env) {
   return d
 }
 
-export const TEAM_CMDS = ['tag', 'untag', 'tags', 'who', 'newslow']
+export const TEAM_CMDS = ['tag', 'untag', 'tags', 'who', 'newslow', 'topics', 'aiwelcome']
+export const TOPICS_WORD = /^(این هفته چی گفتیم|موضوعات هفته|موضوع‌های هفته|موضوعای هفته)[؟?]?$/
 
 export async function teamCmd(ctx, m, cmd, arg) {
   const { env } = ctx, chat = m.chat.id, u = m.from || {}
@@ -67,6 +69,22 @@ export async function teamCmd(ctx, m, cmd, arg) {
       { reply_parameters: { message_id: ask.message_id, allow_sending_without_reply: true } }, m.is_topic_message ? { message_thread_id: m.message_thread_id } : {}))
     return true
   }
+  if (cmd === 'topics') { // 🗣 what the group talked about this week: subjects only, never who said what
+    if (await rlOver('topics:' + chat, 1, 21600)) { await say(env, m, '🗣 موضوع‌های این هفته همین چند ساعت پیش گفته شد؛ کمی بعد دوباره بپرس.'); return true }
+    const r = (await d.prepare('SELECT t FROM gmsg WHERE chat = ? AND at > ? AND bot = 0 AND length(t) >= 12 ORDER BY RANDOM() LIMIT 260').bind(chat, now() - 7 * 86400).all().catch(() => ({ results: [] }))).results || []
+    if (r.length < 30) { await say(env, m, '🗣 این هفته هنوز حرف کافی نزده‌اید که خلاصه کنم (دست‌کم ۳۰ پیام).'); return true }
+    await call(env, 'sendChatAction', { chat_id: chat, action: 'typing' })
+    const a = await runChain(env, 'These are random messages from a Persian Telegram group this week. List the 5 to 7 main subjects the group talked about, most talked-about first, each as one short Persian line starting with an emoji. Subjects only: never names, never who said what, nothing private, no politics opinions. Reply with the list only.', [{ role: 'user', content: r.map(x => String(x.t).slice(0, 160)).join('\n').slice(0, 14000) }], { budget: 25000, maxTokens: 500 }).catch(() => null)
+    await say(env, m, a && a.answer ? `🗣 <b>این هفته گروه درباره‌ی این‌ها حرف زد:</b>\n\n${esc(a.answer.trim().slice(0, 1500))}\n\n<i>از ${fa(r.length)} پیام نمونه؛ بدون اسم کسی.</i>` : 'الان نشد؛ کمی بعد دوباره بزن.')
+    return true
+  }
+  if (cmd === 'aiwelcome') {
+    if (!(await admin())) { await say(env, m, '⛔ فقط ادمین‌ها.'); return true }
+    const s = await ghGet(env, chat), on = /^(on|روشن|1)$/i.test(arg), off = /^(off|خاموش|0)$/i.test(arg)
+    if (on || off) { s.aiw = on; await ghSave(env, chat, s) }
+    await say(env, m, `👋 <b>خوش‌آمد هوشمند</b>: ${s.aiw ? 'روشن' : 'خاموش'}\nبرای هر تازه‌وارد یک خوش‌آمد کوتاه و متفاوت با اسمش (بعد از ۲ دقیقه پاک می‌شود؛ حداکثر ۱۵ بار در ساعت).\n<code>/aiwelcome on</code> · <code>/aiwelcome off</code>`)
+    return true
+  }
   if (cmd === 'newslow') {
     if (!(await admin())) { await say(env, m, '⛔ فقط ادمین‌ها.'); return true }
     const s = await ghGet(env, chat), on = /^(on|روشن|1)$/i.test(arg), off = /^(off|خاموش|0)$/i.test(arg)
@@ -79,7 +97,9 @@ export async function teamCmd(ctx, m, cmd, arg) {
 
 // on join: remember when (only where slow mode is on)
 export async function teamJoin(ctx, m) {
-  const { env } = ctx, s = await ghGet(env, m.chat.id); if (!s.nslow) return
+  const { env } = ctx, s = await ghGet(env, m.chat.id)
+  if (s.aiw) { const job = aiWelcome(env, m).catch(() => {}); if (ctx.waitUntil) ctx.waitUntil(job); else await job }
+  if (!s.nslow) return
   const d = await db(env); if (!d) return
   const l = (m.new_chat_members || []).filter(x => !x.is_bot)
   if (l.length) await d.batch(l.map(x => d.prepare('INSERT OR REPLACE INTO njoin (chat, uid, at) VALUES (?, ?, ?)').bind(m.chat.id, x.id, now())))
@@ -98,4 +118,16 @@ export async function teamMsg(ctx, m) {
   await call(env, 'deleteMessage', { chat_id: m.chat.id, message_id: m.message_id })
   if (!(await rlOver('nsn:' + k, 1, 3600))) await call(env, 'sendMessage', { chat_id: u.id, text: '🐢 در این گروه عضوهای تازه روز اول فقط یک پیام در دقیقه می‌فرستند. پیام قبلی‌ات پاک شد؛ یک دقیقه بعد دوباره بفرست.' })
   return true
+}
+
+// 👋 a short, different welcome for each newcomer (opt-in: /aiwelcome on); removed after two minutes
+async function aiWelcome(env, m) {
+  const ppl = (m.new_chat_members || []).filter(x => !x.is_bot).slice(0, 3); if (!ppl.length) return
+  if (await rlOver('aiw:' + m.chat.id, 15, 3600)) return
+  const names = ppl.map(x => String(x.first_name || '').slice(0, 24)).join('، ')
+  const a = await runChain(env, 'Write one warm, playful Persian welcome (max 2 short lines, one or two emoji) for new members of a Telegram group. Use their first names exactly as given and the group title. No questions about personal life, no promises, no links.', [{ role: 'user', content: `group: ${String(m.chat.title || '').slice(0, 60)}\nnames: ${names}` }], { budget: 6000, maxTokens: 160 }).catch(() => null)
+  const t = a && a.answer ? a.answer.trim().slice(0, 300) : ''
+  if (!t) return
+  const r = await call(env, 'sendMessage', Object.assign({ chat_id: m.chat.id, text: esc(t) + '\n' + ppl.map(x => link(x)).join(' '), parse_mode: 'HTML' }, m.is_topic_message ? { message_thread_id: m.message_thread_id } : {}))
+  if (r && r.ok && env.STATS) { try { const d = await db(env); await d.prepare('CREATE TABLE IF NOT EXISTS adel (chat INTEGER, mid INTEGER, at INTEGER)').run(); await d.prepare('INSERT INTO adel (chat, mid, at) VALUES (?, ?, ?)').bind(m.chat.id, r.result.message_id, Date.now() + 120000).run() } catch (e) {} }
 }
