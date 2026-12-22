@@ -18,6 +18,7 @@ import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
+import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { partyCmd, partyCb, partyWord, PARTY_CMDS, wordleStart, wordleGuess, ALERT_Q } from '../lib/gparty.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
@@ -373,6 +374,7 @@ export async function onRequestPost(ctx) {
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
   const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
   if (u.business_connection || u.business_message || u.edited_business_message || u.deleted_business_messages) { await business(gctx, u).catch(e => console.log('biz', e && e.stack)); return new Response('ok'); } // Telegram Business away replies (gmore.js)
+  if (u.callback_query && !u.callback_query.message && await inlineGameCb(env, u.callback_query).catch(() => false)) return new Response('ok'); // games played in inline messages (ginline.js)
   if (u.callback_query && !u.callback_query.message && await whisperCb(env, u.callback_query)) return new Response('ok'); // inline whispers
   if (u.chat_join_request) { await joinRequest(gctx, u.chat_join_request).catch(e => console.log('jr', e && e.stack)); return new Response('ok'); } // gpro.js
   const from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
@@ -573,6 +575,7 @@ export async function onRequestPost(ctx) {
     // inline radar: «@v2fallbot ایرانسل» in any chat → a status card to send there (inline mode must be on in BotFather)
     if (u.inline_query) {
       const iq = u.inline_query, q = String(iq.query || '').trim().toLowerCase(), en = /^[a-z0-9 ]*$/.test(q) && q !== '';
+      { const games = await inlineGames(env, iq).catch(() => []); if (games.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: games }); return new Response('ok') } } // «@v2fallbot بازی» (ginline.js)
       { const more = await inlineMore(env, iq).catch(() => []); if (more.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: more }); return new Response('ok'); } } // whispers, maths, dates, translation (gmore.js)
       const a = AL_OPS.find(x => q && ((ISP[x] || []).some(n => String(n).toLowerCase().includes(q)) || String(x) === q));
       const text = env.STATS ? await (a ? botOpText(env.STATS, a, en) : botText(env.STATS, en)).catch(() => '📡 v2fall.com/radar') : '📡 v2fall.com/radar';
