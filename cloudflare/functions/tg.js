@@ -27,6 +27,7 @@ import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../
 import { feedCmd, feedCb, feedForward } from '../lib/feed.js';
 import { modCmd, modCb, modJoin, modMsg, faMod, isStaff, MOD_CMDS } from '../lib/gmod.js';
 import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
+import { statsCmd, statsWord, STATS_CMDS } from '../lib/gstats.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -711,6 +712,8 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await isStaff(env, gch, gf.id, fc[0])) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      { const sw = !cmd ? statsWord(gt.replace(/@v2fallbot/ig, '')) : null // group stats: /top15, «تاپ ۱۵ هفته»، «آمار من» (gstats.js)
+        if (STATS_CMDS.includes(cmd) || sw) { if (await statsCmd(gctx, gm, sw ? sw[0] : cmd, sw ? sw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } }
       if (ANON_WORD.test(gt.replace(/@v2fallbot/ig, '').trim())) { if (await anonLink(gctx, gm)) return new Response('ok') } // «لینک ناشناس بهم بده» (ganon.js)
       if (CLUB_CMDS.includes(cmd)) { if (await clubCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // round-30 group features (gclub.js)
       if (TOOL_CMDS.includes(cmd) || (mentioned && TOOL_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { if (await toolCmd(gctx, gm, TOOL_CMDS.includes(cmd) ? cmd : 'toolbox', cm ? cm[3] || '' : '')) return new Response('ok') } // the toolbox (gtools.js)
