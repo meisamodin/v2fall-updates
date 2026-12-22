@@ -26,6 +26,7 @@ import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
 import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../lib/gmore.js';
 import { feedCmd, feedCb, feedForward } from '../lib/feed.js';
 import { modCmd, modCb, modJoin, modMsg, faMod, isStaff, MOD_CMDS } from '../lib/gmod.js';
+import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -497,6 +498,7 @@ export async function onRequestPost(ctx) {
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await feedCb(env, c)) return new Response('ok') // the owner's channel feed (feed.js)
       if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
+      if (/^nl:/.test(c.data || '') && await anonCb(gctx, c)) return new Response('ok') // the anonymous link (ganon.js); in private it is behind the channel + YouTube gate like everything else
       if (/^gt:/.test(c.data || '') && await toolCb(gctx, c)) return new Response('ok') // the toolbox in private (gtools.js)
       if (/^pf:/.test(c.data || '') && await partyCb(gctx, c)) return new Response('ok') // mafia night actions in private (gparty.js)
       if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
@@ -709,6 +711,7 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await isStaff(env, gch, gf.id, fc[0])) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      if (ANON_WORD.test(gt.replace(/@v2fallbot/ig, '').trim())) { if (await anonLink(gctx, gm)) return new Response('ok') } // «لینک ناشناس بهم بده» (ganon.js)
       if (CLUB_CMDS.includes(cmd)) { if (await clubCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // round-30 group features (gclub.js)
       if (TOOL_CMDS.includes(cmd) || (mentioned && TOOL_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { if (await toolCmd(gctx, gm, TOOL_CMDS.includes(cmd) ? cmd : 'toolbox', cm ? cm[3] || '' : '')) return new Response('ok') } // the toolbox (gtools.js)
       { // party games and price alerts (gparty.js)
@@ -809,6 +812,7 @@ export async function onRequestPost(ctx) {
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
+      if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
       if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)
       if (TOOL_CMDS.includes(qc) || TOOL_WORD.test(qt.trim())) { await toolCmd(gctx, m, TOOL_CMDS.includes(qc) ? qc : 'toolbox', qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(TOOL_WORD, '')); return new Response('ok'); } // the toolbox (gtools.js)
