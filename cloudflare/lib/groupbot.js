@@ -309,7 +309,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
-    cap(weatherFor(qn).catch(() => ''), ''),
+    cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => '')]).then(([w, p]) => w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day):\n' + p : '')), ''),
     (!about && !(deep && !NEWSY.test(q))) || tech || (about && !gs.length && q.length > 12) || NEWSY.test(qn) ? cap(webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => ''), '') : '',
     faqFind(env, q).catch(() => []),
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
@@ -336,7 +336,7 @@ ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
 ${gh ? '\nGITHUB ISSUES ABOUT THIS (real reports and fixes from the projects\' own trackers — use the fix that worked, mention the issue link when it helps, and say if it is still open):\n' + gh : ''}
-${wx ? '\nLIVE WEATHER (Open-Meteo, now; answer with these numbers):\n' + wx : ''}
+${wx ? '\nLIVE DATA (weather from Open-Meteo, prices from the market feed; now — answer with these numbers):\n' + wx : ''}
 ${radarAll ? '\nTHE LIVE RADAR (V2Fall users\' anonymous reports and outside measurements; ANSWER FROM THESE NUMBERS DIRECTLY: name the province, operator, datacenter or site and give its percentage (e.g. the 3 worst and the best), say how many reports when they are few, and only then add the v2fall.com/radar link. Never answer with just «check the radar» when the numbers are here):\n' + radarAll : ''}
 ${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON THIS OPERATOR WITH /down.\n` : ''}${log ? '\nTHE LOG (important lines):\n' + log.slice(-6000) : ''}
 ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it):\n' + quoted : ''}
@@ -918,6 +918,28 @@ export function mdChunks(src, max = 3600) {
 
 // ---- the weather: «آب و هوای تهران»، «weather in London» → Open-Meteo (free, no key), now and the next 3 days ----
 const WX = { 0: 'آفتابی', 1: 'بیشتر آفتابی', 2: 'نیمه‌ابری', 3: 'ابری', 45: 'مه', 48: 'مه یخ‌زده', 51: 'نم‌نم باران', 53: 'نم‌نم باران', 55: 'نم‌نم باران شدید', 61: 'باران سبک', 63: 'باران', 65: 'باران شدید', 66: 'باران یخ‌زده', 67: 'باران یخ‌زده', 71: 'برف سبک', 73: 'برف', 75: 'برف شدید', 77: 'دانه‌ی برف', 80: 'رگبار', 81: 'رگبار', 82: 'رگبار شدید', 85: 'برف رگباری', 86: 'برف رگباری شدید', 95: 'رعد و برق', 96: 'رعد و برق و تگرگ', 99: 'رعد و برق و تگرگ' }
+// live Iranian market prices (dollar, euro, pound, coins, gold): PriceDB (api.priceto.day, from tgju, every 30 minutes
+// in market hours), then the bonbast archive (daily) — never the model's memory, which is months old
+export const PRICE_Q = /دلار|یورو|پوند|درهم|لیر|سکه|طلا|مثقال|ارز|قیمت ?(ارز|طلا|سکه)|نرخ ?(ارز|دلار)|dollar|euro|usd|eur|gold ?(price|coin)|exchange rate/i
+export async function pricesFor(q) {
+  if (!PRICE_Q.test(q)) return ''
+  const syms = ['usd', 'euro', 'gbp', 'aed', 'try', 'coin-emami', 'coin-baharazadi', 'coin-baharazadi-nim', 'gold-miskal', 'gold-18k']
+  const got = await Promise.all(syms.map(async x => {
+    try {
+      const r = await fetch('https://api.priceto.day/v1/latest/irr/' + x, { signal: AbortSignal.timeout(4000), cf: { cacheTtl: 600 } })
+      return r.ok ? x + ': ' + (await r.text()).slice(0, 300) : ''
+    } catch (e) { return '' }
+  }))
+  let out = got.filter(Boolean).join('\n')
+  if (!out) {
+    try {
+      const r = await fetch('https://cdn.jsdelivr.net/gh/SamadiPour/rial-exchange-rates-archive@data/gregorian_imp.min.json', { signal: AbortSignal.timeout(5000), cf: { cacheTtl: 3600 } })
+      if (r.ok) { const j = await r.json(), ks = Object.keys(j).sort(), last = ks[ks.length - 1]; out = 'bonbast ' + last + ' (toman, daily): ' + JSON.stringify(j[last]).slice(0, 400) }
+    } catch (e) {}
+  }
+  return out
+}
+
 export async function weatherFor(q) {
   if (!/آب ?و ?هوا|هوای |هوا (چطوره|چطور|چه|سرده|گرمه)|دمای|دما |باران|بارون|برف|weather|temperature|forecast|погода|天气/i.test(q)) return ''
   const m = q.match(/(?:آب ?و ?هوای|هوای|دمای|weather (?:in|for|of)|forecast (?:in|for)|погода в)\s+([^\s؟?!.,،]+(?:\s+[^\s؟?!.,،]+)?)/i)
