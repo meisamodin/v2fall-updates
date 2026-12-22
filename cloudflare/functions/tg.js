@@ -33,6 +33,7 @@ import { aiHelp, aiWord } from '../lib/gai.js';
 import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
 import { linkWord, linkHelp } from '../lib/glink.js';
+import { smartCmd, smartWord, smartJoin, SMART_CMDS } from '../lib/gsmart.js';
 import { teamCmd, teamJoin, teamMsg, TEAM_CMDS, TOPICS_WORD } from '../lib/gteam.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
@@ -643,6 +644,7 @@ export async function onRequestPost(ctx) {
       if (gm.new_chat_members && gm.new_chat_members.length) { await proJoin(gctx, gm); await extraJoin(gctx, gm) }
       if (gm.new_chat_members && gm.new_chat_members.length) await modJoin(gctx, gm).catch(() => {}) // username / photo checks (gmod.js)
       if (gm.new_chat_members && gm.new_chat_members.length) await teamJoin(gctx, gm).catch(() => {}) // newcomer slow mode (gteam.js)
+      if (gm.new_chat_members && gm.new_chat_members.length) await smartJoin(gctx, gm).catch(() => {}) // round member counts (gsmart.js)
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
@@ -727,6 +729,7 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const sw = !cmd ? smartWord(gt) : null; if (SMART_CMDS.includes(cmd) || sw) { if (await smartCmd(gctx, gm, sw ? sw[0] : cmd, sw ? sw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // minutes, debate, joke judge, figures, letters, cooking, capsule… (gsmart.js)
       { const lk = !cmd ? linkWord(gt) : '' // «این لینک امنه؟» / «این پیام کلاهبرداریه؟» (glink.js)
         if (lk) { const r0 = gm.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : gt
           await tg(env, 'sendMessage', Object.assign({ chat_id: gch, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, gch, src, lk), reply_parameters: { message_id: (r0 || gm).message_id, allow_sending_without_reply: true } }, gm.is_topic_message ? { message_thread_id: gm.message_thread_id } : {})); return new Response('ok') } }
@@ -843,6 +846,7 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js)
+      { const sw = qt.startsWith('/') ? null : smartWord(qt); if (sw || qc === 'capsule') { if (await smartCmd(gctx, m, sw ? sw[0] : 'capsule', sw ? sw[1] : qt.replace(/^\/\w+(@\w+)?\s*/, ''))) return new Response('ok') } } // gsmart.js in private
       { const lk = qt.startsWith('/') ? '' : linkWord(qt); if (lk) { const r0 = m.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : qt
           await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
       { const wt = qt.startsWith('/') ? null : watchWord(qt); if (wt) { await sendAnswer(env, m.chat.id, { text: await watchAdd(env, m.from.id, wt) }); return new Response('ok') } } // «وقتی اینستا باز شد خبرم کن» (gwho.js)
