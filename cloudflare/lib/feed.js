@@ -66,7 +66,8 @@ async function readChannel(name) {
     // the post's pictures and clips (an album has several); a clip too big for the web page has no file and is left out
     const pics = [...part.matchAll(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/g)].map(x => ({ t: 'photo', u: x[1] }))
     const vids = [...part.matchAll(/<video[^>]*src="(https:[^"]+)"/g)].map(x => ({ t: 'video', u: x[1].replace(/&amp;/g, '&') }))
-    const md = pics.concat(vids).slice(0, 10)
+    // the web page can carry one clip in two <video> tags (and one picture twice): each file counts once
+    const seenU = new Set(), md = pics.concat(vids).filter(x => { const k = String(x.u).split('?')[0].replace(/^https?:\/\/[^/]+/, ''); if (seenU.has(k)) return false; seenU.add(k); return true }).slice(0, 10)
     const thumb = (part.match(/tgme_widget_message_video_thumb[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
     const ph = md.length > 1 || (md[0] && md[0].t === 'video') ? md : md[0] ? md[0].u : ''
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
