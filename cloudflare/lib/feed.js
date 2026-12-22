@@ -211,13 +211,20 @@ export async function feedCb(env, c) {
     await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: r && r.ok ? '✅ در کانال منتشر شد:\n\n' + text.slice(0, 3500) : '❗️ نشد؛ ربات در کانال ادمین است؟' })
     return true
   }
-  const q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null')
+  let q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null')
+  if (!q && /^[yn]$/.test(a) && c.message && c.message.text && !/منتشر شد|رد شد/.test(JSON.stringify(c.message.reply_markup || ''))) {
+    // KV may not have reached this data centre yet: the post is in the message itself (between the title and the sign or the 🔗 line)
+    let t = c.message.text.split('\n').slice(1).join('\n').replace(/\n*🔗[^\n]*$/, '').trim()
+    if (cfg.sign && t.endsWith(cfg.sign.trim())) t = t.slice(0, -cfg.sign.trim().length).trim()
+    if (t) q = { text: t, ph: '' }
+  }
   if (!q) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'این پست دیگر نیست.' }); return true }
-  await env.CODES.delete('feedq:' + k)
-  let ok = true
-  if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok) }
-  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ نشد؛ ربات ادمین کانال است؟') : '🗑 رد شد', show_alert: !ok })
-  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [[{ text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ منتشر نشد') : '🗑 رد شد', callback_data: 'fd:x' }]] } })
+  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? '⏳ در حال انتشار…' : '🗑 رد شد' }) // answered at once, so the button never hangs
+  let ok = true, why = ''
+  if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok); why = (r && r.description) || '' }
+  if (ok) await env.CODES.delete('feedq:' + k) // a failed one can be tried again
+  if (!ok) await say(env, c.message.chat.id, `❗️ در ${esc(cfg.to || '—')} منتشر نشد.\n${esc(why || 'جوابی از تلگرام نیامد')}\n\nربات باید در کانال ادمین با دسترسی «Post messages» باشد؛ بعد دوباره ✅ را بزن.`)
+  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: ok ? [[{ text: a === 'y' ? '✅ منتشر شد' : '🗑 رد شد', callback_data: 'fd:x' }]] : ((c.message.reply_markup || {}).inline_keyboard || []) } })
   return true
 }
 
@@ -227,8 +234,8 @@ export async function feedForward(env, m) {
   const c = await cfgGet(env)
   if (!c.to) return false
   const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : ''
-  await env.CODES.put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const o = m.forward_origin, from = (o.chat && o.chat.username) || (o.sender_chat && o.sender_chat.username) || ''
+  await env.CODES.put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const ad = AD.test(m.text || m.caption || ''), sx = SEX.test(m.text || m.caption || ''), cp = COPY.test(m.text || m.caption || ''), pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
   await call(env, 'sendMessage', { chat_id: m.chat.id, text: `📰 این پست را در ${c.to} منتشر کنم؟${ad ? '\n⚠️ شبیه تبلیغ است (سایت، پیش‌بینی، لینک).' : ''}${sx ? '\n⚠️ محتوای جنسی یا +۱۸ دارد؛ منتشر نکن.' : ''}${cp ? '\n⚠️ ممکن است کپی‌رایت داشته باشد (فیلم، آهنگ، کتاب، دوره).' : ''}${pol ? '\n⚠️ حرف سیاسی دارد؛ بهتر است منتشر نشود.' : ''}${vpn ? '\n⚠️ درباره‌ی VPN است و از کانال ArvanPing نیست.' : ''}`, reply_parameters: { message_id: m.message_id }, reply_markup: { inline_keyboard: [[{ text: '✍️ بازنویسی و انتشار', callback_data: 'fd:f:' + k, style: 'success' }, { text: '📋 همین متن (بدون اسم و لینک)', callback_data: 'fd:r:' + k }]] } })
   return true
