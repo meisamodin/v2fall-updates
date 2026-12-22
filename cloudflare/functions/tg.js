@@ -35,6 +35,7 @@ import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
 import { linkWord, linkHelp } from '../lib/glink.js';
 import { createCmd, createWord } from '../lib/gcreate.js';
+import { workCmd, workCb, workWord, WORK_CMDS } from '../lib/gwork.js';
 import { plusCmd, plusCb, plusMsg, plusWord, PLUS_CMDS } from '../lib/gplus.js';
 import { dailyCmd, dailyCb, dailyWord, DAILY_CMDS } from '../lib/gdaily.js';
 import { quickCmd, quickCb, quickMsg, quickWord, QUICK_CMDS } from '../lib/gquick.js';
@@ -469,6 +470,7 @@ export async function onRequestPost(ctx) {
       if (await quickCb(gctx, c)) return new Response('ok') // horse race (gquick.js)
       if (await dailyCb(gctx, c)) return new Response('ok') // santa, common time, two truths, attendance (gdaily.js)
       if (await plusCb(gctx, c)) return new Response('ok') // century game, habits (gplus.js)
+      if (await workCb(gctx, c)) return new Response('ok') // cake, appointments, internet poll (gwork.js)
       if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
       if (await playCb(gctx, c)) return new Response('ok') // flags, never-have-I-ever, millionaire, taboo (gplay.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
@@ -521,6 +523,7 @@ export async function onRequestPost(ctx) {
       if (/^gdn:\d{1,7}$/.test(c.data || '') && c.message) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: (ISP[+c.data.slice(4)] || [])[0] || '' }); const fl = FLOOD.get('d' + c.from.id) || 0; if (Date.now() - fl > 300000) { FLOOD.set('d' + c.from.id, Date.now()); await downReport(c.message.chat.id, c.message.message_id, +c.data.slice(4), c.from) } return new Response('ok') } // «من هم قطعم» from «مشکل از منه؟» in private (gwho.js)
       if (/^nl:/.test(c.data || '') && await anonCb(gctx, c)) return new Response('ok') // the anonymous link (ganon.js); in private it is behind the channel + YouTube gate like everything else
       if (/^lf:/.test(c.data || '') && await lifeCb(gctx, c)) return new Response('ok') // glife.js in private
+      if (/^wk:nv/.test(c.data || '') && await workCb(gctx, c)) return new Response('ok') // internet poll in private (gwork.js)
       if (/^cm:/.test(c.data || '') && await commCb(gctx, c)) return new Response('ok') // 1–10 score links (gcomm.js)
       if (/^gt:/.test(c.data || '') && await toolCb(gctx, c)) return new Response('ok') // the toolbox in private (gtools.js)
       if (/^pf:/.test(c.data || '') && await partyCb(gctx, c)) return new Response('ok') // mafia night actions in private (gparty.js)
@@ -744,6 +747,7 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const kw2 = !cmd ? workWord(gt) : null; if (WORK_CMDS.includes(cmd) || kw2) { if (await workCmd(gctx, gm, kw2 ? kw2[0] : cmd, kw2 ? kw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // best hours, appointments, my time, star of the week, cake, scams, internet poll (gwork.js)
       { const pw3 = !cmd ? plusWord(gt) : null; if (PLUS_CMDS.includes(cmd) || pw3) { if (await plusCmd(gctx, gm, pw3 ? pw3[0] : cmd, pw3 ? pw3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // proverbs, verses, habits, century game, away note, outage kit… (gplus.js)
       { const dw = !cmd ? dailyWord(gt) : null; if (dw && dw[0] === 'steps') { if (await moreCmd(gctx, gm, 'checkin', String(dw[1]).replace(/[۰-۹]/g, z => '۰۱۲۳۴۵۶۷۸۹'.indexOf(z)).replace(/[,٬]/g, ''))) return new Response('ok') } else if (DAILY_CMDS.includes(cmd) || dw) { if (await dailyCmd(gctx, gm, dw ? dw[0] : cmd, dw ? dw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // santa, nowruz, steps, stock, common time, two truths, attendance, sleep (gdaily.js)
       { const kw = !cmd ? createWord(gt) : null; if (kw && (kw[0] !== 'alchemy' || mentioned)) { if (await createCmd(gctx, gm, kw[0], kw[1])) return new Response('ok') } } // names, résumé, suitcase, bedtime story, film, book, anthem, alchemy, caption, improv… (gcreate.js)
@@ -867,6 +871,7 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (await commPrivate(gctx, m)) return new Response('ok');
+      { const kw2 = qt.startsWith('/') ? (qc === 'netvote' ? ['netvote', ''] : null) : workWord(qt); if (kw2 && ['besthour', 'bp', 'sugar', 'health', 'scams', 'netvote'].includes(kw2[0]) && await workCmd(gctx, m, kw2[0], kw2[1])) return new Response('ok') } // gwork.js in private
       { const pw3 = qt.startsWith('/') ? null : plusWord(qt); if (pw3 && ['proverb', 'verse', 'outagekit', 'cleanup', 'thermo'].includes(pw3[0]) && await plusCmd(gctx, m, pw3[0], '')) return new Response('ok') } // gplus.js in private
       { const dw = qt.startsWith('/') ? (['nowruz', 'stock'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : dailyWord(qt); if (dw && ['nowruz', 'stock', 'sleep'].includes(dw[0]) && await dailyCmd(gctx, m, dw[0], dw[1])) return new Response('ok') } // gdaily.js in private
       { const kw = qt.startsWith('/') ? null : createWord(String(m.text || m.caption || '')); if (kw && await createCmd(gctx, m, kw[0], kw[1])) return new Response('ok') } // gcreate.js in private

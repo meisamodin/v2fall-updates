@@ -732,7 +732,7 @@ async function rpsCb(ctx, c, p) {
     const over = s.a.w >= RW || (s.b && s.b.w >= RW)
     if (a === 'r') { if (!over) return false; if (uid !== s.a.id && uid !== s.b.id) { msg = 'فقط بازیکن‌ها.'; return false } s.a.w = 0; s.b.w = 0; s.log = []; s.a.c = null; s.b.c = s.b.bot ? Math.floor(Math.random() * 3) : null; return 'ok' }
     if (over) return false
-    if (a === 'b') { if (s.b) return false; if (uid !== s.a.id) { msg = 'فقط کسی که بازی را شروع کرد.'; return false } s.b = { id: 0, n: '🤖 ربات', bot: 1, c: Math.floor(Math.random() * 3), w: 0 }; return 'ok' }
+    if (a === 'b') { if (s.b) return false; if (uid !== s.a.id) { msg = 'فقط کسی که بازی را شروع کرد.'; return false } s.b = { id: 0, n: '🤖 ربات', bot: 1, c: Math.floor(Math.random() * 3), w: 0 }; settle(s); return 'ok' } // the starter may have picked already: play that hand now
     const v = +a
     if (uid === s.a.id) { if (s.a.c != null) { msg = 'انتخابت را کرده‌ای 🤫'; return false } s.a.c = v; settle(s); return 'pick' }
     if (s.b && s.b.id === uid) { if (s.b.c != null) { msg = 'انتخابت را کرده‌ای 🤫'; return false } s.b.c = v; settle(s); return 'pick' }
