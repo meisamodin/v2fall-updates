@@ -35,6 +35,8 @@ import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
 import { linkWord, linkHelp } from '../lib/glink.js';
 import { createCmd, createWord } from '../lib/gcreate.js';
+import { bizCmd, bizCb, bizExamCb, bizMsg, bizPrivate, bizWord, BIZ_CMDS } from '../lib/gbiz.js';
+import { alertCmd, alertCb, alertWord, alertPrivate, ALERT_CMDS } from '../lib/galert.js';
 import { nextCmd, nextCb, nextMsg, nextWord, NEXT_CMDS } from '../lib/gnext.js';
 import { workCmd, workCb, workWord, WORK_CMDS } from '../lib/gwork.js';
 import { plusCmd, plusCb, plusMsg, plusWord, PLUS_CMDS } from '../lib/gplus.js';
@@ -473,6 +475,8 @@ export async function onRequestPost(ctx) {
       if (await plusCb(gctx, c)) return new Response('ok') // century game, habits (gplus.js)
       if (await workCb(gctx, c)) return new Response('ok') // cake, appointments, internet poll (gwork.js)
       if (await nextCb(gctx, c)) return new Response('ok') // round 32 games (gnext.js)
+      if (await alertCb(gctx, c)) return new Response('ok') // personal lists (galert.js)
+      if (await bizCb(gctx, c)) return new Response('ok') // fund, form, exam, order, rank vote, catalog, call radar, bills (gbiz.js)
       if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
       if (await playCb(gctx, c)) return new Response('ok') // flags, never-have-I-ever, millionaire, taboo (gplay.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
@@ -527,6 +531,9 @@ export async function onRequestPost(ctx) {
       if (/^lf:/.test(c.data || '') && await lifeCb(gctx, c)) return new Response('ok') // glife.js in private
       if (/^wk:nv/.test(c.data || '') && await workCb(gctx, c)) return new Response('ok') // internet poll in private (gwork.js)
       if (/^nx:sh/.test(c.data || '') && await nextCb(gctx, c)) return new Response('ok') // shahnameh test in private (gnext.js)
+      if (/^al:/.test(c.data || '') && await alertCb(gctx, c)) return new Response('ok') // watchlist and books (galert.js)
+      if (await bizExamCb(gctx, c)) return new Response('ok') // exam answers in private (gbiz.js)
+      if (/^bz:cl/.test(c.data || '') && await bizCb(gctx, c)) return new Response('ok') // call radar in private (gbiz.js)
       if (/^cm:/.test(c.data || '') && await commCb(gctx, c)) return new Response('ok') // 1–10 score links (gcomm.js)
       if (/^gt:/.test(c.data || '') && await toolCb(gctx, c)) return new Response('ok') // the toolbox in private (gtools.js)
       if (/^pf:/.test(c.data || '') && await partyCb(gctx, c)) return new Response('ok') // mafia night actions in private (gparty.js)
@@ -685,6 +692,7 @@ export async function onRequestPost(ctx) {
       if (await commMsg(gctx, gm).catch(() => false)) return new Response('ok') // province game answers (gcomm.js)
       if (await quickMsg(gctx, gm).catch(() => false)) return new Response('ok') // mastermind guesses (gquick.js)
       if (await nextMsg(gctx, gm).catch(() => false)) return new Response('ok') // esm-famil, twenty questions, number guess, pantomime (gnext.js)
+      if (await bizMsg(gctx, gm).catch(() => false)) return new Response('ok') // food order replies (gbiz.js)
       if (gt && !gt.startsWith('/') && await funNatural(gctx, gm)) return new Response('ok') // «یادم بنداز…», «رسمی کن», «خلاصه», «راسته؟» (gfun.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
@@ -751,6 +759,8 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
+      { const aw2 = !cmd ? alertWord(gt) : null; if (ALERT_CMDS.includes(cmd) || aw2) { if (await alertCmd(gctx, gm, aw2 ? aw2[0] : cmd, aw2 ? aw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // conversions, photo text/table/meme/QR, dictionary, quake, outage note, air, group price alert, panic, prayer times… (galert.js)
       { const nw = !cmd ? nextWord(gt) : ''; if (NEXT_CMDS.includes(cmd) || nw) { if (await nextCmd(gctx, gm, nw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // round 32 games (gnext.js)
       { const kw2 = !cmd ? workWord(gt) : null; if (WORK_CMDS.includes(cmd) || kw2) { if (await workCmd(gctx, gm, kw2 ? kw2[0] : cmd, kw2 ? kw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // best hours, appointments, my time, star of the week, cake, scams, internet poll (gwork.js)
       { const pw3 = !cmd ? plusWord(gt) : null; if (PLUS_CMDS.includes(cmd) || pw3) { if (await plusCmd(gctx, gm, pw3 ? pw3[0] : cmd, pw3 ? pw3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // proverbs, verses, habits, century game, away note, outage kit… (gplus.js)
@@ -876,6 +886,10 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (await commPrivate(gctx, m)) return new Response('ok');
+      if (await bizPrivate(gctx, m)) return new Response('ok'); // forms and exams in private (gbiz.js)
+      if (!qt.startsWith('/') && bizWord(qt) === 'calls') { await bizCmd(gctx, m, 'calls', ''); return new Response('ok') }
+      if (await alertPrivate(gctx, m)) return new Response('ok');
+      { const aw2 = qt.startsWith('/') ? (ALERT_CMDS.includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : alertWord(String(m.text || m.caption || '')); if (aw2 && aw2[0] !== 'panic' && aw2[0] !== 'profile' && await alertCmd(gctx, m, aw2[0], aw2[1])) return new Response('ok') } // galert.js in private
       if (!qt.startsWith('/') && nextWord(qt) === 'shah') { await nextCmd(gctx, m, 'shah', ''); return new Response('ok') } // gnext.js in private
       { const kw2 = qt.startsWith('/') ? (qc === 'netvote' ? ['netvote', ''] : null) : workWord(qt); if (kw2 && ['besthour', 'bp', 'sugar', 'health', 'scams', 'netvote'].includes(kw2[0]) && await workCmd(gctx, m, kw2[0], kw2[1])) return new Response('ok') } // gwork.js in private
       { const pw3 = qt.startsWith('/') ? null : plusWord(qt); if (pw3 && ['proverb', 'verse', 'outagekit', 'cleanup', 'thermo'].includes(pw3[0]) && await plusCmd(gctx, m, pw3[0], '')) return new Response('ok') } // gplus.js in private
