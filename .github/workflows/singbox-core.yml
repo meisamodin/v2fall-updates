@@ -1,4 +1,4 @@
-name: sing-box and mtg cores for VFall
+name: sing-box, mtg and warp-plus cores for VFall
 # The official sing-box releases leave out the V2Ray stats API, which VFall needs to count each user's traffic
 # (TUIC, AnyTLS). This builds the latest stable sing-box from its own source with the official build tags plus
 # with_v2ray_api, and puts it on the «core-sing-box» release with SHA-256 sums. VFall servers download it from there.
@@ -118,3 +118,52 @@ jobs:
             gh release create core-mtg -R $R --title "mtg core for VFall" --notes "$NOTE" --latest=false
           fi
           gh release upload core-mtg -R $R out/mtg-linux-amd64 out/mtg-linux-arm64 out/sha256sums.txt --clobber
+  warpplus:
+    # warp-plus (bepass-org, open source): its «cfon» mode is Psiphon over WARP with a local SOCKS port — the panel's
+    # Psiphon exit (traffic leaves with another country's IP). Built from its own source like mtg.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick the version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          T=$(gh api repos/bepass-org/warp-plus/releases/latest --jq .tag_name)
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+          have=$(gh release view core-warpplus -R ${{ github.repository }} --json body --jq .body 2>/dev/null | grep -o 'v[0-9][0-9.]*' | head -1 || true)
+          if [ "$have" = "$T" ] && [ "${{ github.event_name }}" = schedule ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          repository: bepass-org/warp-plus
+          ref: ${{ steps.v.outputs.tag }}
+          path: wp
+      - uses: actions/setup-go@v5
+        if: steps.v.outputs.skip != '1'
+        with:
+          go-version-file: wp/go.mod
+          cache: false
+      - name: Build
+        if: steps.v.outputs.skip != '1'
+        run: |
+          set -e
+          cd wp && mkdir -p ../out
+          for A in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$A go build -trimpath -ldflags "-s -w -buildid=" -o ../out/warp-plus-linux-$A ./cmd/warp-plus 2>/dev/null || CGO_ENABLED=0 GOOS=linux GOARCH=$A go build -trimpath -ldflags "-s -w -buildid=" -o ../out/warp-plus-linux-$A .
+          done
+          cd ../out && sha256sum warp-plus-linux-* > sha256sums.txt && cat sha256sums.txt
+      - name: Publish on the core-warpplus release
+        if: steps.v.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          R=${{ github.repository }}
+          NOTE="warp-plus ${{ steps.v.outputs.tag }} built from source, for VFall servers (the panel's Psiphon exit)."
+          if gh release view core-warpplus -R $R >/dev/null 2>&1; then
+            gh release edit core-warpplus -R $R --notes "$NOTE"
+          else
+            gh release create core-warpplus -R $R --title "warp-plus core for VFall" --notes "$NOTE" --latest=false
+          fi
+          gh release upload core-warpplus -R $R out/warp-plus-linux-amd64 out/warp-plus-linux-arm64 out/sha256sums.txt --clobber
