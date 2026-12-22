@@ -1,0 +1,19 @@
+name: kv-debug
+# reads the bot's debug notes (dbg:* keys only) from KV, for diagnosing failures; private repo logs
+on:
+  workflow_dispatch:
+    inputs:
+      key: { description: 'dbg:edit, dbg:vision or dbg:job', required: true, default: 'dbg:edit' }
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      K: ${{ inputs.key }}
+    steps:
+      - run: |
+          case "$K" in dbg:*) ;; *) echo "only dbg:* keys"; exit 1;; esac
+          A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          KV=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[]? | select(.title=="v2fall-codes") | .id' | head -1)
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/storage/kv/namespaces/$KV/values/$(jq -rn --arg k "$K" '$k|@uri')" | sed -E 's/(key=)[A-Za-z0-9_-]+/\1…/g'
