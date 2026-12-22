@@ -1,6 +1,7 @@
 // /id and /whois: everything the Bot API can tell about a person, group, channel, forwarded message, sticker or file,
 // plus things few bots show: the data centre of the account (from its profile photo's file id), an estimate of when the
 // account was made (from the size of the numeric id), and the names and usernames the bot has seen it use.
+import { isAdmin } from './groupbot.js'
 const fa = n => Number(n).toLocaleString('fa-IR')
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const nm = u => String((u && ([u.first_name, u.last_name].filter(Boolean).join(' ') || u.title || u.username)) || '—').slice(0, 60)
@@ -60,7 +61,7 @@ async function history(env, uid) {
 const when = t => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Tehran' }).format(new Date(t))
 
 // ---- cards ----
-async function userCard(env, u, here) {
+async function userCard(env, u, here, showHist) {
   const L = [`👤 <b>${esc(nm(u))}</b>${u.is_bot ? ' 🤖 ربات' : ''}`, `🆔 <code>${u.id}</code>`]
   if (u.username) L.push(`🔗 @${esc(u.username)}`)
   if (u.is_premium) L.push('⭐ تلگرام پرمیوم دارد')
@@ -87,7 +88,7 @@ async function userCard(env, u, here) {
     const S = { creator: '👑 سازنده', administrator: '👮 ادمین', member: '👤 عضو', restricted: '🔇 محدود', left: '🚪 بیرون', kicked: '⛔️ بن' }
     if (st && st.ok) L.push(`👥 در این گروه: ${S[st.result.status] || st.result.status}${st.result.custom_title ? ' «' + esc(st.result.custom_title) + '»' : ''}${st.result.until_date ? ' تا ' + when(st.result.until_date * 1000) : ''}`)
   }
-  const h = await history(env, u.id)
+  const h = showHist ? await history(env, u.id) : []
   if (h.length > 1) L.push('🕓 <b>اسم‌ها و یوزرنیم‌هایی که دیده‌ام</b>:\n' + h.slice(-8).map(x => `   • ${esc(x.n || '—')}${x.un ? ' (@' + esc(x.un) + ')' : ''} — ${when(x.t)}`).join('\n'))
   L.push(`🔗 لینک مستقیم: <a href="tg://user?id=${u.id}">باز کردن پروفایل</a>`)
   return L.join('\n')
@@ -151,13 +152,17 @@ const msgLink = (chat, mid) => chat.username ? `https://t.me/${chat.username}/${
 // /id, /whois, «آیدی»: on a reply, a forwarded message, @username, a numeric id, or yourself
 export async function whois(ctx, m, arg) {
   const { env } = ctx, chat = m.chat, r = m.reply_to_message
+  // earlier names and usernames are private: only a group's admins see them (and anyone sees their own)
+  const viewer = m.from || {}
+  const adm = chat.type !== 'private' && (viewer.id === 1087968824 || (m.sender_chat && m.sender_chat.id === chat.id) || await isAdmin(env, chat.id, viewer.id))
+  const hist = u => adm || (u && u.id === viewer.id)
   arg = String(arg || '').trim()
   const parts = []
   if (r) {
     if (r.forward_origin) parts.push(originCard(r.forward_origin))
     if (r.sender_chat && r.sender_chat.id !== chat.id) parts.push(await chatCard(env, r.sender_chat))
-    else if (r.from) parts.push(await userCard(env, r.from, chat.id))
-    if (r.forward_origin && r.forward_origin.type === 'user') parts.push(await userCard(env, r.forward_origin.sender_user, chat.id))
+    else if (r.from) parts.push(await userCard(env, r.from, chat.id, hist(r.from)))
+    if (r.forward_origin && r.forward_origin.type === 'user') parts.push(await userCard(env, r.forward_origin.sender_user, chat.id, hist(r.forward_origin.sender_user)))
     if (r.forward_origin && r.forward_origin.type === 'channel') parts.push(await chatCard(env, r.forward_origin.chat))
     const md = mediaCard(r); if (md) parts.push(md)
     const ln = msgLink(chat, r.message_id)
@@ -165,11 +170,11 @@ export async function whois(ctx, m, arg) {
   } else if (/^@?[a-z][\w]{3,}$/i.test(arg) || /^-?\d{5,}$/.test(arg)) {
     const id = /^-?\d+$/.test(arg) ? +arg : '@' + arg.replace(/^@/, '')
     const g = await call(env, 'getChat', { chat_id: id })
-    if (g && g.ok && g.result.type === 'private') parts.push(await userCard(env, Object.assign({ id: g.result.id, first_name: g.result.first_name, last_name: g.result.last_name, username: g.result.username }), chat.id))
+    if (g && g.ok && g.result.type === 'private') parts.push(await userCard(env, Object.assign({ id: g.result.id, first_name: g.result.first_name, last_name: g.result.last_name, username: g.result.username }), chat.id, adm))
     else if (g && g.ok) parts.push(await chatCard(env, g.result))
     else parts.push(`❓ «${esc(arg)}» پیدا نشد. ربات فقط کانال‌ها، گروه‌ها و ربات‌های عمومی را با یوزرنیم پیدا می‌کند، و آدم‌ها را وقتی قبلاً با ربات حرف زده باشند. راه مطمئن: روی پیامش ریپلای کن یا پیامش را برای ربات فوروارد کن و رویش ریپلای کن /id.`)
   } else {
-    parts.push(await userCard(env, m.from, chat.id))
+    parts.push(await userCard(env, m.from, chat.id, true))
     if (chat.type !== 'private') parts.push(`👥 این گروه: <code>${chat.id}</code>${chat.username ? ' — @' + esc(chat.username) : ''}`)
   }
   const text = parts.filter(Boolean).join('\n\n').slice(0, 4000)
