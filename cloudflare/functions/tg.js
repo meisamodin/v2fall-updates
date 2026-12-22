@@ -235,6 +235,13 @@ export async function deliver(env, d, a) {
       if (r && r.ok) await botCount(env, ['draw', 'msg'])
     }
   }
+  if (typeof a === 'object' && a.chart && !r) { // a price chart (QuickChart PNG) with the answer as its caption
+    const pr = await fetch(a.chart, { signal: AbortSignal.timeout(8000) }).catch(() => null)
+    const pic = pr && pr.ok ? new Uint8Array(await pr.arrayBuffer()) : null
+    const cap = String(a.text || '').replace(/```[\s\S]*?```/g, '').replace(/\*\*|`/g, '')
+    if (pic && pic.length > 1000 && cap.length <= 1000) r = await sendPhoto(pic, cap)
+    else if (pic && pic.length > 1000) await sendPhoto(pic, '')
+  }
   if (!r || !r.ok) r = await sendAnswer(env, d.chat, a, { rows, replyTo: d.replyTo, thread: d.thread })
   if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, d.toName || '')
   if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo })

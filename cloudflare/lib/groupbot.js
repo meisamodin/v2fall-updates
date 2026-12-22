@@ -306,7 +306,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
   const gs = pickGuides((seller || tech ? 'panel vfall ' : '') + q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
-  const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh] = await Promise.all([
+  const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh, mk] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => '')]).then(([w, p]) => w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day):\n' + p : '')), ''),
@@ -317,6 +317,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     videosAll(env).catch(() => VIDEOS),
     Promise.all([factsGet(env, chat).catch(() => []), knowGet(env, chat).catch(() => []), memSearch(env, chat, q + ' ' + String(replyText || '').slice(0, 100), mem.length ? mem[0].at : 0).catch(() => [])]),
     (tech || (deep && /error|exception|traceback|failed|panic|undefined|cannot|unable|خطا|ارور/i.test(q + file.slice(0, 2000)))) ? cap(ghSearch(env, q + ' ' + file.slice(0, 300), deep && !tech).catch(() => ''), '', 6000) : '',
+    cap(marketFor(qn).catch(() => null), null, 6500),
   ])
   const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
   const ctx = gs.map(g => `GUIDE «${g.t}» (${SITE}/guide/${g.s})\n${g.i}\n${g.st}\nTip: ${g.tip}`).join('\n\n').slice(0, 9000)
@@ -336,7 +337,7 @@ ${FACTS}
 Latest version: ${lv ? lv.v : 'unknown'}${lv && lv.notes ? '\nWhat is new in it: ' + lv.notes : ''}
 ${radar ? '\nLIVE RADAR for the operator in the question (reports of V2Fall users, last hours):\n' + String(radar).slice(0, 1500) : ''}
 ${gh ? '\nGITHUB ISSUES ABOUT THIS (real reports and fixes from the projects\' own trackers — use the fix that worked, mention the issue link when it helps, and say if it is still open):\n' + gh : ''}
-${wx ? '\nLIVE DATA (weather from Open-Meteo, prices from the market feed; now — answer with these numbers):\n' + wx : ''}
+${wx ? '\nLIVE DATA (weather from Open-Meteo, prices from the market feed; now — answer with these numbers):\n' + wx : ''}${mk ? '\nLIVE CRYPTO / GOLD / OIL PRICES (fetched now; the sums are already done — give these exact numbers, in the asker\'s language, with thousands separators; never use prices from memory' + (mk.chart ? '; a 7-day chart picture is sent with your answer, keep it short' : '') + '):\n' + mk.text : ''}
 ${radarAll ? '\nTHE LIVE RADAR (V2Fall users\' anonymous reports and outside measurements; ANSWER FROM THESE NUMBERS DIRECTLY: name the province, operator, datacenter or site and give its percentage (e.g. the 3 worst and the best), say how many reports when they are few, and only then add the v2fall.com/radar link. Never answer with just «check the radar» when the numbers are here):\n' + radarAll : ''}
 ${crowd >= 2 ? `\nIN THE LAST 30 MINUTES ${crowd} PEOPLE REPORTED AN OUTAGE ON THIS OPERATOR WITH /down.\n` : ''}${log ? '\nTHE LOG (important lines):\n' + log.slice(-6000) : ''}
 ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it):\n' + quoted : ''}
@@ -369,7 +370,7 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   const fallback = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
   const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
-    pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '' }
+    pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || '' }
   // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
   // real calculator afterwards and corrects the message if it finds a mistake (the job chain)
   const a = await runJob(env, job, t0)
@@ -403,7 +404,7 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
   let a = job.draft || ''
   if (job.videos && job.videos.length && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + job.videos.map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
   if (!a) a = job.fallback
-  return { text: a.slice(0, 12000), rows: job.rows, q: job.q, md: true, img: job.img }
+  return { text: a.slice(0, 12000), rows: job.rows, q: job.q, md: true, img: job.img, chart: job.chart }
 }
 export let useJobs = false
 export const setJobs = v => { useJobs = v }
@@ -938,6 +939,64 @@ export async function pricesFor(q) {
     } catch (e) {}
   }
   return out
+}
+
+// crypto, gold, silver and oil, live, with the sums done here (the model only presents them): CoinGecko (Binance as a
+// fallback) in dollars, the tether rate in toman from Nobitex (or PriceDB's dollar), and Yahoo's futures for gold and
+// oil; a single coin also gets a 7-day chart picture (QuickChart)
+// whole words only: «ترون» must not fire on «الکترونیک», «انس» on «انسان», «not» on English sentences
+const FW = (fa, en) => new RegExp('(?<![\\u0600-\\u06ff\\u200c])(?:' + fa + ')(?![\\u0600-\\u06ff])' + (en ? '|\\b(?:' + en + ')\\b' : ''), 'i')
+const COINS = [[FW('بیت ?کوین|بیتکوین', 'bitcoin|btc'), 'bitcoin', 'BTC', 'بیت‌کوین'], [FW('اتریوم|اتر', 'ethereum|eth'), 'ethereum', 'ETH', 'اتریوم'], [FW('تتر', 'tether|usdt'), 'tether', 'USDT', 'تتر'],
+  [FW('ترون', 'tron|trx'), 'tron', 'TRX', 'ترون'], [FW('دوج ?کوین|دوج', 'dogecoin|doge'), 'dogecoin', 'DOGE', 'دوج‌کوین'], [FW('تون ?کوین|تون', 'toncoin'), 'the-open-network', 'TON', 'تون'],
+  [FW('سولانا', 'solana'), 'solana', 'SOL', 'سولانا'], [FW('ریپل', 'ripple|xrp'), 'ripple', 'XRP', 'ریپل'], [FW('بایننس ?کوین|بی ?ان ?بی', 'bnb'), 'binancecoin', 'BNB', 'بی‌ان‌بی'],
+  [FW('کاردانو', 'cardano'), 'cardano', 'ADA', 'کاردانو'], [FW('لایت ?کوین', 'litecoin|ltc'), 'litecoin', 'LTC', 'لایت‌کوین'], [FW('شیبا', 'shiba|shib'), 'shiba-inu', 'SHIB', 'شیبا'],
+  [FW('نات ?کوین', 'notcoin'), 'notcoin', 'NOT', 'نات‌کوین'], [FW('همستر', 'hamster ?kombat|hmstr'), 'hamster-kombat', 'HMSTR', 'همستر'], [FW('داگز', ''), 'dogs-2', 'DOGS', 'داگز'],
+  [FW('پولکادات', 'polkadot'), 'polkadot', 'DOT', 'پولکادات'], [FW('آوالانچ', 'avalanche|avax'), 'avalanche-2', 'AVAX', 'آوالانچ'], [FW('چین ?لینک', 'chainlink'), 'chainlink', 'LINK', 'چین‌لینک'],
+  [FW('پپه', 'pepe'), 'pepe', 'PEPE', 'پپه'], [FW('مونرو', 'monero|xmr'), 'monero', 'XMR', 'مونرو'], [FW('استلار', 'stellar|xlm'), 'stellar', 'XLM', 'استلار']]
+const COMMOD = [[FW('طلای جهانی|انس طلا|اونس طلا|انس|اونس', 'gold price|xau|ounce'), 'GC=F', 'انس طلا (دلار)'], [FW('نقره|انس نقره', 'silver|xag'), 'SI=F', 'انس نقره (دلار)'], [FW('نفت|برنت', 'brent|crude|oil price'), 'BZ=F', 'نفت برنت (دلار در هر بشکه)'], [FW('وست ?تگزاس', 'wti'), 'CL=F', 'نفت WTI (دلار در هر بشکه)']]
+export const MARKET_Q = new RegExp(COINS.map(c => c[0].source).concat(COMMOD.map(c => c[0].source), ['کریپتو', 'ارز دیجیتال', 'رمز ?ارز', 'crypto']).map(x => '(?:' + x + ')').join('|'), 'i')
+const faNum = t => String(t).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/[,،٬]/g, '')
+async function jget(url, ms = 4500, h = {}) { try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 V2FallBot', Accept: 'application/json', ...h }, signal: AbortSignal.timeout(ms), cf: { cacheTtl: 60 } }); return r.ok ? await r.json() : null } catch (e) { return null } }
+async function tetherToman() {
+  const n = await jget('https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls')
+  const v = n && n.stats && n.stats['usdt-rls'] && +n.stats['usdt-rls'].latest
+  if (v > 0) return { t: v / 10, src: 'نوبیتکس (تتر)' }
+  try { const r = await fetch('https://api.priceto.day/v1/latest/irr/usd', { signal: AbortSignal.timeout(4000) }); const t = await r.text(); const m = /"(?:price|value|close|p)"\s*:\s*"?(\d{5,})/.exec(t); if (m) return { t: +m[1] / 10, src: 'بازار آزاد (tgju)' } } catch (e) {}
+  return null
+}
+export async function marketFor(q) {
+  if (!MARKET_Q.test(q)) return null
+  const want = COINS.filter(c => c[0].test(q)), com = COMMOD.filter(c => c[0].test(q))
+  const coins = want.length ? want : (/کریپتو|ارز دیجیتال|رمز ?ارز|crypto/i.test(q) ? COINS.slice(0, 6) : [])
+  // «10 ترون», «۲٫۵ بیت کوین»: the amount before (or right after) a coin's name
+  const qty = c => { const m = new RegExp('([\\d۰-۹٫.,]+)\\s*(?:تا\\s*)?(?:' + c[0].source + ')', 'i').exec(q) || new RegExp('(?:' + c[0].source + ')\\s*([\\d۰-۹٫.,]+)', 'i').exec(q); const v = m ? parseFloat(faNum(m[1])) : 0; return v > 0 && v < 1e12 ? v : 0 }
+  const [cg, tt, cm] = await Promise.all([
+    coins.length ? jget('https://api.coingecko.com/api/v3/simple/price?ids=' + coins.map(c => c[1]).join(',') + '&vs_currencies=usd&include_24hr_change=true') : null,
+    coins.length ? tetherToman() : null,
+    Promise.all(com.map(async c => { const j = await jget('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(c[1]) + '?range=5d&interval=1d'); const m = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta; return m && m.regularMarketPrice ? [c[2], m.regularMarketPrice, m.chartPreviousClose] : null }))])
+  const lines = []
+  for (const c of coins) {
+    let usd = cg && cg[c[1]] && cg[c[1]].usd, ch = cg && cg[c[1]] && cg[c[1]].usd_24h_change
+    if (!usd) { const b = await jget('https://api.binance.com/api/v3/ticker/24hr?symbol=' + c[2] + 'USDT'); if (b && +b.lastPrice) { usd = +b.lastPrice; ch = +b.priceChangePercent } }
+    if (!usd) continue
+    const n = qty(c) || 1, tm = tt ? usd * tt.t : 0
+    lines.push(`${n} ${c[3]} (${c[2]}) = ${(n * usd).toLocaleString('en-US', { maximumSignificantDigits: 7 })} دلار` + (tm ? ` = ${Math.round(n * tm).toLocaleString('en-US')} تومان` : '') + ` · قیمت یک ${c[3]}: ${usd.toLocaleString('en-US', { maximumSignificantDigits: 7 })} دلار` + (ch != null ? ` · ۲۴ ساعت: ${ch >= 0 ? '+' : ''}${ch.toFixed(1)}٪` : ''))
+  }
+  if (tt && lines.length) lines.push(`(هر تتر/دلار = ${Math.round(tt.t).toLocaleString('en-US')} تومان، ${tt.src})`)
+  for (const x of cm) if (x) lines.push(`${x[0]}: ${(+x[1].toFixed(2)).toLocaleString('en-US')}` + (x[2] ? ` · روز قبل ${(+x[2].toFixed(2)).toLocaleString('en-US')}` : ''))
+  if (!lines.length) return null
+  let chart = ''
+  if (coins.length === 1) { // a 7-day chart picture for one coin
+    const h = await jget('https://api.coingecko.com/api/v3/coins/' + coins[0][1] + '/market_chart?vs_currency=usd&days=7', 5000)
+    const pts = h && Array.isArray(h.prices) ? h.prices.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 56)) === 0) : []
+    if (pts.length > 5) {
+      const up = pts[pts.length - 1][1] >= pts[0][1], col = up ? 'rgb(61,214,140)' : 'rgb(242,85,90)'
+      const cfg = { type: 'line', data: { labels: pts.map(p => new Date(p[0]).toISOString().slice(5, 10)), datasets: [{ label: coins[0][2] + ' / USD · 7d', data: pts.map(p => +p[1].toPrecision(6)), borderColor: col, backgroundColor: col.replace('rgb', 'rgba').replace(')', ',0.15)'), fill: true, pointRadius: 0, borderWidth: 3, tension: 0.3 }] },
+        options: { plugins: { legend: { labels: { color: '#fff', font: { size: 18 } } } }, scales: { x: { ticks: { color: '#aaa', maxTicksLimit: 7 }, grid: { color: 'rgba(255,255,255,.06)' } }, y: { ticks: { color: '#ddd' }, grid: { color: 'rgba(255,255,255,.08)' } } } } }
+      chart = 'https://quickchart.io/chart?v=4&w=900&h=500&bkg=%23101418&c=' + encodeURIComponent(JSON.stringify(cfg))
+    }
+  }
+  return { text: lines.join('\n'), chart }
 }
 
 export async function weatherFor(q) {
