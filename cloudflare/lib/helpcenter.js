@@ -117,6 +117,21 @@ const SEC = {
 • 🧩 /template sale|study|friends|strict: همه‌ی تنظیمات یک‌جا · /template undo
 • 🏖 /holiday on|off: حالت تعطیلات ادمین‌ها
 • ⭐ /rategroup: نظرسنجی رضایت از گروه`],
+  more: ['🧰 جعبه‌ابزار', `• 🏦 /loan 100 میلیون 23 36: قسط ماهانه، کل بازپرداخت و سود
+• 💸 /dong 250 هزار شام: حساب دنگ سفر و مهمانی · /dong join · /dong (تسویه: کی به کی چقدر)
+• 🎮 /lfg کالاف 4: هم‌تیمی پیدا کن · 🏃 /checkin 8000: ثبت ورزش امروز و جدول هفته
+• 📇 /directory: گروه‌های عمومی V2Fall
+در هر چتی (حالت اینلاین):
+• <code>@v2fallbot نجوا @یوزرنیم متن</code>: پیامی که فقط او می‌تواند باز کند
+• <code>@v2fallbot 25*4+10</code> ماشین‌حساب · <code>@v2fallbot تاریخ</code> · <code>@v2fallbot ترجمه متن</code>
+ادمین‌ها:
+• 📢 /announce متن: اطلاعیه‌ی سنجاق‌شده با دکمه‌ی «✅ خوندم» و فهرست خواننده‌ها
+• 🔒 /readonly 60: گروه تا ۶۰ دقیقه فقط‌خواندنی، بعد خودکار باز می‌شود
+• 🗳 /makepoll: رأی‌گیری از روی همین بحث
+• 🇬🇧 /vocab on: هر روز ۵ لغت انگلیسی · 📇 /listgroup موضوع: گروه در فهرست
+• 🈲 /lock foreign: پیام‌های چینی، روسی و… (معمولاً اسپم)
+تلگرام بیزینس (پی‌وی ربات):
+• 💼 /away متن: وقتی نیستی، ربات به پی‌وی‌هایت جواب می‌دهد`],
   id: ['🆔 آیدی و استعلام', `/id یا «آیدی» (در گروه و پی‌وی):
 • خودت: آیدی عددی، یوزرنیم، زبان اپ، پرمیوم، تعداد عکس پروفایل
 • 🏢 دیتاسنتر حساب (آمستردام، میامی یا سنگاپور) از روی عکس پروفایل
@@ -133,7 +148,7 @@ const SEC = {
 • /version: آخرین نسخه و تازه‌ها
 • کانال: @v2fall · یوتیوب: youtube.com/@v2fall`],
 }
-const ORDER = [['ai', 'mem'], ['games', 'quiz'], ['mod', 'protect'], ['anti', 'notes'], ['pro', 'set'], ['fun', 'tools'], ['id', 'price'], ['radar', 'v2f']]
+const ORDER = [['ai', 'mem'], ['games', 'quiz'], ['mod', 'protect'], ['anti', 'notes'], ['pro', 'set'], ['fun', 'tools'], ['more', 'id'], ['price', 'radar'], ['v2f']]
 export function helpView(sec) {
   const k = SEC[sec] ? sec : 'home', [title, body] = SEC[k]
   const rows = ORDER.map(r => r.map(x => ({ text: SEC[x][0], callback_data: 'hp:' + x, ...(x === k ? { style: 'success' } : {}) })))

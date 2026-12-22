@@ -35,7 +35,7 @@ export async function ghGet(env, chat) {
 export const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
 const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie
 
-const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات' }
+const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', foreign: '🈲 خط‌های خارجی (چینی، روسی…)', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات' }
 function lockHit(s, m) {
   const L = s.locks, t = String(m.text || m.caption || '')
   if (L.fwd && (m.forward_origin || m.forward_from || m.forward_from_chat)) return 'fwd'
@@ -46,6 +46,7 @@ function lockHit(s, m) {
   if (L.voice && (m.voice || m.video_note || m.audio)) return 'voice'
   if (L.doc && m.document && !m.animation) return 'doc'
   if (L.mention && (/(^|\s)@[a-z][\w]{3,}/i.test(t) || (m.entities || m.caption_entities || []).some(e => e.type === 'mention'))) return 'mention'
+  if (L.foreign && (t.match(/[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F\u0900-\u097F\u0590-\u05FF]/g) || []).length >= 4) return 'foreign'
   if (L.other && (m.poll || m.contact || m.location || m.venue || m.dice || m.game)) return 'other'
   if (L.finglish && t.length >= 8) { const lat = (t.match(/[a-z]/gi) || []).length, fa = (t.match(/[\u0600-\u06FF]/g) || []).length; if (lat > 6 && lat > fa * 3 && !/https?:|@/.test(t)) return 'finglish' }
   return ''

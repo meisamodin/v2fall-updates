@@ -648,7 +648,7 @@ export async function proCron(ctx) {
       await d.prepare('UPDATE sched SET next = ? WHERE id = ?').bind(next, x.id).run()
     }
     const b = JSON.parse(x.body)
-    const r = b.k === 'html' ? await say(env, x.chat, b.t) : await sendStored(env, x.chat, b)
+    const r = b.k === 'html' ? await say(env, x.chat, b.t) : b.k === 'perm' ? await call(env, 'setChatPermissions', { chat_id: x.chat, permissions: Object.keys(b.p || {}).length ? b.p : { can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true, can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true, can_send_other_messages: true, can_add_web_page_previews: true }, use_independent_chat_permissions: true }).then(async r => { if (r && r.ok) await say(env, x.chat, '🔓 گروه دوباره باز شد.'); return r }) : await sendStored(env, x.chat, b)
     if (r && !r.ok && /chat not found|kicked|blocked|not a member/i.test(r.description || '')) await d.prepare('DELETE FROM sched WHERE id = ?').bind(x.id).run()
   }
   const gws = (await d.prepare('SELECT id FROM gaw WHERE done = 0 AND ends <= ? LIMIT 20').bind(t).all()).results || []

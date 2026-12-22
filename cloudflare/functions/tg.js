@@ -17,6 +17,7 @@ import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
+import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../lib/gmore.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -357,6 +358,8 @@ export async function onRequestPost(ctx) {
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
   const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
+  if (u.business_connection || u.business_message || u.edited_business_message || u.deleted_business_messages) { await business(gctx, u).catch(e => console.log('biz', e && e.stack)); return new Response('ok'); } // Telegram Business away replies (gmore.js)
+  if (u.callback_query && !u.callback_query.message && await whisperCb(env, u.callback_query)) return new Response('ok'); // inline whispers
   if (u.chat_join_request) { await joinRequest(gctx, u.chat_join_request).catch(e => console.log('jr', e && e.stack)); return new Response('ok'); } // gpro.js
   const from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
   const pref = from.id ? await kv.get('tgl:' + from.id) : null;
@@ -423,6 +426,7 @@ export async function onRequestPost(ctx) {
       if (await proCb(gctx, c)) return new Response('ok') // pro tools (gpro.js)
       if (await extraCb(gctx, c)) return new Response('ok') // small group games (gextra.js)
       if (await funCb(gctx, c)) return new Response('ok') // text games (gfun.js)
+      if (await moreCb(gctx, c)) return new Response('ok') // announcements, players wanted (gmore.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -550,6 +554,7 @@ export async function onRequestPost(ctx) {
     // inline radar: «@v2fallbot ایرانسل» in any chat → a status card to send there (inline mode must be on in BotFather)
     if (u.inline_query) {
       const iq = u.inline_query, q = String(iq.query || '').trim().toLowerCase(), en = /^[a-z0-9 ]*$/.test(q) && q !== '';
+      { const more = await inlineMore(env, iq).catch(() => []); if (more.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: more }); return new Response('ok'); } } // whispers, maths, dates, translation (gmore.js)
       const a = AL_OPS.find(x => q && ((ISP[x] || []).some(n => String(n).toLowerCase().includes(q)) || String(x) === q));
       const text = env.STATS ? await (a ? botOpText(env.STATS, a, en) : botText(env.STATS, en)).catch(() => '📡 v2fall.com/radar') : '📡 v2fall.com/radar';
       const title = a ? '📡 ' + ((ISP[a] || [])[en ? 1 : 0] || 'AS' + a) : (en ? '📡 Filter Radar — every operator' : '📡 رادار فیلترینگ — همهٔ اپراتورها');
@@ -665,6 +670,7 @@ export async function onRequestPost(ctx) {
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null
         if (cmd === 'id' || cmd === 'whois' || (fc && fc[0] === 'id') || (!cmd && /^(استعلام|اطلاعات کامل)$/.test(gt))) { await whois(gctx, gm, cmd ? cm[3] || '' : fc ? fc[1] : ''); return new Response('ok') } // ident.js
+        if (MORE_CMDS.includes(cmd)) { if (await moreCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (FUN_CMDS.includes(cmd)) { if (await funCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (EXTRA_CMDS.includes(cmd)) { if (await extraCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
@@ -768,6 +774,7 @@ export async function onRequestPost(ctx) {
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
+      if (MORE_CMDS.includes(qc)) { await moreCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (FUN_CMDS.includes(qc)) { await funCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (qt && !qt.startsWith('/') && await funNatural(gctx, m)) return new Response('ok'); // reminders and «رسمی کن» in private (gfun.js)
       if (['mygroups', 'newfed', 'fedinfo'].includes(qc)) { await proCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
