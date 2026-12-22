@@ -10,7 +10,7 @@ async function call(env, method, body) {
   try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return {} }
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
-const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false }
+const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true }
 async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await env.CODES.get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
 const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
@@ -51,12 +51,14 @@ async function readChannel(name) {
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
     const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
     const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
-    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)), title })
+    const vw = (part.match(/tgme_widget_message_views">([^<]+)</) || [])[1] || '', views = vw ? parseFloat(vw) * (/K/i.test(vw) ? 1e3 : /M/i.test(vw) ? 1e6 : 1) : 0
+    const at = Date.parse((part.match(/<time[^>]*datetime="([^"]+)"/) || [])[1] || '') || 0
+    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)), title, views, at })
   }
   return out
 }
 // politics against the Iranian state is never posted (the owner asked: it would bring trouble to the channel)
-const POL = /(رژیم|جمهوری اسلامی|خامنه[‌ ]?ای|سپاه|بسیج|براندازی|انقلاب ملی|اعتراضات|معترضان|اعتراض|زن زندگی آزادی|سرکوب|زندانی سیاسی|اعدام|شاهزاده|پهلوی|مجاهدین|منافقین|حکومت|دیکتاتور|ولایت|ولی فقیه|آخوند|ملا|تجمع|اعتصاب|مهسا|IRGC|regime|khamenei|protest)/i
+const POL = /(رژیم|جمهوری اسلامی|خامنه[‌ ]?ای|سپاه|بسیج|براندازی|انقلاب ملی|اعتراضات|معترضان|اعتراض|زن زندگی آزادی|سرکوب|زندانی سیاسی|اعدام|شاهزاده|پهلوی|مجاهدین|منافقین|حکومت|دیکتاتور|ولایت|ولی فقیه|آخوند|(?<![\p{L}])ملا(?![\p{L}])|تجمع|اعتصاب|مهسا|IRGC|regime|khamenei|protest)/iu
 const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|عضو بشید|بپیوندید|join|لینک ورود|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال|پیش[‌ ]?بینی|شرط[‌ ]?بندی|\bbet\b|bet\b|کازینو|casino|بونوس|bonus|اولین شارژ|شارژ حساب|موجودی حساب|ثبت[‌ ]?نام کن|وارد سایت|سایت رسمی|کانال رسمی|اینجا بخون|اینجا ببین|کلیک کن|همین حالا|از دست نده|فرصت محدود|تخفیف|خرید اشتراک|سفارش|ارسال رایگان|درآمد دلاری|کسب درآمد|پولدار شو|لینک در بیو|👇{1,}|[a-z0-9-]+\.(com|net|io|bet|vip|xyz|top|ir|org|me)\b)/i
 // a post that sends readers to another channel or site (cross-promotion) is an ad too
 const promo = (src, p) => (stripVpn(p.text).match(/@\w{4,}/g) || []).some(h => h.slice(1).toLowerCase() !== String(src.name).toLowerCase()) || (p.links || []).filter(u => !/(proxy|socks)\?/i.test(u)).some(u => !new RegExp('t\\.me/' + src.name + '(/|$)', 'i').test(u) && !/^#/.test(u))
@@ -68,7 +70,7 @@ const stripVpn = t => String(t || '').split('\n').map(l => VPN.test(l) ? l.split
 const OWN = n => /arvanping/i.test(String(n || ''))
 // nothing sexual, and nothing that is someone else's work to copy: films, series, music, books, lyrics, paid courses,
 // «exclusive» material (the owner asked: no copyright trouble, no adult posts)
-const SEX = /(سکس|سکسی|پورن|porn|sex\b|xxx|\+18|۱۸\+|18\+|برهنه|عریان|شهوت|نود\b|nude|onlyfans|اوت?لی ?فنز|بدن داغ|جنسی|سینه‌های|کون\b|کص|کیر|خاک بر سر|ممه|hot girl|دختر داغ|صیغه|همخوابی|خودارضایی)/i
+const SEX = /(سکس|سکسی|پورن|porn|sex\b|xxx|\+18|۱۸\+|18\+|برهنه|عریان|شهوت|نود\b|nude|onlyfans|اوت?لی ?فنز|بدن داغ|جنسی(?!ت)|سینه‌های|کون\b|کص|کیر|خاک بر سر|ممه|hot girl|دختر داغ|صیغه|همخوابی|خودارضایی)/i
 const COPY = /(دانلود (فیلم|سریال|آهنگ|موزیک|کتاب|انیمیشن|بازی)|زیرنویس|دوبله|کیفیت (1080|720|480)|\b(1080p|720p|480p|web-?dl|bluray|x264|x265|hevc)\b|متن (آهنگ|ترانه)|lyrics|pdf کتاب|کتاب صوتی|خلاصه کتاب|دوره (کامل|آموزشی)|پکیج آموزشی|اختصاصی ما|کپی (ممنوع|حرام)|ذکر منبع الزامی|بدون ذکر منبع|©|copyright|کرک ?شده|کرک (ویندوز|بازی|نرم)|crack|لایسنس رایگان|اکانت (نتفلیکس|اسپاتیفای|پریمیوم) رایگان)/i
 // a post rewritten in our words with the source named; '' when it is an ad, too short or not news
 // the channel's own name and signature lines out of a post: its title (and each part of «هات نیوز | فوری»), its
@@ -84,6 +86,15 @@ function unsign(text, src, p) {
   return lines.join('\n').replace(/(به گزارش|به نقل از|منبع:)[^،,:\n]{0,40}[،,:]?\s*/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
 // why a post would be left out (for /feed check), '' when it would be posted
+const median = a => { const b = a.filter(x => x > 0).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0 }
+// «only popular posts» (/feed top on): a post waits until it is 20 minutes old, then needs at least half the views a
+// post of that channel usually gets (the median of the older posts on its page); 'wait' or 'low'
+function popular(posts, p) {
+  if (!p.at || !p.views) return ''
+  if (Date.now() - p.at < 20 * 60e3) return 'wait'
+  const m = median(posts.filter(q => q.id < p.id && q.at && Date.now() - q.at > 3600e3).map(q => q.views))
+  return m && p.views < m * 0.5 ? 'low' : ''
+}
 function whyNot(src, p) {
   const own = OWN(src.name), body = own ? p.text : stripVpn(p.text), t = unsign(body, src, p)
   if (p.fwd) return 'فوروارد از جای دیگر'
@@ -150,10 +161,41 @@ async function remember(env, text) {
   l.push(w); await env.CODES.put('feed:seen', JSON.stringify(l.slice(-300)), { expirationTtl: 7 * 86400 })
 }
 
+// even spread (/feed gap 12) and quiet hours (/feed quiet 1-7): posts wait in a queue and go out one at a time
+async function queueGet(env) { try { return JSON.parse(await env.CODES.get('feed:queue') || '[]') } catch (e) { return [] } }
+async function queuePush(env, x) { const q = await queueGet(env); q.push(x); await env.CODES.put('feed:queue', JSON.stringify(q.slice(-40))) }
+const inQuiet = (q, h) => { const m = String(q || '').match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); if (!m) return false; const a = +m[1], b = +m[2]; return a <= b ? h >= a && h < b : h >= a || h < b }
+async function queueTick(env, c) {
+  if (!c.gap && !c.quiet) return
+  if (inQuiet(c.quiet, teh().h)) return
+  const last = +(await env.CODES.get('feed:qlast')) || 0
+  if (Date.now() - last < Math.max(1, c.gap || 1) * 60e3) return
+  const q = await queueGet(env); if (!q.length) return
+  const x = q.shift(); await env.CODES.put('feed:queue', JSON.stringify(q)); await env.CODES.put('feed:qlast', String(Date.now()))
+  await publish(env, c, x.text, x.ph)
+}
+// Friday 20:00 (Tehran): the owner's channel's week — its most-viewed posts and the hours that did best (from its public page)
+async function weekReport(env, c, force) {
+  const t = teh(), d = new Date(Date.now() + 3.5 * 3600e3)
+  if (!force && (d.getUTCDay() !== 5 || t.h !== 20 || await env.CODES.get('feed:wk:' + t.day))) return false
+  if (!force) await env.CODES.put('feed:wk:' + t.day, '1', { expirationTtl: 3 * 86400 })
+  const name = String(c.to || '').replace(/^@/, ''); if (!/^[A-Za-z]\w{3,}$/.test(name)) return false
+  const posts = (await readChannel(name).catch(() => [])).filter(p => p.at && Date.now() - p.at < 7 * 86400e3 && p.views)
+  if (posts.length < 3) return false
+  const top = [...posts].sort((a, b) => b.views - a.views).slice(0, 5), hours = {}
+  for (const p of posts) { const h = new Date(p.at + 3.5 * 3600e3).getUTCHours(); (hours[h] = hours[h] || []).push(p.views) }
+  const best = Object.entries(hours).filter(([, v]) => v.length >= 2).map(([h, v]) => [+h, v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  const total = posts.reduce((a, p) => a + p.views, 0)
+  await say(env, env.TELEGRAM_ADMIN_ID, `📊 <b>هفته‌ی ${esc(c.to)}</b>\n${fa(posts.length)} پست · ${fa(Math.round(total))} بازدید · میانگین ${fa(Math.round(total / posts.length))}\n\n🔝 <b>پربازدیدترین‌ها</b>\n${top.map((p, i) => `${['🥇', '🥈', '🥉', '۴.', '۵.'][i]} ${fa(Math.round(p.views))} 👁 — ${esc(p.text.replace(/\s+/g, ' ').slice(0, 60))}… t.me/${esc(name)}/${p.id}`).join('\n')}${best.length ? `\n\n⏰ <b>بهترین ساعت‌ها</b>: ${best.map(([h]) => fa(h) + ':۰۰').join('، ')}` : ''}`)
+  return true
+}
+
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
   if (c.digest && c.to) await digest(env, c).catch(() => {})
+  if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
+  if (c.on && c.to) await queueTick(env, c).catch(() => {})
   if (!c.on || !c.to || !c.src.length) return
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
   let sent = +(await env.CODES.get(sentKey)) || 0
@@ -174,7 +216,9 @@ export async function feedCron(env) {
     if (!last) { await env.CODES.put('feed:last:' + s.name, String(Math.max(...posts.map(p => p.id)))); continue } // first look at a channel: start from now, not its history
     done[s.name] = last
     for (const p of posts.filter(p => p.id > last).sort((a, b) => a.id - b.id).slice(-6)) {
-      if (p.fwd || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
+      const pop = c.top && !p.fwd && !whyNot(s, p) ? popular(posts, p) : ''
+      if (pop === 'wait') break // too new to judge: this channel waits for the next run from here
+      if (p.fwd || pop === 'low' || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
       cand.push({ s, p })
     }
   }
@@ -185,7 +229,8 @@ export async function feedCron(env) {
     const text = texts[i]
     if (!text || await seenBefore(env, text)) continue
     await remember(env, p.text); await remember(env, text)
-    if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
+    if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }); sent++ }
+    else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
       await env.CODES.put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
@@ -281,7 +326,11 @@ export async function feedCmd(env, chat, arg) {
     await say(env, chat, `🔍 <b>وضعیت فید</b>\n${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · مقصد ${esc(c.to || '—')}\nآخرین اجرای تایمر: ${lastRun ? fa(Math.round((Date.now() - lastRun) / 60000)) + ' دقیقه پیش' : 'هنوز نه'}\n\n${lines.join('\n') || 'منبعی نیست'}`.slice(0, 4000))
     return
   }
+  if (sub === 'top') { c.top = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.top ? '🔝 فقط پست‌های پربازدید: هر پست ۲۰ دقیقه صبر می‌کند و باید دست‌کم نصف بازدید معمول همان کانال را داشته باشد.' : '🔝 خاموش شد: همه‌ی پست‌های خوب بررسی می‌شوند.'); return }
+  if (sub === 'gap') { c.gap = Math.max(0, Math.min(120, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 0)); await cfgSave(env, c); await say(env, chat, c.gap ? `⏳ در حالت خودکار، پست‌ها در صف می‌مانند و هر ${fa(c.gap)} دقیقه یکی منتشر می‌شود.` : '⏳ فاصله خاموش شد: پست‌ها بی‌درنگ منتشر می‌شوند.'); return }
+  if (sub === 'quiet') { const m = r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); c.quiet = m ? `${+m[1]}-${+m[2]}` : ''; await cfgSave(env, c); await say(env, chat, c.quiet ? `🌙 ساعت‌های سکوت: ${fa(m[1])} تا ${fa(m[2])} (تهران)؛ پست‌های این ساعت‌ها صبح منتشر می‌شوند.` : '🌙 ساعت سکوت خاموش شد.'); return }
+  if (sub === 'week') { if (/now|الان/.test(r)) { const ok = await weekReport(env, c, true); if (!ok) await say(env, chat, '📊 هنوز پست کافی در کانالت نیست (یا کانال عمومی نیست).'); return } c.week = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.week ? '📊 گزارش هفتگی کانالت جمعه‌ها ساعت ۲۰ برایت می‌آید. همین الان: <code>/feed week now</code>' : '📊 گزارش هفتگی خاموش شد.'); return }
   if (sub === 'digest') { if (/now|الان/.test(r)) { const ok = await digest(env, c, true); await say(env, chat, ok ? '🗞 خلاصه منتشر شد.' : '🗞 امروز هنوز کمتر از ۳ پست منتشر شده.'); return } c.digest = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.digest ? '🗞 خلاصه‌ی «خبرهای امروز» هر شب ساعت ۲۱ در کانالت منتشر می‌شود.\nبرای همین الان: <code>/feed digest now</code>' : '🗞 خلاصه‌ی شبانه خاموش شد.'); return }
   if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
-  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed check</code> وضعیت و دلیل رد شدن پست‌ها\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed check</code> وضعیت و دلیل رد شدن پست‌ها\n<code>/feed top on</code> فقط پست‌های پربازدید (${c.top ? 'روشن' : 'خاموش'})\n<code>/feed gap 12</code> پخش یکنواخت در حالت خودکار (${c.gap ? fa(c.gap) + ' دقیقه' : 'خاموش'})\n<code>/feed quiet 1-7</code> ساعت سکوت (${c.quiet ? esc(c.quiet) : 'خاموش'})\n<code>/feed week now</code> گزارش هفتگی کانال\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
 }
