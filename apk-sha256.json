@@ -59,6 +59,26 @@
    "version": "22.2",
    "kind": "android6",
    "sha256": "2203cfc07d323bfdbbbc0a2840303f22bb0fdf47b5cba12c977e89dfdf48f924"
+  },
+  {
+   "version": "22.3",
+   "kind": "android",
+   "sha256": "98a7691a9f2c38cb923b7e16b4afc4023282a0ac01be7ff0bac080463a65647a"
+  },
+  {
+   "version": "22.3",
+   "kind": "android_arm64",
+   "sha256": "37dcb38e04c3030b69bdd4d5006dabff957905bcaa8cafd2665e0935b5986020"
+  },
+  {
+   "version": "22.3",
+   "kind": "android_armv7",
+   "sha256": "461cc60e1218dd80c09a3203c11883597ee59dd4c20b733837ead17b8f7eca9d"
+  },
+  {
+   "version": "22.3",
+   "kind": "android6",
+   "sha256": "20dc174c7cbe1e77c2253fc51e86af1ee979c64c3a85a86b665d1498fb8479bf"
   }
  ]
 }
