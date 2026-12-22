@@ -19,6 +19,7 @@ import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
+import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
 import { partyCmd, partyCb, partyWord, PARTY_CMDS, wordleStart, wordleGuess, ALERT_Q } from '../lib/gparty.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
@@ -376,6 +377,7 @@ export async function onRequestPost(ctx) {
   if (u.business_connection || u.business_message || u.edited_business_message || u.deleted_business_messages) { await business(gctx, u).catch(e => console.log('biz', e && e.stack)); return new Response('ok'); } // Telegram Business away replies (gmore.js)
   if (u.callback_query && !u.callback_query.message && await inlineGameCb(env, u.callback_query).catch(() => false)) return new Response('ok'); // games played in inline messages (ginline.js)
   if (u.callback_query && !u.callback_query.message && await whisperCb(env, u.callback_query)) return new Response('ok'); // inline whispers
+  if (u.chat_member) { await clubMember(gctx, u.chat_member).catch(() => {}); return new Response('ok') } // personal invite links (gclub.js)
   if (u.chat_join_request) { await joinRequest(gctx, u.chat_join_request).catch(e => console.log('jr', e && e.stack)); return new Response('ok'); } // gpro.js
   const from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
   const pref = from.id ? await kv.get('tgl:' + from.id) : null;
@@ -445,6 +447,7 @@ export async function onRequestPost(ctx) {
       if (await moreCb(gctx, c)) return new Response('ok') // announcements, players wanted (gmore.js)
       if (await partyCb(gctx, c)) return new Response('ok') // mafia, spy, truth or dare, wordle (gparty.js)
       if (await toolCb(gctx, c)) return new Response('ok') // the toolbox (gtools.js)
+      if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -638,6 +641,7 @@ export async function onRequestPost(ctx) {
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
       if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
       if (await funMsg(gctx, gm)) return new Response('ok') // مشاعره، بیست سؤالی، ریاضی، کلمه‌ی مخفی (gfun.js)
+      if (await clubMsg(gctx, gm).catch(() => false)) return new Response('ok') // riddle answers, contest photos, library, sister groups (gclub.js)
       if (gt && !gt.startsWith('/') && await funNatural(gctx, gm)) return new Response('ok') // «یادم بنداز…», «رسمی کن», «خلاصه», «راسته؟» (gfun.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
@@ -699,6 +703,7 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      if (CLUB_CMDS.includes(cmd)) { if (await clubCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // round-30 group features (gclub.js)
       if (TOOL_CMDS.includes(cmd) || (mentioned && TOOL_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { if (await toolCmd(gctx, gm, TOOL_CMDS.includes(cmd) ? cmd : 'toolbox', cm ? cm[3] || '' : '')) return new Response('ok') } // the toolbox (gtools.js)
       { // party games and price alerts (gparty.js)
         const pw = mentioned ? partyWord(gt.replace(/@v2fallbot/ig, '')) : ''
@@ -799,6 +804,7 @@ export async function onRequestPost(ctx) {
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
+      if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)
       if (TOOL_CMDS.includes(qc) || TOOL_WORD.test(qt.trim())) { await toolCmd(gctx, m, TOOL_CMDS.includes(qc) ? qc : 'toolbox', qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(TOOL_WORD, '')); return new Response('ok'); } // the toolbox (gtools.js)
       if (PARTY_CMDS.includes(qc)) { await partyCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (qt && !qt.startsWith('/') && await wordleGuess(env, m)) return new Response('ok');
