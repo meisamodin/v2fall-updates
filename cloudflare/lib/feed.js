@@ -1,0 +1,107 @@
+// The owner's channel feed: the bot reads public channels (news, sport, prices…), rewrites each new post in its own words
+// with the source named, adds the channel's signature, and posts it to the owner's channel — automatically, or after the
+// owner taps «✅» in private (review mode). Public channels only (their web page t.me/s/NAME); ads and links are left out.
+// Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
+import { runChain } from './llm.js'
+
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const fa = n => Number(n).toLocaleString('fa-IR')
+async function call(env, method, body) {
+  try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return {} }
+}
+const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
+const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true }
+async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await env.CODES.get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
+const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
+const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'جالب', tech: 'فناوری' }
+
+// the newest posts of a public channel, from its web page
+async function readChannel(name) {
+  const r = await fetch(`https://t.me/s/${name}`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })
+  if (!r.ok) return []
+  const h = await r.text(), out = []
+  for (const part of h.split('data-post="').slice(1)) {
+    const id = +(part.match(/^[\w]+\/(\d+)"/) || [])[1]
+    if (!id) continue
+    const tm = part.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/)
+    const text = tm ? tm[1].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim() : ''
+    const ph = (part.match(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
+    const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
+    out.push({ id, text, ph, fwd })
+  }
+  return out
+}
+const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|بپیوندید|join|لینک ورود|vpn|فیلترشکن|کانفیگ|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال)/i
+// a post rewritten in our words with the source named; '' when it is an ad, too short or not news
+async function rewrite(env, src, p) {
+  const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
+  if (t.length < 40 || AD.test(p.text)) return ''
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the source in the form «${src.label}:» and the news. If the post is an ad, a promotion, a call to join something, or has no real content, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const a = String(r && r.answer || '').trim()
+  if (/^SKIP\b/i.test(a)) return ''
+  if (a) return a.replace(/\*\*/g, '').slice(0, 900)
+  return `🔴 ${src.label}: ${t.split('\n').filter(Boolean).slice(0, 4).join('\n').slice(0, 600)}` // no AI answered: the cleaned post with its source
+}
+async function publish(env, c, text, ph) {
+  const body = text + (c.sign ? '\n\n' + c.sign : '')
+  if (ph) { const r = await call(env, 'sendPhoto', { chat_id: c.to, photo: ph, caption: body.slice(0, 1024) }); if (r && r.ok) return r }
+  return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
+}
+
+// every 5 minutes
+export async function feedCron(env) {
+  const c = await cfgGet(env)
+  if (!c.on || !c.to || !c.src.length) return
+  const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
+  let sent = +(await env.CODES.get(sentKey)) || 0
+  const admin = env.TELEGRAM_ADMIN_ID
+  for (const s of c.src) {
+    if (sent >= c.rate) break
+    let posts = []
+    try { posts = await readChannel(s.name) } catch (e) { continue }
+    if (!posts.length) continue
+    const lk = 'feed:last:' + s.name, last = +(await env.CODES.get(lk)) || 0
+    const top = Math.max(...posts.map(p => p.id))
+    if (!last) { await env.CODES.put(lk, String(top)); continue } // first look at a channel: start from now, not its history
+    const fresh = posts.filter(p => p.id > last && !p.fwd).sort((a, b) => a.id - b.id).slice(-3)
+    await env.CODES.put(lk, String(top))
+    for (const p of fresh) {
+      if (sent >= c.rate) break
+      const text = await rewrite(env, s, p)
+      if (!text) continue
+      if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
+      else if (admin) {
+        const k = Math.random().toString(36).slice(2, 12)
+        await env.CODES.put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
+        await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
+        sent++
+      }
+    }
+  }
+  await env.CODES.put(sentKey, String(sent), { expirationTtl: 7200 })
+}
+export async function feedCb(env, c) {
+  if (!/^fd:/.test(c.data || '')) return false
+  if (String(c.from.id) !== String(env.TELEGRAM_ADMIN_ID || '')) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط صاحب ربات.', show_alert: true }); return true }
+  const [, a, k] = c.data.split(':'), q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null'), cfg = await cfgGet(env)
+  if (!q) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'این پست دیگر نیست.' }); return true }
+  await env.CODES.delete('feedq:' + k)
+  let ok = true
+  if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok) }
+  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ نشد؛ ربات ادمین کانال است؟') : '🗑 رد شد', show_alert: !ok })
+  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [[{ text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ منتشر نشد') : '🗑 رد شد', callback_data: 'fd:x' }]] } })
+  return true
+}
+
+// /feed in private, the owner only
+export async function feedCmd(env, chat, arg) {
+  const c = await cfgGet(env), a = String(arg || '').trim(), [sub, ...rest] = a.split(/\s+/), r = rest.join(' ')
+  if (sub === 'to') { const t = (r.match(/@[\w]{4,}|-100\d+/) || [])[0]; if (!t) { await say(env, chat, 'مثال: <code>/feed to @odin_club</code>'); return } const x = await call(env, 'getChat', { chat_id: t }); if (!x.ok) { await say(env, chat, '❗️ این کانال پیدا نشد یا ربات عضوش نیست.'); return } c.to = t; await cfgSave(env, c); await say(env, chat, `📰 مقصد: ${esc(t)} — ربات باید در آن ادمین با دسترسی «ارسال پست» باشد.`); return }
+  if (sub === 'sign') { c.sign = r.replace(/\\n/g, '\n').slice(0, 300); await cfgSave(env, c); await say(env, chat, '✍️ امضا: ' + (c.sign ? '\n' + esc(c.sign) : 'بدون امضا')); return }
+  if (sub === 'add') { const mm = r.match(/@?([\w]{4,32})(?:\s+(\S+))?(?:\s+(.+))?/); if (!mm) { await say(env, chat, 'مثال: <code>/feed add @farsna news فارس</code>\n(یوزرنیم کانال عمومی، موضوع news|sport|price|fun|tech، اسم منبع)'); return } const posts = await readChannel(mm[1]).catch(() => []); if (!posts.length) { await say(env, chat, `❗️ صفحه‌ی عمومی @${esc(mm[1])} خوانده نشد (کانال باید عمومی باشد و پیش‌نمایش وب داشته باشد).`); return } c.src = c.src.filter(x => x.name.toLowerCase() !== mm[1].toLowerCase()).concat({ name: mm[1], topic: mm[2] || 'news', label: (mm[3] || mm[1]).slice(0, 30) }).slice(0, 25); await cfgSave(env, c); await say(env, chat, `➕ @${esc(mm[1])} اضافه شد (${fa(posts.length)} پست آخرش خوانده شد؛ از پست‌های تازه شروع می‌کنم).`); return }
+  if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }
+  if (sub === 'mode') { c.mode = /auto|خودکار/.test(r) ? 'auto' : 'review'; await cfgSave(env, c); await say(env, chat, c.mode === 'auto' ? '⚡ خودکار: پست‌ها بی‌درنگ در کانال می‌روند.' : '👀 بررسی: هر پست اول با دکمه‌ی ✅ برای تو می‌آید.'); return }
+  if (sub === 'rate') { c.rate = Math.max(1, Math.min(30, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 6)); await cfgSave(env, c); await say(env, chat, `⏱ حداکثر ${fa(c.rate)} پست در ساعت.`); return }
+  if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش و با ذکر منبع بازنویسی می‌کند، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>`)
+}

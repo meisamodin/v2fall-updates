@@ -18,6 +18,7 @@ import { whois, nameSeen } from '../lib/ident.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
 import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../lib/gmore.js';
+import { feedCmd, feedCb } from '../lib/feed.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -472,6 +473,7 @@ export async function onRequestPost(ctx) {
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
+      if (await feedCb(env, c)) return new Response('ok') // the owner's channel feed (feed.js)
       if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
       if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
       await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
@@ -774,6 +776,7 @@ export async function onRequestPost(ctx) {
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
+      if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (MORE_CMDS.includes(qc)) { await moreCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (FUN_CMDS.includes(qc)) { await funCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (qt && !qt.startsWith('/') && await funNatural(gctx, m)) return new Response('ok'); // reminders and «رسمی کن» in private (gfun.js)
