@@ -46,7 +46,7 @@ export function smartWord(text) {
   if (/^صورت ?جلسه( بنویس| کن)?$/.test(t)) return ['minutes', '']
   if (/^(بحث (رو|را) جمع (کن|بندی کن)|جمع ?بندی بحث|دو طرف بحث)$/.test(t)) return ['debate', '']
   if (/^کی راست (میگه|می ?گه|می ?گوید)[؟?]*$/.test(t)) return ['judge', '']
-  if (/^کپسول زمان[:：]?\s*\S/.test(t)) return ['capsule', t.replace(/^کپسول زمان[:：]?\s*/, '')]
+  { const c = /^کپسول زمان(?:\s+([\d۰-۹]{1,2})\s*(سال|ماه))?[:：]?\s*(\S[\s\S]*)$/.exec(t); if (c) return ['capsule', (c[1] ? c[1] + c[2] + '|' : '') + c[3]] }
   const f = FIGRE.exec(t); if (f) return ['figure', f[1] + '\n' + f[2]]
   const l = /^نامه بنویس[:：،]?\s*([\s\S]{3,500})$/.exec(t); if (l) return ['letter', l[1]]
   if (/^(امشب|امروز|ناهار|شام)? ?چی (بپزیم|بپزم|درست کنیم|درست کنم)[؟?]*$/.test(t)) return ['cook', '']
@@ -96,11 +96,12 @@ export async function smartCmd(ctx, m, cmd, arg) {
   }
   const d = await db(env); if (!d) return false
   if (cmd === 'capsule') {
-    if (!arg) { await say(env, m, '🕰 <b>کپسول زمان</b>: بنویس «کپسول زمان: …» یا <code>/capsule متن</code>؛ دقیقاً یک سال بعد همین‌جا منتشر می‌شود.'); return true }
+    if (!arg) { await say(env, m, '🕰 <b>کپسول زمان</b>: بنویس «کپسول زمان: …» (یک سال بعد) یا «کپسول زمان ۵ سال: …» / «کپسول زمان ۶ ماه: …» — در پیوی برای خودت، در گروه برای گروه.'); return true }
     const c = await d.prepare('SELECT COUNT(*) AS n FROM capsule WHERE chat = ?').bind(chat).first()
     if (c && c.n >= 200) { await say(env, m, 'این گفتگو ۲۰۰ کپسول دارد؛ کافی است 🙂'); return true }
-    await d.prepare('INSERT INTO capsule (chat, uid, n, t, at, due) VALUES (?, ?, ?, ?, ?, ?)').bind(chat, u.id || 0, String(u.first_name || '').slice(0, 30), arg.slice(0, 1500), now(), now() + 365 * 86400).run()
-    await say(env, m, '🕰 در کپسول زمان گذاشته شد؛ یک سال دیگر همین روز همین‌جا منتشر می‌شود. ✨'); return true
+    const pm = /^([\d۰-۹]{1,2})(سال|ماه)\|([\s\S]+)$/.exec(arg), nn = pm ? Math.max(1, Math.min(pm[2] === 'سال' ? 10 : 120, +String(pm[1]).replace(/[۰-۹]/g, z => '۰۱۲۳۴۵۶۷۸۹'.indexOf(z)))) : 1, unit = pm ? pm[2] : 'سال', body = pm ? pm[3] : arg
+    await d.prepare('INSERT INTO capsule (chat, uid, n, t, at, due) VALUES (?, ?, ?, ?, ?, ?)').bind(chat, u.id || 0, String(u.first_name || '').slice(0, 30), body.slice(0, 1500), now(), now() + nn * (unit === 'سال' ? 365 : 30) * 86400).run()
+    await say(env, m, `🕰 در کپسول زمان گذاشته شد؛ ${fa(nn)} ${unit} دیگر همین‌جا ${priv ? 'برایت می‌فرستم' : 'منتشر می‌شود'}. ✨`); return true
   }
   if (['milestones', 'morning', 'missyou'].includes(cmd)) {
     if (priv) { await say(env, m, 'این برای گروه‌هاست.'); return true }
@@ -133,7 +134,7 @@ export async function smartCron(env) {
   const due = (await d.prepare('SELECT * FROM capsule WHERE due < ? LIMIT 30').bind(now()).all()).results || []
   for (const c of due) {
     await d.prepare('DELETE FROM capsule WHERE id = ?').bind(c.id).run()
-    await post(env, c.chat, `🕰 <b>کپسول زمان</b> — یک سال پیش ${c.uid ? link({ id: c.uid, first_name: c.n }) : esc(c.n)} نوشت:\n\n${esc(c.t)}`)
+    await post(env, c.chat, `🕰 <b>کپسول زمان</b> — ${fa(Math.max(1, Math.round((now() - c.at) / 86400 / 30)))} ماه پیش ${c.uid ? link({ id: c.uid, first_name: c.n }) : esc(c.n)} نوشت:\n\n${esc(c.t)}`)
   }
   const t = new Date(Date.now() + 12600000), h = t.getUTCHours(), day = t.toISOString().slice(0, 10)
   if (h === 9 && t.getUTCMinutes() < 20 && !(await rlOver('morning:' + day, 1, 86400))) {
