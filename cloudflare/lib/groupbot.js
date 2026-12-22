@@ -955,10 +955,16 @@ export async function pricesFor(q) {
 // ---- a direct price card for «قیمت طلا / دلار / سکه» (no AI in the way, so it is fast and the numbers are exact) ----
 // tgju's public board (rial → toman), the tether rate from Nobitex and the world ounce from Yahoo; when the board is
 // down, gold is worked out from the ounce × tether and clearly marked «without bubble».
-const PRICE_ASK = /^(?:(?:الان|امروز|لطفا|پلیز)\s+)*(?:قیمت|نرخ)?\s*(طلا|طلای ۱۸|طلای 18|سکه|سکه امامی|دلار|ارز|یورو|مثقال|نیم سکه|ربع سکه|طلا و سکه|طلا و دلار|دلار و طلا|سکه و طلا|بازار|gold|dollar|usd)(?:\s+(?:و|،)\s*(?:طلا|سکه|دلار|یورو))*\s*(?:چنده|چند|چقدره|چقدر|رو بگو|را بگو|بگو|بده|امروز|الان)*\s*[؟?!.]*$/i
+const PRICE_WORDS = /قیمت|نرخ|الان|امروز|لطفا|پلیز|چنده|چند|چقدره|چقدر|رو بگو|را بگو|بگو|بده|بازار|طلای ?(۱۸|18|۲۴|24)?|طلا|سکه ?(امامی|بهار|گرمی)?|نیم ?سکه|ربع ?سکه|مثقال|دلار|ارزهای دیجیتال|ارز دیجیتال|رمز ?ارزها?|کریپتو|ارزها?|یورو|پوند|درهم|لیر|gold|dollar|usd|crypto|prices?|و|،|,|ها|های/gi
+// a plain price question (gold, coins, currencies, crypto) with nothing else in it
 export function priceAsk(text) {
-  const q = String(text || '').replace(/@v2fallbot/gi, ' ').replace(new RegExp(NAME.source, 'gi'), ' ').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim()
-  return q.length < 60 && PRICE_ASK.test(q)
+  let q = String(text || '').replace(/@v2fallbot/gi, ' ').replace(new RegExp(NAME.source, 'gi'), ' ').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!q || q.length > 70) return false
+  if (!/قیمت|نرخ|چند|چقدر|بگو|طلا|سکه|دلار|یورو|ارز|کریپتو|gold|dollar|crypto|price/i.test(q) && !COINS.some(c => c[0].test(q))) return false
+  let rest = q
+  for (const c of COINS) rest = rest.replace(new RegExp(c[0].source, 'gi'), ' ')
+  rest = rest.replace(PRICE_WORDS, ' ').replace(/[؟?!.:\s]+/g, '')
+  return rest.length <= 2 && rest.length < q.replace(/\s/g, '').length
 }
 async function tgjuBoard() {
   try {
@@ -974,7 +980,8 @@ async function tgjuBoard() {
   } catch (e) { return null }
 }
 export async function priceCard(text) {
-  const q = String(text || ''), wantGold = /طلا|سکه|مثقال|gold/i.test(q), wantFx = /دلار|ارز|یورو|dollar|usd|بازار/i.test(q) || !wantGold
+  const q = String(text || ''), coins = COINS.filter(c => c[0].test(q)), wantCrypto = coins.length > 0 || /ارزهای دیجیتال|ارز دیجیتال|رمز ?ارز|کریپتو|crypto/i.test(q)
+  const wantGold = /طلا|سکه|مثقال|gold/i.test(q), wantFx = /دلار|(?<!رمز ?)ارز(?! ?دیجیتال)|یورو|dollar|usd|بازار/i.test(q.replace(/ارزهای دیجیتال|ارز دیجیتال/g, '')) || (!wantGold && !wantCrypto)
   const [b, tt, oz] = await Promise.all([tgjuBoard(), tetherToman().catch(() => null), wantGold ? ounceUsd().catch(() => 0) : 0])
   const T = n => Math.round(n).toLocaleString('fa-IR'), ch = x => x && x.dp ? ` (${x.dt === 'low' ? '🔻' : '🔺'}${Math.abs(x.dp).toLocaleString('fa-IR')}٪)` : ''
   const L = [], t = new Date(Date.now() + 12600000), hm = t.toISOString().slice(11, 16).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
@@ -996,7 +1003,23 @@ export async function priceCard(text) {
     for (const [k, n] of [['eur', 'یورو'], ['gbp', 'پوند'], ['aed', 'درهم امارات'], ['try', 'لیر ترکیه']]) if (b && b[k]) L.push(`• ${n}: <b>${T(b[k].t)}</b> تومان${ch(b[k])}`)
     if (!(b && b.usd) && !tt) L.push('• الان به منبع قیمت ارز نرسیدم؛ چند دقیقه‌ی دیگر دوباره بپرس.')
   }
-  L.push('', `🕒 ${hm} به وقت تهران · منبع: ${b ? 'tgju (بازار آزاد)' : ''}${b && tt ? '، ' : ''}${tt ? 'نوبیتکس' : ''}${oz ? '، انس جهانی' : ''}`, '<i>فقط اطلاع است، نه توصیه‌ی خرید و فروش.</i>')
+  if (wantCrypto) {
+    const list = coins.length ? coins : COINS.filter(c => ['BTC', 'ETH', 'USDT', 'BNB', 'SOL', 'XRP', 'TRX', 'TON', 'DOGE', 'NOT'].includes(c[2]))
+    const cg = await jget('https://api.coingecko.com/api/v3/simple/price?ids=' + list.map(c => c[1]).join(',') + '&vs_currencies=usd&include_24hr_change=true', 4500)
+    const fx = (tt && tt.t) || (b && b.usd && b.usd.t) || 0, rows = []
+    for (const c of list) {
+      let usd = cg && cg[c[1]] && cg[c[1]].usd, chg = cg && cg[c[1]] && cg[c[1]].usd_24h_change
+      if (!usd && c[2] !== 'USDT') { const x = await jget('https://api.binance.com/api/v3/ticker/24hr?symbol=' + c[2] + 'USDT', 3000); if (x && +x.lastPrice) { usd = +x.lastPrice; chg = +x.priceChangePercent } }
+      if (c[2] === 'USDT' && !usd) usd = 1
+      if (!usd) continue
+      const d = v => v >= 100 ? Math.round(v).toLocaleString('en-US') : (+v.toPrecision(4)).toLocaleString('en-US', { maximumSignificantDigits: 6 })
+      rows.push(`• ${c[3]} (${c[2]}): <b>$${d(usd)}</b>${fx ? ` ≈ ${T(usd * fx)} تومان` : ''}${chg ? ` ${chg < 0 ? '🔻' : '🔺'}${Math.abs(chg).toFixed(1).replace('.', '٫').replace(/\d/g, z => '۰۱۲۳۴۵۶۷۸۹'[z])}٪` : ''}`)
+    }
+    if (L.length) L.push('')
+    L.push('🪙 <b>ارزهای دیجیتال</b> (تغییر ۲۴ ساعت)')
+    L.push(...(rows.length ? rows : ['• الان به منبع قیمت رمزارز نرسیدم؛ چند دقیقه‌ی دیگر دوباره بپرس.']))
+  }
+  L.push('', `🕒 ${hm} به وقت تهران · منبع: ${b ? 'tgju (بازار آزاد)' : ''}${b && tt ? '، ' : ''}${tt ? 'نوبیتکس' : ''}${oz ? '، انس جهانی' : ''}${wantCrypto ? '، CoinGecko' : ''}`, '<i>فقط اطلاع است، نه توصیه‌ی خرید و فروش.</i>')
   return L.join('\n')
 }
 export async function ounceUsd() {

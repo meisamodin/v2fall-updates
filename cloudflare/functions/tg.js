@@ -34,6 +34,7 @@ import { aiHelp, aiWord } from '../lib/gai.js';
 import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
 import { linkWord, linkHelp } from '../lib/glink.js';
+import { quickCmd, quickCb, quickMsg, quickWord, QUICK_CMDS } from '../lib/gquick.js';
 import { commCmd, commCb, commMsg, commPrivate, commWord, COMM_CMDS } from '../lib/gcomm.js';
 import { smartCmd, smartWord, smartJoin, SMART_CMDS } from '../lib/gsmart.js';
 import { teamCmd, teamJoin, teamMsg, TEAM_CMDS, TOPICS_WORD } from '../lib/gteam.js';
@@ -462,6 +463,7 @@ export async function onRequestPost(ctx) {
       if (await toolCb(gctx, c)) return new Response('ok') // the toolbox (gtools.js)
       if (await lifeCb(gctx, c)) return new Response('ok') // shopping list, to-dos, spending, piggy bank (glife.js)
       if (await commCb(gctx, c)) return new Response('ok') // songs, provinces (gcomm.js)
+      if (await quickCb(gctx, c)) return new Response('ok') // horse race (gquick.js)
       if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
       if (await playCb(gctx, c)) return new Response('ok') // flags, never-have-I-ever, millionaire, taboo (gplay.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
@@ -669,6 +671,7 @@ export async function onRequestPost(ctx) {
       if (await clubMsg(gctx, gm).catch(() => false)) return new Response('ok') // riddle answers, contest photos, library, sister groups (gclub.js)
       if (await playMsg(gctx, gm).catch(() => false)) return new Response('ok') // flag and taboo answers (gplay.js)
       if (await commMsg(gctx, gm).catch(() => false)) return new Response('ok') // province game answers (gcomm.js)
+      if (await quickMsg(gctx, gm).catch(() => false)) return new Response('ok') // mastermind guesses (gquick.js)
       if (gt && !gt.startsWith('/') && await funNatural(gctx, gm)) return new Response('ok') // «یادم بنداز…», «رسمی کن», «خلاصه», «راسته؟» (gfun.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
@@ -735,6 +738,7 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const qw = !cmd ? quickWord(gt) : null; if (QUICK_CMDS.includes(cmd) || qw) { if (await quickCmd(gctx, gm, qw ? qw[0] : cmd, qw ? qw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // percent, chart, burn, account safety, wheel, deep question, wrapped, mastermind, horse race (gquick.js)
       { const cw = !cmd ? commWord(gt) : null; if (COMM_CMDS.includes(cmd) || cw) { if (await commCmd(gctx, gm, cw ? cw[0] : cmd, cw ? cw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // streaks, cities, provinces, radio, story, plant, invoice, trip plan… (gcomm.js)
       { const sw = !cmd ? smartWord(gt) : null; if (SMART_CMDS.includes(cmd) || sw) { if (await smartCmd(gctx, gm, sw ? sw[0] : cmd, sw ? sw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // minutes, debate, joke judge, figures, letters, cooking, capsule… (gsmart.js)
       { const lk = !cmd ? linkWord(gt) : '' // «این لینک امنه؟» / «این پیام کلاهبرداریه؟» (glink.js)
@@ -853,7 +857,8 @@ export async function onRequestPost(ctx) {
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
-      if (await commPrivate(gctx, m)) return new Response('ok'); // three-words and 1–10 score links (gcomm.js)
+      if (await commPrivate(gctx, m)) return new Response('ok');
+      { const qw = qt.startsWith('/') ? null : quickWord(qt); const pq = qw && ['percent', 'chart', 'tgsafe', 'hacked', 'wheel', 'deepq'].includes(qw[0]) ? qw : ['wheel', 'deepq'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null; if (pq && await quickCmd(gctx, m, pq[0], pq[1])) return new Response('ok') } // gquick.js in private // three-words and 1–10 score links (gcomm.js)
       { const cw = qt.startsWith('/') ? null : commWord(qt); const pc = ['mywords', 'myscore'].includes(qc) ? [qc, ''] : cw && ['w3link', 'r10link', 'invoice', 'tripplan'].includes(cw[0]) ? cw : null; if (pc && await commCmd(gctx, m, pc[0], pc[1])) return new Response('ok') }
       if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js)
       { const sw = qt.startsWith('/') ? null : smartWord(qt); if (sw || qc === 'capsule') { if (await smartCmd(gctx, m, sw ? sw[0] : 'capsule', sw ? sw[1] : qt.replace(/^\/\w+(@\w+)?\s*/, ''))) return new Response('ok') } } // gsmart.js in private
