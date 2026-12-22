@@ -3,8 +3,6 @@
 //  /neverhave («تا حالا»)      — «تا حالا …؟» with Yes/No buttons and the group's numbers
 //  /darts /hoops /goal /bowl  — Telegram's animated dice (🎯 🏀 ⚽ 🎳): the score counts in a weekly table (/dicetop)
 //  /millionaire («میلیونر»)    — the quiz bank's questions in rising difficulty for one player; 50:50 and «ask the group»
-//  /emojiguess («حدس ایموجی») — a film, proverb or thing in emoji; the first right answer scores (10 rounds)
-//  /wordchain («زنجیره کلمات») — each word starts with the last letter of the one before; +1 for each new word
 //  /taboo («تابو»)             — the bot DMs one member a word and five forbidden words; the group guesses from their hints
 // State in the D1 games table (games.js), points in game_pts.
 import { load, save, mutate, drop, addPts } from './games.js'
@@ -23,7 +21,7 @@ async function call(env, method, body) {
 const say = (env, chat, text, rows, extra) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}, extra || {}))
 const edit = (env, chat, mid, text, rows) => call(env, 'editMessageText', { chat_id: chat, message_id: mid, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows || [] } })
 
-export const PLAY_CMDS = ['emojiguess', 'wordchain', 'flags', 'neverhave', 'darts', 'hoops', 'goalkick', 'bowl', 'dicetop', 'millionaire', 'taboo']
+export const PLAY_CMDS = ['flags', 'neverhave', 'darts', 'hoops', 'goalkick', 'bowl', 'dicetop', 'millionaire', 'taboo']
 export function playWord(t) {
   t = String(t || '').trim()
   if (/^پرچم[‌ ]?بازی$/.test(t)) return 'flags'
@@ -35,29 +33,11 @@ export function playWord(t) {
   if (/^جدول (?:دارت|ایموجی)$/.test(t)) return 'dicetop'
   if (/^میلیونر$/.test(t)) return 'millionaire'
   if (/^تابو$/.test(t)) return 'taboo'
-  if (/^حدس ?(ایموجی|اموجی)$/.test(t)) return 'emojiguess'
-  if (/^زنجیره ?(کلمات|کلمه|ی کلمات)$/.test(t)) return 'wordchain'
   return ''
 }
 
 // ---- flags ----
 const FLAGS = [['🇮🇷', 'ایران'], ['🇹🇷', 'ترکیه'], ['🇦🇫', 'افغانستان'], ['🇮🇶', 'عراق'], ['🇦🇪', 'امارات'], ['🇸🇦', 'عربستان'], ['🇶🇦', 'قطر'], ['🇴🇲', 'عمان'], ['🇵🇰', 'پاکستان'], ['🇮🇳', 'هند'], ['🇨🇳', 'چین'], ['🇯🇵', 'ژاپن'], ['🇰🇷', 'کره جنوبی', 'کره'], ['🇷🇺', 'روسیه'], ['🇺🇦', 'اوکراین'], ['🇩🇪', 'آلمان'], ['🇫🇷', 'فرانسه'], ['🇮🇹', 'ایتالیا'], ['🇪🇸', 'اسپانیا'], ['🇵🇹', 'پرتغال'], ['🇬🇧', 'انگلیس', 'بریتانیا'], ['🇮🇪', 'ایرلند'], ['🇳🇱', 'هلند'], ['🇧🇪', 'بلژیک'], ['🇨🇭', 'سوئیس'], ['🇦🇹', 'اتریش'], ['🇸🇪', 'سوئد'], ['🇳🇴', 'نروژ'], ['🇫🇮', 'فنلاند'], ['🇩🇰', 'دانمارک'], ['🇵🇱', 'لهستان'], ['🇬🇷', 'یونان'], ['🇺🇸', 'آمریکا'], ['🇨🇦', 'کانادا'], ['🇲🇽', 'مکزیک'], ['🇧🇷', 'برزیل'], ['🇦🇷', 'آرژانتین'], ['🇨🇴', 'کلمبیا'], ['🇨🇱', 'شیلی'], ['🇪🇬', 'مصر'], ['🇲🇦', 'مراکش'], ['🇳🇬', 'نیجریه'], ['🇿🇦', 'آفریقای جنوبی'], ['🇦🇺', 'استرالیا'], ['🇳🇿', 'نیوزیلند'], ['🇮🇩', 'اندونزی'], ['🇲🇾', 'مالزی'], ['🇹🇭', 'تایلند'], ['🇻🇳', 'ویتنام'], ['🇵🇭', 'فیلیپین'], ['🇦🇲', 'ارمنستان'], ['🇦🇿', 'آذربایجان'], ['🇬🇪', 'گرجستان'], ['🇹🇲', 'ترکمنستان'], ['🇹🇯', 'تاجیکستان'], ['🇺🇿', 'ازبکستان'], ['🇰🇿', 'قزاقستان'], ['🇱🇧', 'لبنان'], ['🇸🇾', 'سوریه'], ['🇯🇴', 'اردن'], ['🇰🇼', 'کویت'], ['🇧🇭', 'بحرین'], ['🇨🇺', 'کوبا'], ['🇯🇲', 'جامائیکا'], ['🇮🇸', 'ایسلند'], ['🇭🇺', 'مجارستان'], ['🇨🇿', 'چک'], ['🇷🇴', 'رومانی'], ['🇭🇷', 'کرواسی'], ['🇷🇸', 'صربستان']]
-
-// ---- emoji guess: [emoji, kind, answers…] ----
-const EMO = [['🦁👑', 'فیلم', 'شیر شاه', 'شیرشاه', 'lion king'], ['🚢🧊💔', 'فیلم', 'تایتانیک', 'titanic'], ['🕷🧑', 'فیلم', 'مرد عنکبوتی', 'اسپایدرمن', 'spiderman'], ['🧙‍♂️💍🌋', 'فیلم', 'ارباب حلقه ها', 'ارباب حلقه‌ها'],
-  ['🦖🏝', 'فیلم', 'پارک ژوراسیک', 'ژوراسیک پارک'], ['❄️👸⛄', 'فیلم', 'فروزن', 'یخ زده', 'منجمد'], ['🐟🔍', 'فیلم', 'در جستجوی نمو', 'نمو'], ['🧸🍯', 'کارتون', 'پو', 'وینی پو', 'پوه'],
-  ['🐭🧀🐱', 'کارتون', 'تام و جری', 'تام و جری'], ['🚀🌕👨‍🚀', 'چیز', 'فضانورد'], ['💧🪨⏳', 'ضرب‌المثل', 'قطره قطره جمع گردد وانگهی دریا شود', 'قطره قطره', 'قطره قطره جمع گردد'],
-  ['🐫🫖', 'ضرب‌المثل', 'شتر دیدی ندیدی'], ['🍎🌳', 'ضرب‌المثل', 'سیب زیر درخت می افتد', 'سیب از درخت دور نمی افتد'], ['🐓🌅', 'چیز', 'خروس', 'صبح'], ['🌧☂️', 'چیز', 'چتر'],
-  ['🎂🕯🎉', 'چیز', 'تولد', 'جشن تولد'], ['🍉🌙', 'مناسبت', 'شب یلدا', 'یلدا'], ['🐟🌱🪞🍎', 'مناسبت', 'هفت سین', 'نوروز', 'عید'], ['🔥🎆', 'مناسبت', 'چهارشنبه سوری'], ['⚽🏆🌍', 'چیز', 'جام جهانی'],
-  ['🧔‍♂️🎅🎁', 'شخصیت', 'بابانوئل', 'بابا نوئل'], ['🐢🐇', 'داستان', 'خرگوش و لاک پشت', 'لاک پشت و خرگوش'], ['🍯🐻', 'چیز', 'خرس', 'عسل'], ['🚂🎩🧹', 'فیلم', 'هری پاتر'],
-  ['👨‍🍳🐀', 'فیلم', 'موش سرآشپز', 'راتاتویی'], ['🏠🎈', 'فیلم', 'بالا', 'up'], ['🐼🥋', 'فیلم', 'پاندای کونگ فو کار', 'کونگ فو پاندا', 'پاندا'], ['🌹🐺', 'ضرب‌المثل', 'گرگ'],
-  ['🦊🍇', 'داستان', 'روباه و انگور', 'روباه و خوشه انگور'], ['🐦🐦🪨', 'ضرب‌المثل', 'با یک تیر دو نشان', 'با یه تیر دو نشون'], ['💤🧑🏰', 'داستان', 'زیبای خفته'],
-  ['🐍🪜', 'بازی', 'مار و پله'], ['🧩🧠', 'چیز', 'پازل', 'معما'], ['📱🔋', 'چیز', 'شارژر', 'باتری'], ['🍕🇮🇹', 'غذا', 'پیتزا'], ['🍚🍗🧈', 'غذا', 'چلو مرغ', 'زرشک پلو با مرغ'],
-  ['🌊🏄', 'ورزش', 'موج سواری'], ['🚲🏔', 'ورزش', 'دوچرخه سواری'], ['🦇👨', 'فیلم', 'بتمن', 'batman'], ['🦸‍♂️✈️🏙', 'فیلم', 'سوپرمن'], ['👻🏚', 'چیز', 'خانه ارواح', 'خانه جن زده']]
-// ---- word chain ----
-const lastLetter = w => norm(w).replace(/[^\u0621-\u06cc]/g, '').slice(-1).replace('آ', 'ا')
-const firstLetter = w => norm(w).replace(/^[آ]/, 'ا').charAt(0)
-const SEED = ['ایران', 'کتاب', 'درخت', 'باران', 'ستاره', 'مدرسه', 'آسمان', 'دریا', 'گل', 'پرنده', 'خورشید', 'سیب']
 
 // ---- never have I ever ----
 const NEVER = ['تا حالا تو هواپیما خوابت برده؟', 'تا حالا گوشیت رو تو آب انداختی؟', 'تا حالا تا صبح بیدار موندی برای امتحان؟', 'تا حالا غذا رو سوزوندی؟', 'تا حالا تو مترو یا اتوبوس جا موندی؟', 'تا حالا تنهایی سفر رفتی؟', 'تا حالا کنکور دادی؟', 'تا حالا به کسی دروغ گفتی که مریضی تا نری سر کار؟', 'تا حالا کوه رفتی؟', 'تا حالا دریا رو دیدی؟', 'تا حالا یه کتاب رو یه‌شبه تموم کردی؟', 'تا حالا رمزت رو یادت رفته؟', 'تا حالا تو مهمونی خوابت برده؟', 'تا حالا پیام رو اشتباهی برای یکی دیگه فرستادی؟', 'تا حالا خودت لباس دوختی؟', 'تا حالا تو اسنپ با راننده دعوات شده؟', 'تا حالا تو کلاس خوابت برده؟', 'تا حالا گیتار زدی؟', 'تا حالا برف بازی کردی؟', 'تا حالا خارج از کشور رفتی؟', 'تا حالا جایزه بردی؟', 'تا حالا ماهی گرفتی؟', 'تا حالا یه حیوون خونگی داشتی؟', 'تا حالا تو صف نونوایی دعوا دیدی؟', 'تا حالا کیک درست کردی؟', 'تا حالا سوار اسب شدی؟', 'تا حالا تو ترافیک بیش از ۲ ساعت موندی؟', 'تا حالا یه زبون خارجی رو کامل یاد گرفتی؟', 'تا حالا یه گیاه رو زنده نگه داشتی؟', 'تا حالا تو تلویزیون دیده شدی؟', 'تا حالا ساعت ۵ صبح ورزش کردی؟', 'تا حالا یه فیلم رو بیش از ۵ بار دیدی؟', 'تا حالا تو آسانسور گیر کردی؟', 'تا حالا کسی رو از خطر نجات دادی؟', 'تا حالا سوپرایز تولد گرفتی؟', 'تا حالا کامپیوتر رو خودت تعمیر کردی؟', 'تا حالا بی‌اجازه از یخچال کسی چیزی خوردی؟', 'تا حالا تو خواب حرف زدی؟', 'تا حالا شب یلدا تا صبح بیدار موندی؟', 'تا حالا نامه‌ی کاغذی نوشتی؟']
@@ -103,17 +83,6 @@ export async function playCmd(ctx, m, cmd, arg) {
     const s = { g: 'mi', uid: u.id, n: nm(u), step: 0, used: [], f50: true, fask: true }
     await millNext(env, chat, id, s); return true
   }
-  if (cmd === 'emojiguess') {
-    if (String(arg).trim() === 'stop') { await drop(env, 'eg' + chat); await say(env, chat, '🛑 حدس ایموجی تمام شد.'); return true }
-    await emoNext(env, chat, { round: 0, max: 10, pts: {}, used: [] }); return true
-  }
-  if (cmd === 'wordchain') {
-    if (/^(stop|پایان)$/.test(String(arg).trim())) { const s = await load(env, 'wc' + chat); await drop(env, 'wc' + chat); await wcEnd(env, chat, s); return true }
-    const w = pick(SEED), s = { last: w, used: [norm(w)], pts: {}, at: Date.now(), n: 0 }
-    await save(env, 'wc' + chat, s)
-    await say(env, chat, `🔤 <b>زنجیره‌ی کلمات</b>\nهر کلمه باید با حرف آخر کلمه‌ی قبلی شروع شود؛ تکراری قبول نیست. هر کلمه‌ی درست +۱.\n\nکلمه‌ی اول: <b>${w}</b>\nحالا یک کلمه با «<b>${lastLetter(w)}</b>» بنویس!\n\nپایان: <code>/wordchain stop</code> (۵ دقیقه بی‌کار هم خودش تمام می‌شود)`)
-    return true
-  }
   if (cmd === 'taboo') {
     const [w, ban] = pick(TABOO), id = 'tb' + chat
     const r = await call(env, 'sendMessage', { chat_id: u.id, parse_mode: 'HTML', text: `🤫 <b>کلمه‌ی تو: ${w}</b>\n\nبدون گفتن این کلمه‌ها توضیحش بده:\n🚫 ${ban.join('، ')}` })
@@ -125,20 +94,6 @@ export async function playCmd(ctx, m, cmd, arg) {
   return false
 }
 
-async function emoNext(env, chat, s) {
-  const left = EMO.filter(e => !s.used.includes(e[0])), e = pick(left.length ? left : EMO); s.used.push(e[0]); s.round++; s.cur = e; s.at = Date.now()
-  await save(env, 'eg' + chat, s)
-  await say(env, chat, `🧩 <b>حدس ایموجی</b> — دور ${fa(s.round)} از ${fa(s.max)}\n\n<b>${e[0]}</b>\n(${e[1]})\n\nجوابت را بنویس!`, [[B('💡 راهنما', 'gy:egh'), B('⏭ رد', 'gy:egs')]])
-}
-async function emoEnd(env, chat, s) {
-  const l = Object.entries(s.pts).sort((a, b) => b[1][1] - a[1][1])
-  await say(env, chat, '🏁 <b>پایان حدس ایموجی</b>\n\n' + (l.length ? l.map(([id, [n, p]], i) => `${['🥇', '🥈', '🥉'][i] || fa(i + 1) + '.'} ${esc(n)} — ${fa(p)}`).join('\n') : 'کسی جواب نداد 😅') + '\n\nدوباره: /emojiguess')
-}
-async function wcEnd(env, chat, s) {
-  if (!s) { await say(env, chat, 'بازی زنجیره‌ای در جریان نیست.'); return }
-  const l = Object.entries(s.pts || {}).sort((a, b) => b[1][1] - a[1][1])
-  await say(env, chat, `🏁 <b>پایان زنجیره‌ی کلمات</b> — ${fa(s.n)} کلمه\n\n` + (l.length ? l.map(([id, [n, p]], i) => `${['🥇', '🥈', '🥉'][i] || fa(i + 1) + '.'} ${esc(n)} — ${fa(p)}`).join('\n') : '—') + '\n\nدوباره: /wordchain')
-}
 async function flagNext(env, chat, s) {
   const left = FLAGS.filter(f => !s.used.includes(f[1]))
   const f = pick(left); s.used.push(f[1]); s.round++; s.cur = f; s.at = Date.now()
@@ -167,30 +122,6 @@ export async function playMsg(ctx, m) {
       await say(env, chat, `✅ <b>${esc(nm(u))}</b>: ${r[0]} ${esc(r[1])}!`)
       if (s.round >= s.max) { await flagEnd(env, chat, s); await drop(env, 'fl' + chat) } else await flagNext(env, chat, s)
       return true
-    }
-  }
-  const eg = await load(env, 'eg' + chat)
-  if (eg && eg.cur && eg.cur.slice(2).some(x => norm(x) === t)) {
-    const { s, r } = await mutate(env, 'eg' + chat, s => { if (!s.cur || !s.cur.slice(2).some(x => norm(x) === t)) return false; s.pts[u.id] = [nm(u), ((s.pts[u.id] || [])[1] || 0) + 1]; const c = s.cur; s.cur = null; return c })
-    if (r && r !== 'busy') {
-      await addPts(env, chat, [[u.id, nm(u), 1]], 'emoji')
-      await say(env, chat, `✅ <b>${esc(nm(u))}</b>: ${r[0]} = ${esc(r[2])}!`)
-      if (s.round >= s.max) { await emoEnd(env, chat, s); await drop(env, 'eg' + chat) } else await emoNext(env, chat, s)
-      return true
-    }
-  }
-  if (/^[\u0621-\u06cc]{2,14}$/.test(t)) { // word chain: one Persian word that starts with the right letter
-    const wc = await load(env, 'wc' + chat)
-    if (wc && Date.now() - wc.at > 300000) { await drop(env, 'wc' + chat); await wcEnd(env, chat, wc) }
-    else if (wc && firstLetter(t) === lastLetter(wc.last).replace('آ', 'ا')) {
-      if (wc.used.includes(t)) { await call(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '🤔' }] }); return true }
-      const { s, r } = await mutate(env, 'wc' + chat, s => { if (s.used.includes(t) || firstLetter(t) !== lastLetter(s.last).replace('آ', 'ا')) return false; s.used.push(t); s.last = t; s.at = Date.now(); s.n++; s.pts[u.id] = [nm(u), ((s.pts[u.id] || [])[1] || 0) + 1]; if (s.used.length > 400) s.used = s.used.slice(-300); return true })
-      if (r === true) {
-        await addPts(env, chat, [[u.id, nm(u), 1]], 'wordchain')
-        await call(env, 'setMessageReaction', { chat_id: chat, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] })
-        if (s.n % 10 === 0) await say(env, chat, `🔥 ${fa(s.n)} کلمه! حرف بعدی: «<b>${lastLetter(t)}</b>»`)
-        return true
-      }
     }
   }
   const tb = await load(env, 'tb' + chat)
@@ -226,8 +157,6 @@ export async function playCb(ctx, c) {
     return true
   }
   if (p[1] === 'nhn') { await ans(); await playCmd(ctx, { chat: c.message.chat, from: u, message_id: mid }, 'neverhave', ''); return true }
-  if (p[1] === 'egh') { const s = await load(env, 'eg' + chat); await ans(s && s.cur ? `${fa(norm(s.cur[2]).replace(/ /g, '').length)} حرف، با «${s.cur[2].charAt(0)}» شروع می‌شود` : '', true); return true }
-  if (p[1] === 'egs') { const s = await load(env, 'eg' + chat); await ans(); if (!s || !s.cur) return true; await say(env, chat, `⏭ جواب: ${s.cur[0]} = ${esc(s.cur[2])}`); s.cur = null; if (s.round >= s.max) { await emoEnd(env, chat, s); await drop(env, 'eg' + chat) } else await emoNext(env, chat, s); return true }
   if (p[1] === 'fls') { const s = await load(env, 'fl' + chat); if (!s || !s.cur) { await ans(); return true } await ans(); await say(env, chat, `⏭ جواب: ${s.cur[0]} ${esc(s.cur[1])}`); s.cur = null; if (s.round >= s.max) { await flagEnd(env, chat, s); await drop(env, 'fl' + chat) } else await flagNext(env, chat, s); return true }
   if (p[1] === 'tbx') { const tb = await load(env, 'tb' + chat); await ans(); if (tb) { await drop(env, 'tb' + chat); await say(env, chat, `🏳️ کلمه «${esc(tb.w)}» بود. دور بعد: /taboo`) } return true }
   if (p[1] === 'mx') { await ans(); return true }

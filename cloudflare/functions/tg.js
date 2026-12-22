@@ -725,6 +725,7 @@ export async function onRequestPost(ctx) {
         if (MORE_CMDS.includes(cmd)) { if (await moreCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (FUN_CMDS.includes(cmd)) { if (await funCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (EXTRA_CMDS.includes(cmd)) { if (await extraCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
+        { const xw = !cmd ? (/^زنجیره ?(ی )?(کلمات|کلمه)$/.test(gt) ? 'chain' : /^حدس ?(ایموجی|اموجی)$/.test(gt) ? 'emojimovie' : /^مسابقه ?(ی )?تایپ$/.test(gt) ? 'typing' : '') : ''; if (xw && await extraCmd(gctx, gm, xw, '')) return new Response('ok') } // Persian words for the existing word chain, emoji movie and typing race (gextra.js)
         if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         const fm = !cmd ? faMod(gt) : null
         if (MOD_CMDS.includes(cmd) || (fm && (fm[0] === 'kickme' || fm[0] === 'mods' || ((gm.reply_to_message || ['lockgroup', 'unlockgroup'].includes(fm[0])) && await isStaff(env, gch, gf.id, fm[0]))))) { if (await modCmd(gctx, gm, fm ? fm[0] : cmd, fm ? fm[1] : cm[3] || '')) return new Response('ok') } // gmod.js
