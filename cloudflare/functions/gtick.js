@@ -14,9 +14,10 @@ export async function onRequestPost(ctx) {
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
   if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml) or the bot's own traffic (tg.js selfTick): scheduled messages, giveaways, birthdays
-    const last = +(await env.CODES.get('cron:last')) || 0 // one run per ~4 minutes, whoever calls
-    if (Date.now() - last < 120e3) return new Response('ok')
-    await env.CODES.put('cron:last', String(Date.now()))
+    const lk = new Request('https://mem.v2fall.internal/cronlock/' + Math.floor(Date.now() / 55e3)) // one run a minute, whoever calls
+    if (await caches.default.match(lk)) return new Response('ok')
+    await caches.default.put(lk, new Response('1', { headers: { 'Cache-Control': 'max-age=120' } }))
+    if (Math.floor(Date.now() / 60e3) % 10 === 0) ctx.waitUntil(env.CODES.put('cron:last', String(Date.now()))) // for /feed check, every 10 minutes
     await proCron({ env, waitUntil: p => ctx.waitUntil(p) }).catch(e => console.log('cron', e && e.stack))
     ctx.waitUntil(vocabCron(env).catch(e => console.log('vocab', e && e.stack)))
     ctx.waitUntil(leagueCron(env).catch(e => console.log('league', e && e.stack)))

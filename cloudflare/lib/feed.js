@@ -158,10 +158,9 @@ export async function feedCron(env) {
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
   let sent = +(await env.CODES.get(sentKey)) || 0
   const admin = env.TELEGRAM_ADMIN_ID
-  // many channels (a whole folder): read up to 12 per run, in turn, all at once
-  const rr = (+(await env.CODES.get('feed:rr')) || 0) % c.src.length, pick = []
-  for (let i = 0; i < Math.min(12, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
-  await env.CODES.put('feed:rr', String((rr + pick.length) % c.src.length))
+  // many channels (a whole folder): read up to 24 per run, in turn, all at once
+  const per = Math.min(24, c.src.length), rr = (Math.floor(Date.now() / 60e3) * per) % c.src.length, pick = [] // the turn comes from the clock: no write per run
+  for (let i = 0; i < per; i++) pick.push(c.src[(rr + i) % c.src.length])
   const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
   { const i = pick.findIndex((s, j) => !s.auto && s.topic === 'news' && !s.given && pages[j].length) // channels added before topics were detected
     if (i >= 0) { const t = await topicOf(env, pages[i]).catch(() => 'news'); const x = c.src.find(y => y.name === pick[i].name); if (x) { x.topic = t; x.auto = true; await cfgSave(env, c) } } }
