@@ -355,7 +355,7 @@ async function reviewAsk(env, chat, lang) {
 
 const FLOOD = new Map();
 async function selfTick(ctx) {
-  const b = Math.floor(Date.now() / 300e3), k = new Request('https://mem.v2fall.internal/selftick/' + b)
+  const b = Math.floor(Date.now() / 150e3), k = new Request('https://mem.v2fall.internal/selftick/' + b)
   if (await caches.default.match(k)) return
   await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=600' } }))
   const host = new URL(ctx.request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com' : 'https://multiap-files.pages.dev'

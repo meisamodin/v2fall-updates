@@ -158,41 +158,43 @@ export async function feedCron(env) {
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
   let sent = +(await env.CODES.get(sentKey)) || 0
   const admin = env.TELEGRAM_ADMIN_ID
-  // many channels (a whole folder): read up to 8 per run, in turn, all at once
+  // many channels (a whole folder): read up to 12 per run, in turn, all at once
   const rr = (+(await env.CODES.get('feed:rr')) || 0) % c.src.length, pick = []
-  for (let i = 0; i < Math.min(8, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
+  for (let i = 0; i < Math.min(12, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
   await env.CODES.put('feed:rr', String((rr + pick.length) % c.src.length))
   const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
-  let tries = 0
   { const i = pick.findIndex((s, j) => !s.auto && s.topic === 'news' && !s.given && pages[j].length) // channels added before topics were detected
     if (i >= 0) { const t = await topicOf(env, pages[i]).catch(() => 'news'); const x = c.src.find(y => y.name === pick[i].name); if (x) { x.topic = t; x.auto = true; await cfgSave(env, c) } } }
+  // the new posts worth taking, from every channel read; up to 5 are rewritten at the same time (a background run has
+  // about 30 seconds), the rest wait for the next run
+  const lasts = await Promise.all(pick.map(s => env.CODES.get('feed:last:' + s.name).then(v => +v || 0)))
+  const done = {}, cand = []
   for (const [si, s] of pick.entries()) {
-    if (sent >= c.rate) break
-    const posts = pages[si]
+    const posts = pages[si], last = lasts[si]
     if (!posts.length) continue
-    const lk = 'feed:last:' + s.name, last = +(await env.CODES.get(lk)) || 0
-    const top = Math.max(...posts.map(p => p.id))
-    if (!last) { await env.CODES.put(lk, String(top)); continue } // first look at a channel: start from now, not its history
-    const fresh = posts.filter(p => p.id > last && !p.fwd).sort((a, b) => a.id - b.id).slice(-3)
-    let done = last
-    for (const p of fresh) {
-      if (sent >= c.rate) break
-      if (await seenBefore(env, p.text) || whyNot(s, p)) { done = Math.max(done, p.id); continue } // already taken from another channel, or left out
-      if (++tries > 3) break // the rest waits for the next run (a background run has about 30 seconds)
-      done = Math.max(done, p.id)
-      const text = await rewrite(env, s, p)
-      if (!text || await seenBefore(env, text)) continue
-      await remember(env, p.text); await remember(env, text)
-      if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
-      else if (admin) {
-        const k = Math.random().toString(36).slice(2, 12)
-        await env.CODES.put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
-        await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
-        sent++
-      }
+    if (!last) { await env.CODES.put('feed:last:' + s.name, String(Math.max(...posts.map(p => p.id)))); continue } // first look at a channel: start from now, not its history
+    done[s.name] = last
+    for (const p of posts.filter(p => p.id > last).sort((a, b) => a.id - b.id).slice(-6)) {
+      if (p.fwd || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
+      cand.push({ s, p })
     }
-    if (done > last) await env.CODES.put(lk, String(done))
   }
+  const take = cand.slice(0, Math.max(0, Math.min(5, c.rate - sent)))
+  for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
+  const texts = await Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => '')))
+  for (const [i, { s, p }] of take.entries()) {
+    const text = texts[i]
+    if (!text || await seenBefore(env, text)) continue
+    await remember(env, p.text); await remember(env, text)
+    if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
+    else if (admin) {
+      const k = Math.random().toString(36).slice(2, 12)
+      await env.CODES.put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
+      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
+      sent++
+    }
+  }
+  for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await env.CODES.put('feed:last:' + s.name, String(done[s.name]))
   await env.CODES.put(sentKey, String(sent), { expirationTtl: 7200 })
 }
 export async function feedCb(env, c) {
