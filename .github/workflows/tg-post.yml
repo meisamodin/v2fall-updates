@@ -43,6 +43,10 @@ jobs:
         run: |
           set -e
           api="https://api.telegram.org/bot$TOKEN"
+          # every channel post carries hashtags: a caption without any gets the usual ones, above the signature
+          if [ -n "$CAPTION" ] && ! printf %s "$CAPTION" | grep -q '#'; then
+            CAPTION=$(CAPTION="$CAPTION" python3 -c 'import os; c=os.environ["CAPTION"]; t="#V2Fall #فیلترشکن #VPN"; i=c.find("🆔"); print(c[:i].rstrip()+"\n\n"+t+"\n"+c[i:] if i>=0 else c.rstrip()+"\n\n"+t)')
+          fi
           if [ -n "$FILE" ]; then
             command -v ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
             [ -f "media/$FILE" ] || { echo "::error::media/$FILE not found"; exit 1; }

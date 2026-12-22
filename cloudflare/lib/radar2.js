@@ -296,3 +296,39 @@ export async function changeLog(kv, lines) {
   await kv.put('rad:chg', JSON.stringify(cur.slice(0, 300)));
 }
 export async function changeList(kv) { try { return JSON.parse((await kv.get('rad:chg')) || '[]'); } catch (e) { return []; } }
+
+
+// ---- replay: every province hour by hour, the last 48 hours (the globe's time slider): [hour, province, n, ok]
+export async function pvHours(db) {
+  await init2(db);
+  const h = Math.floor(Date.now() / 3600000);
+  const r = (await db.prepare('SELECT h, pv, SUM(n) AS n, SUM(ok) AS ok FROM radar_pv WHERE h > ? GROUP BY h, pv').bind(h - 48).all()).results || [];
+  return { now: h, rows: r.filter(x => PV[x.pv]).map(x => [x.h, x.pv, x.n, x.ok]), at: Date.now() };
+}
+
+// ---- the internet-freedom index, 0–100 (like an air-quality index): for Iran, each operator and each province,
+// from the last 24 hours. Inside: the share of V2Fall connections that work (Wilson lower bound, so thin numbers
+// do not shine); for the country also how much of Iran's address space is announced and answers from outside
+// (IODA, when the national view has it): a shutdown pulls the number down even when no one can report.
+export async function freedomIndex(db, nat) {
+  await init2(db);
+  const h = Math.floor(Date.now() / 3600000);
+  const ops = (await db.prepare('SELECT a, SUM(n) AS n, SUM(ok) AS ok FROM radar WHERE h > ? GROUP BY a').bind(h - 24).all()).results || [];
+  const pvs = (await db.prepare('SELECT pv, SUM(n) AS n, SUM(ok) AS ok FROM radar_pv WHERE h > ? GROUP BY pv').bind(h - 24).all()).results || [];
+  const tot = ops.reduce((t, x) => ({ n: t.n + x.n, ok: t.ok + x.ok }), { n: 0, ok: 0 });
+  let inside = tot.n >= 30 ? lo(tot.ok, tot.n) : null, outside = null;
+  try { // IODA: the latest probe and BGP levels against their own normal (100 = as usual)
+    const last = s => Array.isArray(s) && s.length ? s[s.length - 1] : null;
+    const pr = nat && nat.ir && last(nat.ir.probe), bg = nat && nat.ir && last(nat.ir.bgp);
+    const v = [pr, bg].map(x => Array.isArray(x) ? x[1] : x).filter(x => typeof x === 'number' && x >= 0);
+    if (v.length) outside = Math.round(Math.min(100, v.reduce((t, x) => t + x, 0) / v.length)); // IODA levels are % of their usual
+  } catch (e) {}
+  const ir = inside == null ? outside : outside == null ? inside : Math.round(inside * 0.7 + outside * 0.3);
+  const band = x => x == null ? null : x >= 75 ? 'good' : x >= 50 ? 'fair' : x >= 25 ? 'poor' : 'bad';
+  return {
+    ir, band: band(ir), inside, outside, n: tot.n,
+    ops: ops.filter(x => x.n >= 30 && ISP[x.a]).map(x => ({ a: x.a, v: lo(x.ok, x.n), n: x.n })).sort((x, y) => y.n - x.n).slice(0, 12),
+    pv: pvs.filter(x => x.n >= 10 && PV[x.pv]).map(x => ({ pv: x.pv, v: lo(x.ok, x.n), n: x.n })),
+    at: Date.now(),
+  };
+}

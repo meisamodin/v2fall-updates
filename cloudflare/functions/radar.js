@@ -13,7 +13,7 @@
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 import { globalCheck, globalIncidents } from '../lib/global.js';
 import { national, nationalAlerts } from '../lib/national.js';
-import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary, changeList } from '../lib/radar2.js';
+import { init2, extraRows, apReport, dcSummary, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary, changeList, pvHours, freedomIndex } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
@@ -127,6 +127,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const snq = parseInt(u.searchParams.get('sni') || '', 10);
   if (snq > 0) return cached('sni=' + snq, 1200, 'sn:', () => sniSummary(db, snq));
   if (u.searchParams.get('pv')) return cached('pv=1', 1200, 'pv:', () => pvSummary(db));
+  if (u.searchParams.get('pvh')) return cached('pvh=1', 900, 'ph:', () => pvHours(db)); // the globe's replay
+  if (u.searchParams.get('idx')) return cached('idx=1', 900, 'ix:', async () => freedomIndex(db, await national(env).catch(() => null))); // the freedom index
   if (u.searchParams.get('tun')) return cached('tun=1', 900, 'tn:', () => tunSummary(db));
   if (u.searchParams.get('chg')) return cached('chg=1', 300, 'cg:', async () => ({ log: await changeList(env.CODES) }));
   if (u.searchParams.get('gl')) return cached('gl=1', 300, 'gl:', async () => ({ inc: await globalIncidents().catch(() => []), at: Date.now() }));
