@@ -7,10 +7,10 @@ import { proCron } from '../lib/gpro.js'
 import { vocabCron, leagueCron } from '../lib/gmore.js'
 import { feedCron } from '../lib/feed.js'
 import { partyTick, alertCron } from '../lib/gparty.js'
-import { oops, healthClean } from '../lib/health.js'
+import { oops, healthClean, withKV, kvBack } from '../lib/health.js'
 
 export async function onRequestPost(ctx) {
-  const { request, env } = ctx
+  const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
@@ -24,6 +24,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(feedCron(env).catch(e => oops(env, 'feedCron', e)))
     ctx.waitUntil(alertCron(env).catch(e => oops(env, 'alertCron', e)))
     ctx.waitUntil(healthClean(env))
+    ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     return new Response('ok')
   }
   if (!b || !b.job || !b.at || b.at - Date.now() > 3600e3) return new Response('bad', { status: 400 })

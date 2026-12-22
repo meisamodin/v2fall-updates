@@ -16,7 +16,7 @@ import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/g
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
-import { oops, healthText } from '../lib/health.js';
+import { oops, healthText, withKV } from '../lib/health.js';
 import { partyCmd, partyCb, partyWord, PARTY_CMDS, wordleStart, wordleGuess, ALERT_Q } from '../lib/gparty.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
@@ -363,7 +363,8 @@ async function selfTick(ctx) {
   await fetch(host + '/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': await tickKey(ctx.env) }, body: '{"cron":1}' })
 }
 export async function onRequestPost(ctx) {
-  const { request, env } = ctx;
+  const { request } = ctx, env = withKV(ctx.env); // KV with a D1 safety net (health.js)
+  try { ctx.env = env } catch (e) {}
   if (!env.TELEGRAM_BOT_TOKEN) return new Response('off', { status: 503 });
   if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secretOf(env.TELEGRAM_BOT_TOKEN)) return new Response('no', { status: 403 });
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }

@@ -64,3 +64,48 @@ export async function healthClean(env) {
   if (new Date().getUTCMinutes() !== 7 || new Date().getUTCHours() !== 0) return
   try { const d = await ldb(env); if (d) await d.prepare('DELETE FROM botlog WHERE t < ?').bind(Date.now() - 7 * 86400e3).run() } catch (e) {}
 }
+
+// ---- KV with a safety net: when KV's daily write allowance runs out (the error «KV put() limit exceeded for the day»),
+// writes go to D1 (table kvx) and reads look there first until the allowance comes back (00:00 UTC = 03:30 Tehran);
+// a few minutes after that the cron copies them back into KV. So the bot keeps working on a day it writes a lot.
+let KT = false
+async function kdb(env) { const d = env.STATS; if (!d || !d.prepare) return null; if (!KT) { await d.prepare('CREATE TABLE IF NOT EXISTS kvx (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)').run(); KT = true } return d }
+const fullKey = () => new Request('https://mem.v2fall.internal/kvfull/' + new Date().toISOString().slice(0, 10))
+async function isFull() { try { return !!(await caches.default.match(fullKey())) } catch (e) { return false } }
+async function setFull() { try { const left = 86400 - Math.floor(Date.now() / 1000) % 86400; await caches.default.put(fullKey(), new Response('1', { headers: { 'Cache-Control': 'max-age=' + Math.max(60, left) } })) } catch (e) {} }
+const asType = (v, o) => { const t = typeof o === 'string' ? o : o && o.type; if (v == null) return null; if (t === 'json') { try { return JSON.parse(v) } catch (e) { return null } } return v }
+export function withKV(env) {
+  const kv = env.CODES
+  if (!kv || kv.__safe || !env.STATS) return env
+  const safe = {
+    __safe: true,
+    async get(k, o) {
+      if (await isFull()) { try { const d = await kdb(env), r = d && await d.prepare('SELECT v, exp FROM kvx WHERE k = ?').bind(k).first(); if (r && !(r.exp && r.exp < Date.now())) return asType(r.v, o) } catch (e) {} }
+      return kv.get(k, o)
+    },
+    async put(k, v, o) {
+      if (!(await isFull())) { try { return await kv.put(k, v, o) } catch (e) { if (!/limit/i.test(String(e && e.message))) throw e; await setFull() } }
+      const d = await kdb(env); if (!d) throw new Error('KV full and no D1')
+      await d.prepare('INSERT INTO kvx (k, v, exp) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, exp = excluded.exp').bind(k, typeof v === 'string' ? v : String(v), o && o.expirationTtl ? Date.now() + o.expirationTtl * 1000 : 0).run()
+    },
+    async delete(k) {
+      try { const d = await kdb(env); if (d) await d.prepare('DELETE FROM kvx WHERE k = ?').bind(k).run() } catch (e) {}
+      try { return await kv.delete(k) } catch (e) { if (!/limit/i.test(String(e && e.message))) throw e }
+    },
+    getWithMetadata: (...a) => kv.getWithMetadata(...a),
+    list: (...a) => kv.list(...a),
+  }
+  return Object.assign({}, env, { CODES: safe })
+}
+// after midnight UTC: what was written to D1 while KV was full goes back to KV
+export async function kvBack(env) {
+  const m = new Date(); if (m.getUTCHours() !== 0 || m.getUTCMinutes() < 5 || m.getUTCMinutes() > 50) return
+  const d = await kdb(env).catch(() => null); if (!d) return
+  const rows = (await d.prepare('SELECT k, v, exp FROM kvx LIMIT 200').all()).results || []
+  for (const r of rows) {
+    try {
+      if (!(r.exp && r.exp < Date.now())) await env.CODES.put(r.k, r.v, r.exp ? { expirationTtl: Math.max(60, Math.floor((r.exp - Date.now()) / 1000)) } : undefined)
+      await d.prepare('DELETE FROM kvx WHERE k = ?').bind(r.k).run()
+    } catch (e) { break }
+  }
+}
