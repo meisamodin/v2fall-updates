@@ -748,7 +748,7 @@ jobs:
   macos:
     name: macOS app (both arches, one runner)
     needs: [dnstt, web, lab]
-    runs-on: macos-14  # macos-latest sat in the queue for hours (14 Dec); macos-15 got no runner four times in a row (22 Dec 2026)
+    runs-on: macos-15-intel  # Apple-silicon runners: no capacity (22 Dec 2026: macos-15 never got one, macos-14 is retired); Intel builds both arches (cgo cross-compiles)
     steps:
       - uses: actions/checkout@v4
         with:
