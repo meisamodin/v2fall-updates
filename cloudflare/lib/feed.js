@@ -27,25 +27,29 @@ async function readChannel(name) {
     const text = tm ? tm[1].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim() : ''
     const ph = (part.match(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
-    out.push({ id, text, ph, fwd })
+    const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
+    const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
+    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)) })
   }
   return out
 }
 // politics against the Iranian state is never posted (the owner asked: it would bring trouble to the channel)
 const POL = /(رژیم|جمهوری اسلامی|خامنه[‌ ]?ای|سپاه|بسیج|براندازی|انقلاب ملی|اعتراضات|معترضان|اعتراض|زن زندگی آزادی|سرکوب|زندانی سیاسی|اعدام|شاهزاده|پهلوی|مجاهدین|منافقین|حکومت|دیکتاتور|ولایت|ولی فقیه|آخوند|ملا|تجمع|اعتصاب|مهسا|IRGC|regime|khamenei|protest)/i
-const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|بپیوندید|join|لینک ورود|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال)/i
+const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|عضو بشید|بپیوندید|join|لینک ورود|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال|پیش[‌ ]?بینی|شرط[‌ ]?بندی|\bbet\b|bet\b|کازینو|casino|بونوس|bonus|اولین شارژ|شارژ حساب|موجودی حساب|ثبت[‌ ]?نام کن|وارد سایت|سایت رسمی|کانال رسمی|اینجا بخون|اینجا ببین|کلیک کن|همین حالا|از دست نده|فرصت محدود|تخفیف|خرید اشتراک|سفارش|ارسال رایگان|درآمد دلاری|کسب درآمد|پولدار شو|لینک در بیو|👇{1,}|[a-z0-9-]+\.(com|net|io|bet|vip|xyz|top|ir|org|me)\b)/i
+// a post that sends readers to another channel or site (cross-promotion) is an ad too
+const promo = (src, p) => (p.text.match(/@\w{4,}/g) || []).some(h => h.slice(1).toLowerCase() !== String(src.name).toLowerCase()) || (p.links || []).some(u => !new RegExp('t\\.me/' + src.name + '(/|$)', 'i').test(u) && !/^#/.test(u))
 // VPN talk comes only from the owner's own channel (ArvanPing); from any other channel it is left out
 const VPN = /(vpn|وی ?پی ?ان|فیلتر ?شکن|کانفیگ|config|v2ray|vless|vmess|trojan|shadowsocks|پروکسی|proxy|سرور مجازی|ساب|اشتراک|تونل|tunnel|warp|psiphon|سایفون|تور\b)/i
 const OWN = n => /arvanping/i.test(String(n || ''))
 // a post rewritten in our words with the source named; '' when it is an ad, too short or not news
 async function rewrite(env, src, p) {
   const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
-  if (t.length < 40 || AD.test(p.text) || POL.test(p.text) || (!OWN(src.name) && VPN.test(p.text))) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». If the post is an ad, a promotion, a call to join something, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  if (t.length < 40 || p.rep || (!src.hand && (AD.test(p.text) || promo(src, p))) || POL.test(p.text) || (!OWN(src.name) && VPN.test(p.text))) return ''
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». Post ONLY real news, a useful or surprising fact, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (a) return a.replace(/\*\*/g, '').slice(0, 900)
-  return '🔴 ' + t.split('\n').filter(Boolean).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
+  return '🔴 ' + t.split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
 async function publish(env, c, text, ph) {
   const body = text + (c.sign ? '\n\n' + c.sign : '')
@@ -94,7 +98,7 @@ export async function feedCb(env, c) {
     if (!f) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'دیگر نیست.' }); return true }
     await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '⏳' })
     const clean = f.t.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
-    const text = a === 'f' ? (await rewrite(env, { label: '', name: f.from }, { text: f.t }) || '') : clean
+    const text = a === 'f' ? (await rewrite(env, { label: '', name: f.from, hand: 1 }, { text: f.t }) || '') : clean
     if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ منتشر نشد: تبلیغ، سیاسی یا بی‌محتوا تشخیص داده شد. برای انتشار همین متن «📋» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
     const r = await publish(env, cfg, text, f.ph)
     await env.CODES.delete('feedf:' + k)
@@ -119,8 +123,8 @@ export async function feedForward(env, m) {
   const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : ''
   await env.CODES.put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const o = m.forward_origin, from = (o.chat && o.chat.username) || (o.sender_chat && o.sender_chat.username) || ''
-  const pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
-  await call(env, 'sendMessage', { chat_id: m.chat.id, text: `📰 این پست را در ${c.to} منتشر کنم؟${pol ? '\n⚠️ حرف سیاسی دارد؛ بهتر است منتشر نشود.' : ''}${vpn ? '\n⚠️ درباره‌ی VPN است و از کانال ArvanPing نیست.' : ''}`, reply_parameters: { message_id: m.message_id }, reply_markup: { inline_keyboard: [[{ text: '✍️ بازنویسی و انتشار', callback_data: 'fd:f:' + k, style: 'success' }, { text: '📋 همین متن (بدون اسم و لینک)', callback_data: 'fd:r:' + k }]] } })
+  const ad = AD.test(m.text || m.caption || ''), pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
+  await call(env, 'sendMessage', { chat_id: m.chat.id, text: `📰 این پست را در ${c.to} منتشر کنم؟${ad ? '\n⚠️ شبیه تبلیغ است (سایت، پیش‌بینی، لینک).' : ''}${pol ? '\n⚠️ حرف سیاسی دارد؛ بهتر است منتشر نشود.' : ''}${vpn ? '\n⚠️ درباره‌ی VPN است و از کانال ArvanPing نیست.' : ''}`, reply_parameters: { message_id: m.message_id }, reply_markup: { inline_keyboard: [[{ text: '✍️ بازنویسی و انتشار', callback_data: 'fd:f:' + k, style: 'success' }, { text: '📋 همین متن (بدون اسم و لینک)', callback_data: 'fd:r:' + k }]] } })
   return true
 }
 
