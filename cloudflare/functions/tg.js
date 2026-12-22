@@ -28,6 +28,7 @@ import { feedCmd, feedCb, feedForward } from '../lib/feed.js';
 import { modCmd, modCb, modJoin, modMsg, faMod, isStaff, MOD_CMDS } from '../lib/gmod.js';
 import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
 import { statsCmd, statsWord, STATS_CMDS } from '../lib/gstats.js';
+import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -452,6 +453,7 @@ export async function onRequestPost(ctx) {
       if (await partyCb(gctx, c)) return new Response('ok') // mafia, spy, truth or dare, wordle (gparty.js)
       if (await toolCb(gctx, c)) return new Response('ok') // the toolbox (gtools.js)
       if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
+      if (await playCb(gctx, c)) return new Response('ok') // flags, never-have-I-ever, millionaire, taboo (gplay.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -649,6 +651,7 @@ export async function onRequestPost(ctx) {
       if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
       if (await funMsg(gctx, gm)) return new Response('ok') // مشاعره، بیست سؤالی، ریاضی، کلمه‌ی مخفی (gfun.js)
       if (await clubMsg(gctx, gm).catch(() => false)) return new Response('ok') // riddle answers, contest photos, library, sister groups (gclub.js)
+      if (await playMsg(gctx, gm).catch(() => false)) return new Response('ok') // flag and taboo answers (gplay.js)
       if (gt && !gt.startsWith('/') && await funNatural(gctx, gm)) return new Response('ok') // «یادم بنداز…», «رسمی کن», «خلاصه», «راسته؟» (gfun.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
@@ -712,6 +715,8 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await isStaff(env, gch, gf.id, fc[0])) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      { const pw2 = !cmd ? playWord(gt.replace(/@v2fallbot/ig, '')) : '' // more games: /flags, «تا حالا»، «دارت»، «میلیونر»، «تابو» (gplay.js)
+        if (PLAY_CMDS.includes(cmd) || pw2) { if (await playCmd(gctx, gm, pw2 || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } }
       { const sw = !cmd ? statsWord(gt.replace(/@v2fallbot/ig, '')) : null // group stats: /top15, «تاپ ۱۵ هفته»، «آمار من» (gstats.js)
         if (STATS_CMDS.includes(cmd) || sw) { if (await statsCmd(gctx, gm, sw ? sw[0] : cmd, sw ? sw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } }
       if (ANON_WORD.test(gt.replace(/@v2fallbot/ig, '').trim())) { if (await anonLink(gctx, gm)) return new Response('ok') } // «لینک ناشناس بهم بده» (ganon.js)

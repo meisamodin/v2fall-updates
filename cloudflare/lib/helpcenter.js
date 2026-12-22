@@ -38,6 +38,11 @@ const SEC = {
 • 🎯 /td جرئت یا حقیقت
 • 🟩 /wordle وردل فارسی روزانه: در پی‌وی بازی کن، رنگ‌ها در گروه
 • 🏆 /top جدول امتیاز گروه · ⏹ /stopgame توقف`],
+  play: ['🎯 بازی‌های تازه', `• /flags یا «پرچم‌بازی»: پرچم می‌آید، اولین اسم درست کشور امتیاز می‌گیرد (۱۰ دور)
+• /neverhave یا «تا حالا»: «تا حالا…؟» با دکمه‌ی آره و نه و آمار گروه
+• «دارت» 🎯 · «بسکتبال» 🏀 · «پنالتی» ⚽ · «بولینگ» 🎳: تاس متحرک تلگرام با امتیاز؛ جدول: «جدول دارت» یا /dicetop
+• /millionaire یا «میلیونر»: ۱۵ سؤال پله‌پله سخت‌تر، با «پنجاه‌پنجاه» و «نظر گروه»
+• /taboo یا «تابو»: ربات به تو یک کلمه و ۵ کلمه‌ی ممنوع در پیوی می‌دهد؛ گروه از توضیحت حدس می‌زند`],
   quiz: ['✍️ طرح سؤال کویز', `هر کسی می‌تواند برای کویز سؤال طرح کند:
 1. در پی‌وی ربات /addq بزن
 2. دسته (جغرافیا، دینی، ادبیات، سینما، کامپیوتر، فوتبال و…) و سختی را انتخاب کن
@@ -185,7 +190,7 @@ const SEC = {
 • /version: آخرین نسخه و تازه‌ها
 • کانال: @v2fall · یوتیوب: youtube.com/@v2fall`],
 }
-const ORDER = [['ai', 'mem'], ['games', 'quiz'], ['mod', 'modx'], ['protect', 'anti'], ['notes', 'pro'], ['set', 'fun'], ['tools', 'more'], ['stats', 'anon'], ['id', 'price'], ['radar', 'v2f']]
+const ORDER = [['ai', 'mem'], ['games', 'play'], ['quiz', 'stats'], ['mod', 'modx'], ['protect', 'anti'], ['notes', 'pro'], ['set', 'fun'], ['tools', 'more'], ['anon', 'id'], ['price', 'radar'], ['v2f']]
 export function helpView(sec) {
   const k = SEC[sec] ? sec : 'home', [title, body] = SEC[k]
   const rows = ORDER.map(r => r.map(x => ({ text: SEC[x][0], callback_data: 'hp:' + x, ...(x === k ? { style: 'success' } : {}) })))
