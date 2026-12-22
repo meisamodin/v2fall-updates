@@ -35,6 +35,7 @@ import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
 import { linkWord, linkHelp } from '../lib/glink.js';
 import { createCmd, createWord } from '../lib/gcreate.js';
+import { n4Cmd, n4Cb, n4Msg, n4Word, n4Join, N4_CMDS } from '../lib/gnext4.js';
 import { n3Cmd, n3Cb, n3Msg, n3Private, n3Word, N3_CMDS } from '../lib/gnext3.js';
 import { n2Cmd, n2Cb, n2Msg, n2Word, N2_CMDS } from '../lib/gnext2.js';
 import { bizCmd, bizCb, bizExamCb, bizMsg, bizPrivate, bizWord, BIZ_CMDS } from '../lib/gbiz.js';
@@ -481,6 +482,7 @@ export async function onRequestPost(ctx) {
       if (await bizCb(gctx, c)) return new Response('ok') // fund, form, exam, order, rank vote, catalog, call radar, bills (gbiz.js)
       if (await n2Cb(gctx, c)) return new Response('ok') // who-am-i, mental maths, satisfaction (gnext2.js)
       if (await n3Cb(gctx, c)) return new Response('ok') // ideas 101–400 (gnext3.js)
+      if (await n4Cb(gctx, c)) return new Response('ok') // ideas 401–700 (gnext4.js)
       if (await clubCb(gctx, c)) return new Response('ok') // contests, events, suggestions, roll call, tournaments… (gclub.js)
       if (await playCb(gctx, c)) return new Response('ok') // flags, never-have-I-ever, millionaire, taboo (gplay.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
@@ -537,6 +539,7 @@ export async function onRequestPost(ctx) {
       if (/^nx:sh/.test(c.data || '') && await nextCb(gctx, c)) return new Response('ok') // shahnameh test in private (gnext.js)
       if (/^al:/.test(c.data || '') && await alertCb(gctx, c)) return new Response('ok') // watchlist and books (galert.js)
       if (await bizExamCb(gctx, c)) return new Response('ok') // exam answers in private (gbiz.js)
+      if (/^n4:/.test(c.data || '') && await n4Cb(gctx, c)) return new Response('ok') // gnext4.js in private
       if (/^n3:/.test(c.data || '') && await n3Cb(gctx, c)) return new Response('ok') // troubleshooter, mood, medicine, crowd board in private (gnext3.js)
       if (/^bz:cl/.test(c.data || '') && await bizCb(gctx, c)) return new Response('ok') // call radar in private (gbiz.js)
       if (/^cm:/.test(c.data || '') && await commCb(gctx, c)) return new Response('ok') // 1–10 score links (gcomm.js)
@@ -673,6 +676,7 @@ export async function onRequestPost(ctx) {
       if (gm.new_chat_members && gm.new_chat_members.length) { await proJoin(gctx, gm); await extraJoin(gctx, gm) }
       if (gm.new_chat_members && gm.new_chat_members.length) await modJoin(gctx, gm).catch(() => {}) // username / photo checks (gmod.js)
       if (gm.new_chat_members && gm.new_chat_members.length) await teamJoin(gctx, gm).catch(() => {}) // newcomer slow mode (gteam.js)
+      if (gm.new_chat_members && gm.new_chat_members.length) for (const nu of gm.new_chat_members) if (!nu.is_bot) await n4Join(gctx, gch, nu).catch(() => {}) // VIP welcome (gnext4.js)
       if (gm.new_chat_members && gm.new_chat_members.length) await smartJoin(gctx, gm).catch(() => {}) // round member counts (gsmart.js)
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
@@ -689,6 +693,7 @@ export async function onRequestPost(ctx) {
       if (await modMsg(gctx, gm)) return new Response('ok') // too long (gmod.js)
       if (await teamMsg(gctx, gm).catch(() => false)) return new Response('ok') // newcomer slow mode (gteam.js)
       if (gt && !gf.is_bot) await plusMsg(gctx, gm).catch(() => false) // after-hours note (gplus.js)
+      if (gt && await n4Msg(gctx, gm).catch(() => false)) return new Response('ok') // forbidden word, clock guesses, counting game (gnext4.js)
       if (gt && await n3Msg(gctx, gm).catch(() => false)) return new Response('ok') // card guard, word answers, number war, auction bids (gnext3.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
       if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
@@ -766,6 +771,7 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const w4 = !cmd ? n4Word(gt) : null; if (N4_CMDS.includes(cmd) || w4) { if (await n4Cmd(gctx, gm, w4 ? w4[0] : cmd, w4 ? w4[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 401–700 (gnext4.js)
       { const w3 = !cmd ? n3Word(gt) : null; if (N3_CMDS.includes(cmd) || w3) { if (await n3Cmd(gctx, gm, w3 ? w3[0] : cmd, w3 ? w3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 101–400 (gnext3.js)
       { const w2 = !cmd ? n2Word(gt) : null; if (N2_CMDS.includes(cmd) || w2) { if (await n2Cmd(gctx, gm, w2 ? w2[0] : cmd, w2 ? w2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 51–100 (gnext2.js)
       { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
@@ -896,7 +902,8 @@ export async function onRequestPost(ctx) {
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (await commPrivate(gctx, m)) return new Response('ok');
       if (await bizPrivate(gctx, m)) return new Response('ok');
-      if (await n3Private(gctx, m)) return new Response('ok'); // «three good things» answers (gnext3.js)
+      if (await n3Private(gctx, m)) return new Response('ok');
+      { const w4 = qt.startsWith('/') ? (['every', 'pantry', 'grow', 'stars'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n4Word(qt); if (w4 && await n4Cmd(gctx, m, w4[0], w4[1])) return new Response('ok') } // gnext4.js in private // «three good things» answers (gnext3.js)
       { const w3 = qt.startsWith('/') ? (['med', 'water', 'stretch', 'eyes', 'quit'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n3Word(qt); if (w3 && await n3Cmd(gctx, m, w3[0], w3[1])) return new Response('ok') } // gnext3.js in private
       { const w2 = qt.startsWith('/') ? null : n2Word(qt); if (w2 && ['buyop', 'dlnow', 'data', 'radarmonth', 'fake', 'mathkid'].includes(w2[0]) && await n2Cmd(gctx, m, w2[0], w2[1])) return new Response('ok') } // gnext2.js in private // forms and exams in private (gbiz.js)
       if (!qt.startsWith('/') && bizWord(qt) === 'calls') { await bizCmd(gctx, m, 'calls', ''); return new Response('ok') }

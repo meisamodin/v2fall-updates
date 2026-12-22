@@ -17,6 +17,7 @@ import { workCron } from '../lib/gwork.js'
 import { alert2Cron } from '../lib/galert.js'
 import { bizCron } from '../lib/gbiz.js'
 import { n3Cron } from '../lib/gnext3.js'
+import { n4Cron } from '../lib/gnext4.js'
 
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
@@ -42,6 +43,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(alert2Cron(env).catch(e => oops(env, 'alert2Cron', e)))
     ctx.waitUntil(bizCron(env).catch(e => oops(env, 'bizCron', e)))
     ctx.waitUntil(n3Cron(env).catch(e => oops(env, 'n3Cron', e)))
+    ctx.waitUntil(n4Cron(env).catch(e => oops(env, 'n4Cron', e)))
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     return new Response('ok')
   }
