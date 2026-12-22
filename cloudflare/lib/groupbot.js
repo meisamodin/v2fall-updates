@@ -309,7 +309,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh, mk] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
-    cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => '')]).then(([w, p]) => w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day):\n' + p : '')), ''),
+    cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => '')]).then(([w, p]) => w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day; the LIVE NOW lines are fresher than any daily archive — prefer them; for gold say the worked-out value and that shops add a margin):\n' + p : '')), ''),
     (!about && !(deep && !NEWSY.test(q))) || tech || (about && !gs.length && q.length > 12) || NEWSY.test(qn) ? cap(webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => ''), '') : '',
     faqFind(env, q).catch(() => []),
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
@@ -938,7 +938,25 @@ export async function pricesFor(q) {
       if (r.ok) { const j = await r.json(), ks = Object.keys(j).sort(), last = ks[ks.length - 1]; out = 'bonbast ' + last + ' (toman, daily): ' + JSON.stringify(j[last]).slice(0, 400) }
     } catch (e) {}
   }
+  // always add live numbers that do not depend on PriceDB: the tether rate (Nobitex) and gold worked out from the
+  // world ounce price (Yahoo) — the shop price of gold and coins adds a margin («حباب») on top of this
+  const [tt, oz] = await Promise.all([tetherToman(), /طلا|سکه|مثقال|gold/i.test(q) ? ounceUsd() : null])
+  const live = []
+  if (tt) live.push(`دلار/تتر الان: ${Math.round(tt.t).toLocaleString('en-US')} تومان (${tt.src})`)
+  if (oz) live.push(`انس جهانی طلا الان: ${(+oz.toFixed(2)).toLocaleString('en-US')} دلار`)
+  if (tt && oz) {
+    const g24 = oz / 31.1035 * tt.t, r = v => Math.round(v / 1000) * 1000
+    live.push(`ارزش محاسبه‌شده (بدون حباب و اجرت، از انس جهانی × تتر): هر گرم طلای ۱۸ عیار ≈ ${r(g24 * 0.75).toLocaleString('en-US')} تومان · هر مثقال (۴٫۶۰۸ گرم) ۱۸ عیار ≈ ${r(g24 * 0.75 * 4.608).toLocaleString('en-US')} تومان · ارزش طلای سکه‌ی امامی (۷٫۳۲ گرم طلای خالص) ≈ ${r(g24 * 7.3224).toLocaleString('en-US')} تومان — قیمت بازار معمولاً کمی بالاتر است`)
+  }
+  if (live.length) out = (out ? out + '\n' : '') + 'LIVE NOW:\n' + live.join('\n')
   return out
+}
+async function ounceUsd() {
+  const j = await jget('https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=1d&interval=1d')
+  const m = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta
+  if (m && m.regularMarketPrice > 0) return m.regularMarketPrice
+  const b = await jget('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT') // PAX Gold: one token = one ounce
+  return b && +b.price > 0 ? +b.price : 0
 }
 
 // crypto, gold, silver and oil, live, with the sums done here (the model only presents them): CoinGecko (Binance as a
