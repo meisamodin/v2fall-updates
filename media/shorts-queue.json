@@ -15,7 +15,8 @@
   "V2Fall-short-ai21.mp4",
   "VFall-guide-aipanel.mp4",
   "V2Fall-short-safe.mp4",
-  "V2Fall-short-new221.mp4"
+  "V2Fall-short-new221.mp4",
+  "V2Fall-short-botmod.mp4"
  ],
  "items": [
   {
@@ -1112,5 +1113,5 @@
   }
  ],
  "every_days": 1,
- "last_date": "2026-12-22"
+ "last_date": "2026-12-23"
 }
