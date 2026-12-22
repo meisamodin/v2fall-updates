@@ -151,6 +151,7 @@ async function bingoStep(ctx, chat) {
 export async function nextTick(ctx, job) {
   if (job.g === 'nxef') return efEnd(ctx.env, job.chat)
   if (job.g === 'nxbg') return bingoStep(ctx, job.chat)
+  if (/^nxn3/.test(job.g)) { const x = await import('./gnext3.js'); return x.n3Tick(ctx, job) }
   if (job.g === 'nxrace') { const q = await import('./gquick.js'); return q.raceRun(ctx.env, job.chat, job.mid) }
 }
 async function shahQ(env, chat, i, picks, m) {
