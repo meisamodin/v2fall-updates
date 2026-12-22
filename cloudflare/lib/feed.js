@@ -4,6 +4,7 @@
 // Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
 import { runChain } from './llm.js'
 import { feedQuiet } from './health.js'
+import { seeImage } from './groupbot.js'
 
 // the feed's own state lives in D1 (table feedkv), not in KV: the feed writes on every run, and KV allows only so many
 // writes a day (when they run out, every KV write in the bot fails). KV stays the fallback when there is no D1.
@@ -25,7 +26,7 @@ async function call(env, method, body) {
   try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return {} }
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
-const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true }
+const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true, marks: true }
 async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
 const cfgSave = (env, c) => FS(env).put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
@@ -66,13 +67,14 @@ async function readChannel(name) {
     const pics = [...part.matchAll(/tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'/g)].map(x => ({ t: 'photo', u: x[1] }))
     const vids = [...part.matchAll(/<video[^>]*src="(https:[^"]+)"/g)].map(x => ({ t: 'video', u: x[1].replace(/&amp;/g, '&') }))
     const md = pics.concat(vids).slice(0, 10)
+    const thumb = (part.match(/tgme_widget_message_video_thumb[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
     const ph = md.length > 1 || (md[0] && md[0].t === 'video') ? md : md[0] ? md[0].u : ''
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
     const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
     const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
     const vw = (part.match(/tgme_widget_message_views">([^<]+)</) || [])[1] || '', views = vw ? parseFloat(vw) * (/K/i.test(vw) ? 1e3 : /M/i.test(vw) ? 1e6 : 1) : 0
     const at = Date.parse((part.match(/<time[^>]*datetime="([^"]+)"/) || [])[1] || '') || 0
-    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)), title, views, at })
+    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)), title, views, at, look: pics[0] ? pics[0].u : thumb })
   }
   return out
 }
@@ -124,6 +126,18 @@ function whyNot(src, p) {
   if (SEX.test(p.text)) return '+۱۸'
   if (COPY.test(body)) return 'کپی‌رایت'
   return ''
+}
+// a name on the picture or the clip: another channel's @id, a website, a logo with a name, a watermark. The first
+// picture (or the clip's still frame) is read by the vision models; '' when nothing is written on it
+async function markOn(env, url) {
+  if (!url) return ''
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(5000) }); if (!r.ok) return ''
+    const b = new Uint8Array(await r.arrayBuffer()); if (b.length > 4e6) return ''
+    const a = await Promise.race([seeImage(env, b, 'Look only for text that names a source written ON this picture: a Telegram @username, a channel or page name, a website address, a logo with a name, or a watermark. Reply with exactly NONE if there is none; otherwise reply with that text only, nothing else.', true), new Promise(res => setTimeout(() => res(''), 12000))])
+    const t = String(a || '').trim()
+    return !t || /^none\b/i.test(t) || t.length > 80 ? '' : t
+  } catch (e) { return '' }
 }
 async function rewrite(env, src, p) {
   const own = OWN(src.name), body = own ? p.text : stripVpn(p.text)
@@ -253,9 +267,10 @@ export async function feedCron(env) {
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const take = cand.slice(0, Math.max(0, Math.min(5, c.rate - sent)))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
-  const texts = await Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => '')))
+  const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
   for (const [i, { s, p }] of take.entries()) {
-    const text = texts[i]
+    const text = texts[i], mark = marks[i]
+    if (mark && c.mode === 'auto') p.ph = '' // another channel's name on the picture: the text goes alone
     if (!text || await seenBefore(env, text)) continue
     await remember(env, p.text); await remember(env, text)
     if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }); sent++ }
@@ -263,7 +278,7 @@ export async function feedCron(env) {
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
       await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
-      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
+      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}${mark ? `\n⚠️ روی عکس/کلیپ نوشته: «${esc(mark)}» — با «📝 فقط متن» بدون عکس منتشر کن` : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]].concat(p.ph ? [[{ text: '📝 فقط متن (بدون عکس و کلیپ)', callback_data: 'fd:t:' + k }]] : []))
       sent++
     }
   }
@@ -287,19 +302,19 @@ export async function feedCb(env, c) {
     return true
   }
   let q = JSON.parse(await FS(env).get('feedq:' + k) || 'null')
-  if (!q && /^[yn]$/.test(a) && c.message && c.message.text && !/منتشر شد|رد شد/.test(JSON.stringify(c.message.reply_markup || ''))) {
+  if (!q && /^[ynt]$/.test(a) && c.message && c.message.text && !/منتشر شد|رد شد/.test(JSON.stringify(c.message.reply_markup || ''))) {
     // KV may not have reached this data centre yet: the post is in the message itself (between the title and the sign or the 🔗 line)
     let t = c.message.text.split('\n').slice(1).join('\n').replace(/\n*🔗[^\n]*$/, '').trim()
     if (cfg.sign && t.endsWith(cfg.sign.trim())) t = t.slice(0, -cfg.sign.trim().length).trim()
     if (t) q = { text: t, ph: '' }
   }
   if (!q) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'این پست دیگر نیست.' }); return true }
-  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? '⏳ در حال انتشار…' : '🗑 رد شد' }) // answered at once, so the button never hangs
+  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'n' ? '🗑 رد شد' : '⏳ در حال انتشار…' }) // answered at once, so the button never hangs
   let ok = true, why = ''
-  if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok); why = (r && r.description) || '' }
+  if (a === 'y' || a === 't') { const r = await publish(env, cfg, q.text, a === 't' ? '' : q.ph); ok = !!(r && r.ok); why = (r && r.description) || '' }
   if (ok) await FS(env).delete('feedq:' + k) // a failed one can be tried again
   if (!ok) await say(env, c.message.chat.id, `❗️ در ${esc(cfg.to || '—')} منتشر نشد.\n${esc(why || 'جوابی از تلگرام نیامد')}\n\nربات باید در کانال ادمین با دسترسی «Post messages» باشد؛ بعد دوباره ✅ را بزن.`)
-  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: ok ? [[{ text: a === 'y' ? '✅ منتشر شد' : '🗑 رد شد', callback_data: 'fd:x' }]] : ((c.message.reply_markup || {}).inline_keyboard || []) } })
+  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: ok ? [[{ text: a === 'n' ? '🗑 رد شد' : '✅ منتشر شد', callback_data: 'fd:x' }]] : ((c.message.reply_markup || {}).inline_keyboard || []) } })
   return true
 }
 
@@ -355,11 +370,12 @@ export async function feedCmd(env, chat, arg) {
     await say(env, chat, `🔍 <b>وضعیت فید</b>\n${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · مقصد ${esc(c.to || '—')}\nآخرین اجرای تایمر: ${lastRun ? fa(Math.round((Date.now() - lastRun) / 60000)) + ' دقیقه پیش' : 'هنوز نه'}\n\n${lines.join('\n') || 'منبعی نیست'}`.slice(0, 4000))
     return
   }
+  if (sub === 'marks') { c.marks = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.marks ? '🔎 عکس و کلیپ هر پست بررسی می‌شود: اگر اسم کانال، آیدی، سایت یا واترمارک رویش باشد، به تو هشدار می‌دهم (و در حالت خودکار فقط متن منتشر می‌شود).' : '🔎 بررسی نوشته‌ی روی عکس‌ها خاموش شد.'); return }
   if (sub === 'top') { c.top = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.top ? '🔝 فقط پست‌های پربازدید: هر پست ۲۰ دقیقه صبر می‌کند و باید دست‌کم نصف بازدید معمول همان کانال را داشته باشد.' : '🔝 خاموش شد: همه‌ی پست‌های خوب بررسی می‌شوند.'); return }
   if (sub === 'gap') { c.gap = Math.max(0, Math.min(120, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 0)); await cfgSave(env, c); await say(env, chat, c.gap ? `⏳ در حالت خودکار، پست‌ها در صف می‌مانند و هر ${fa(c.gap)} دقیقه یکی منتشر می‌شود.` : '⏳ فاصله خاموش شد: پست‌ها بی‌درنگ منتشر می‌شوند.'); return }
   if (sub === 'quiet') { const m = r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); c.quiet = m ? `${+m[1]}-${+m[2]}` : ''; await cfgSave(env, c); await say(env, chat, c.quiet ? `🌙 ساعت‌های سکوت: ${fa(m[1])} تا ${fa(m[2])} (تهران)؛ پست‌های این ساعت‌ها صبح منتشر می‌شوند.` : '🌙 ساعت سکوت خاموش شد.'); return }
   if (sub === 'week') { if (/now|الان/.test(r)) { const ok = await weekReport(env, c, true); if (!ok) await say(env, chat, '📊 هنوز پست کافی در کانالت نیست (یا کانال عمومی نیست).'); return } c.week = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.week ? '📊 گزارش هفتگی کانالت جمعه‌ها ساعت ۲۰ برایت می‌آید. همین الان: <code>/feed week now</code>' : '📊 گزارش هفتگی خاموش شد.'); return }
   if (sub === 'digest') { if (/now|الان/.test(r)) { const ok = await digest(env, c, true); await say(env, chat, ok ? '🗞 خلاصه منتشر شد.' : '🗞 امروز هنوز کمتر از ۳ پست منتشر شده.'); return } c.digest = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.digest ? '🗞 خلاصه‌ی «خبرهای امروز» هر شب ساعت ۲۱ در کانالت منتشر می‌شود.\nبرای همین الان: <code>/feed digest now</code>' : '🗞 خلاصه‌ی شبانه خاموش شد.'); return }
   if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
-  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed check</code> وضعیت و دلیل رد شدن پست‌ها\n<code>/feed top on</code> فقط پست‌های پربازدید (${c.top ? 'روشن' : 'خاموش'})\n<code>/feed gap 12</code> پخش یکنواخت در حالت خودکار (${c.gap ? fa(c.gap) + ' دقیقه' : 'خاموش'})\n<code>/feed quiet 1-7</code> ساعت سکوت (${c.quiet ? esc(c.quiet) : 'خاموش'})\n<code>/feed week now</code> گزارش هفتگی کانال\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed check</code> وضعیت و دلیل رد شدن پست‌ها\n<code>/feed marks on</code> بررسی اسم و واترمارک روی عکس و کلیپ (${c.marks !== false ? 'روشن' : 'خاموش'})\n<code>/feed top on</code> فقط پست‌های پربازدید (${c.top ? 'روشن' : 'خاموش'})\n<code>/feed gap 12</code> پخش یکنواخت در حالت خودکار (${c.gap ? fa(c.gap) + ' دقیقه' : 'خاموش'})\n<code>/feed quiet 1-7</code> ساعت سکوت (${c.quiet ? esc(c.quiet) : 'خاموش'})\n<code>/feed week now</code> گزارش هفتگی کانال\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
 }
