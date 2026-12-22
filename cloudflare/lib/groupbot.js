@@ -952,7 +952,7 @@ export async function pricesFor(q) {
   if (live.length) out = (out ? out + '\n' : '') + 'LIVE NOW:\n' + live.join('\n')
   return out
 }
-async function ounceUsd() {
+export async function ounceUsd() {
   const j = await jget('https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=1d&interval=1d')
   const m = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta
   if (m && m.regularMarketPrice > 0) return m.regularMarketPrice
@@ -976,7 +976,7 @@ const COMMOD = [[FW('طلای جهانی|انس طلا|اونس طلا|انس|ا
 export const MARKET_Q = new RegExp(COINS.map(c => c[0].source).concat(COMMOD.map(c => c[0].source), ['کریپتو', 'ارز دیجیتال', 'رمز ?ارز', 'crypto']).map(x => '(?:' + x + ')').join('|'), 'i')
 const faNum = t => String(t).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/[,،٬]/g, '')
 async function jget(url, ms = 4500, h = {}) { try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 V2FallBot', Accept: 'application/json', ...h }, signal: AbortSignal.timeout(ms), cf: { cacheTtl: 60 } }); return r.ok ? await r.json() : null } catch (e) { return null } }
-async function tetherToman() {
+export async function tetherToman() {
   const n = await jget('https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls')
   const v = n && n.stats && n.stats['usdt-rls'] && +n.stats['usdt-rls'].latest
   if (v > 0) return { t: v / 10, src: 'نوبیتکس (تتر)' }

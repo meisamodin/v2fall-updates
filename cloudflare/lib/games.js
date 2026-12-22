@@ -96,7 +96,7 @@ export async function mutate(env, id, fn) {
   }
   return { s: null, r: 'busy' }
 }
-async function addPts(env, chat, list, g) {
+export async function addPts(env, chat, list, g) {
   const d = await store(env), l = list.filter(x => x[0] > 0 && x[2] > 0)
   if (!d || !l.length) return
   await d.batch(l.map(([uid, n, p]) => d.prepare('INSERT INTO game_pts (chat, uid, g, n, p) VALUES (?, ?, ?, ?, ?) ON CONFLICT (chat, uid, g) DO UPDATE SET p = p + excluded.p, n = excluded.n').bind(chat, uid, g, n, p)))
@@ -144,7 +144,7 @@ export const GAME_WORD = /^(بازی|بازی ?ها|game|games)$/i
 function menu() {
   return {
     text: `${E('🎮')} <b>بازی‌های گروه</b>\n\n${E('❓')} <b>کویز</b>: ${fa(Object.keys(QCATS).length)} دسته، سه سطح سختی، تایمر و امتیاز سرعت\n${E('🃏')} <b>حکم</b>: چهارنفره؛ جای خالی را ربات پر می‌کند\n${E('🔴')} <b>چهار در یک ردیف</b>: دونفره یا با ربات\n❌⭕ <b>دوز</b>: دونفره یا با ربات\n✊ <b>سنگ کاغذ قیچی</b>: سه‌دسته\n🔤 <b>حدس کلمه</b>: همه با هم\n\n${E('🏆')} جدول امتیاز: /top   ✍️ سؤال بفرست: /addq   ✍️ طراحان: /designers`,
-    rows: [[Bt('❓ کویز', 'gm:quiz', 'primary'), Bt('🃏 حکم', 'gm:hokm', 'primary')], [Bt('🔴 چهار در ردیف', 'gm:c4'), Bt('❌⭕ دوز', 'gm:xo')], [Bt('✊ سنگ کاغذ قیچی', 'gm:rps'), Bt('🔤 حدس کلمه', 'gm:word')], [Bt('🏆 جدول امتیاز', 'gm:top', 'success'), Ub('✍️ سؤال بفرست', BOT + '?start=addq')]],
+    rows: [[Bt('❓ کویز', 'gm:quiz', 'primary'), Bt('🃏 حکم', 'gm:hokm', 'primary')], [Bt('🔴 چهار در ردیف', 'gm:c4'), Bt('❌⭕ دوز', 'gm:xo')], [Bt('✊ سنگ کاغذ قیچی', 'gm:rps'), Bt('🔤 حدس کلمه', 'gm:word')], [Bt('🕵️ مافیا', 'pf:go:mafia'), Bt('🔍 جاسوس', 'pf:go:spy')], [Bt('🎯 جرئت یا حقیقت', 'pf:go:td'), Bt('🟩 وردل', 'pf:go:wordle')], [Bt('🏆 جدول امتیاز', 'gm:top', 'success'), Ub('✍️ سؤال بفرست', BOT + '?start=addq')]],
   }
 }
 
@@ -207,7 +207,7 @@ async function topText(env, chat) {
   const d = await store(env)
   const rows = d ? ((await d.prepare('SELECT uid, g, n, p FROM game_pts WHERE chat = ? ORDER BY p DESC').bind(chat).all()).results || []) : []
   if (!rows.length) return `${E('🏆')} هنوز امتیازی ثبت نشده. یک بازی شروع کنید: /games`
-  const G = { quiz: '❓ کویز (امتیاز)', hokm: '🃏 حکم (بُرد)', c4: '🔴 چهار در ردیف (بُرد)', xo: '❌⭕ دوز (بُرد)', rps: '✊ سنگ کاغذ قیچی (بُرد)', word: '🔤 حدس کلمه (امتیاز)' }
+  const G = { quiz: '❓ کویز (امتیاز)', hokm: '🃏 حکم (بُرد)', c4: '🔴 چهار در ردیف (بُرد)', xo: '❌⭕ دوز (بُرد)', rps: '✊ سنگ کاغذ قیچی (بُرد)', word: '🔤 حدس کلمه (امتیاز)', mafia: '🕵️ مافیا (بُرد)', spy: '🔍 جاسوس (بُرد)', wordle: '🟩 وردل (امتیاز)' }
   return `${E('🏆')} <b>جدول امتیاز این گروه</b>\n` + Object.keys(G).map(g => { const l = rows.filter(x => x.g === g).slice(0, 5); return l.length ? `\n<b>${G[g]}</b>\n` + l.map((x, i) => `${MED[i] || '▫️'} ${esc(x.n)}: ${fa(x.p)}`).join('\n') : '' }).join('')
 }
 

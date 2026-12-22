@@ -6,6 +6,7 @@ import { capTick } from '../lib/ghelp.js'
 import { proCron } from '../lib/gpro.js'
 import { vocabCron, leagueCron } from '../lib/gmore.js'
 import { feedCron } from '../lib/feed.js'
+import { partyTick, alertCron } from '../lib/gparty.js'
 
 export async function onRequestPost(ctx) {
   const { request, env } = ctx
@@ -17,11 +18,12 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(vocabCron(env).catch(e => console.log('vocab', e && e.stack)))
     ctx.waitUntil(leagueCron(env).catch(e => console.log('league', e && e.stack)))
     ctx.waitUntil(feedCron(env).catch(e => console.log('feed', e && e.stack)))
+    ctx.waitUntil(alertCron(env).catch(e => console.log('alert', e && e.stack)))
     return new Response('ok')
   }
   if (!b || !b.job || !b.at || b.at - Date.now() > 3600e3) return new Response('bad', { status: 400 })
   const gctx = { env, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }
-  const run = b.job.g === 'cap' ? async () => { const w = +b.at - Date.now(); if (w > 24000) { await new Promise(r => setTimeout(r, 20000)); return fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify(b) }) } if (w > 0) await new Promise(r => setTimeout(r, w)); return capTick(gctx, b.job) } : () => gameTick(gctx, b.job, +b.at)
+  const run = b.job.g === 'cap' ? async () => { const w = +b.at - Date.now(); if (w > 24000) { await new Promise(r => setTimeout(r, 20000)); return fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify(b) }) } if (w > 0) await new Promise(r => setTimeout(r, w)); return capTick(gctx, b.job) } : /^p/.test(b.job.g || '') ? () => partyTick(gctx, b.job, +b.at) : () => gameTick(gctx, b.job, +b.at)
   ctx.waitUntil(run().catch(e => console.log('gtick', e && e.stack)))
   return new Response('ok')
 }
