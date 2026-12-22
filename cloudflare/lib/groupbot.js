@@ -3,8 +3,8 @@
 //    operator it names, the latest version and, for anything outside V2Fall, a web search;
 //  - it reads pictures (a screenshot of an error, with a mention or a mention replying to it) and voice messages
 //    (a voice note replying to the bot, or a mention replying to a voice note), and answers what they ask;
-//  - it remembers the group's recent talk (the last 80 messages it could see, kept 2 days in the edge cache, never in
-//    a database) so follow-ups work and «@v2fallbot خلاصه» / /summary sums up the last hours;
+//  - it remembers the chat: every message it sees goes into D1 (gmsg, 90 days, config links removed), so follow-ups,
+//    «what did we say yesterday», «@v2fallbot خلاصه» and /summary work, and older talk that fits a question is found;
 //  - /auto on (group admins only): it answers clear questions about V2Fall without being mentioned;
 //  - it never asks for, repeats or keeps config links, answers at most once every 15 seconds per group and a few
 //    times an hour per person, and says «I don't know» rather than inventing features.
@@ -76,23 +76,88 @@ async function latest() {
   } catch (e) { return null }
 }
 
-// ---- the group's recent talk, in the edge cache (no database, gone after 2 days) ----
+// ---- the chat's history: every message the bot sees (config links removed) goes into D1 table gmsg, kept 90 days, so
+// the memory is the same in every Cloudflare data centre and older talk can be searched; the edge cache is only a
+// fallback when D1 is missing. Each line keeps who wrote it (their Telegram id) and whom they answered, so people are
+// never mixed up.
 const memKey = chat => new Request('https://mem.v2fall.internal/g/' + chat)
-export async function memRead(chat) {
+let GMSG = false
+async function gmsgDb(env) {
+  const db = env && env.STATS
+  if (!db) return null
+  if (!GMSG) {
+    try {
+      await db.batch([
+        db.prepare('CREATE TABLE IF NOT EXISTS gmsg (chat INTEGER, at INTEGER, uid INTEGER, n TEXT, t TEXT, rn TEXT, bot INTEGER)'),
+        db.prepare('CREATE INDEX IF NOT EXISTS gmsg_ca ON gmsg (chat, at)'),
+      ])
+      GMSG = true
+    } catch (e) { return null }
+  }
+  return db
+}
+export async function memRead(chat, env, n = 150) {
+  const db = await gmsgDb(env)
+  if (db) {
+    try {
+      const r = await db.prepare('SELECT at, uid, n, t, rn, bot FROM gmsg WHERE chat = ? ORDER BY at DESC, rowid DESC LIMIT ?').bind(+chat, n).all()
+      return (r.results || []).reverse().map(x => ({ at: x.at, u: x.uid, n: x.bot ? 'V2Fall bot' : x.n, t: x.t, r: x.rn || '' }))
+    } catch (e) {}
+  }
   try { const r = await caches.default.match(memKey(chat)); return r ? await r.json() : [] } catch (e) { return [] }
 }
-async function memWrite(chat, list) {
-  try { await caches.default.put(memKey(chat), new Response(JSON.stringify(list.slice(-150)), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=172800' } })) } catch (e) {}
-}
-// every text the bot sees in a group goes here (config links removed)
-export async function memAdd(chat, who, text, bot = false) {
+// memAdd(chat, who, text, bot, env, uid, replyName)
+export async function memAdd(chat, who, text, bot = false, env, uid = 0, rn = '') {
   text = String(text || '').replace(LINK, '[config]').trim()
   if (!text) return
-  const l = await memRead(chat)
-  l.push({ n: bot ? 'V2Fall bot' : String(who || '?').slice(0, 30), t: text.slice(0, 400), at: Math.floor(Date.now() / 1000) })
-  await memWrite(chat, l)
+  const row = { n: bot ? 'V2Fall bot' : String(who || '?').slice(0, 30), t: text.slice(0, bot ? 600 : 1000), at: Math.floor(Date.now() / 1000), u: +uid || 0, r: String(rn || '').slice(0, 30) }
+  const db = await gmsgDb(env)
+  if (db) {
+    try {
+      await db.prepare('INSERT INTO gmsg (chat, at, uid, n, t, rn, bot) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(+chat, row.at, row.u, row.n, row.t, row.r, bot ? 1 : 0).run()
+      if (Math.random() < 0.01) await db.prepare('DELETE FROM gmsg WHERE at < ?').bind(row.at - 90 * 86400).run()
+      return
+    } catch (e) {}
+  }
+  try {
+    const l = await memRead(chat)
+    l.push(row)
+    await caches.default.put(memKey(chat), new Response(JSON.stringify(l.slice(-150)), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=172800' } }))
+  } catch (e) {}
 }
-const memText = (l, n) => l.slice(-n).map(m => `${m.n}: ${m.t}`).join('\n')
+export async function memWipe(env, chat) {
+  const db = await gmsgDb(env)
+  if (db) await db.prepare('DELETE FROM gmsg WHERE chat = ?').bind(+chat).run().catch(() => {})
+  try { await caches.default.delete(memKey(chat)) } catch (e) {}
+}
+// older talk that fits the question (beyond the recent window): keyword search in this chat's last 90 days
+const HSTOP = new Set('این اون آن که را رو با از به در برای تا هم یه یک چی چه چرا کی کجا من تو او ما شما اونا است هست نیست بود شد میشه می‌شه داره دارم کنم کنه کرد کردم بگو گفت ولی اما یا اگه اگر خب باشه the and for you with that this what how why are was not can'.split(' '))
+export async function memSearch(env, chat, q, skipAfter = 0, k = 12) {
+  const db = await gmsgDb(env)
+  if (!db) return []
+  const words = [...new Set(String(q || '').replace(/@v2fallbot/gi, ' ').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !HSTOP.has(w)))].slice(0, 6)
+  if (!words.length) return []
+  try {
+    const r = await db.prepare(`SELECT at, uid, n, t, rn, bot FROM gmsg WHERE chat = ? AND at > ? ${skipAfter ? 'AND at < ?' : ''} AND (${words.map(() => 't LIKE ?').join(' OR ')}) ORDER BY at DESC LIMIT 400`)
+      .bind(+chat, Math.floor(Date.now() / 1000) - 90 * 86400, ...(skipAfter ? [skipAfter] : []), ...words.map(w => '%' + w + '%')).all()
+    return (r.results || []).map(x => [words.filter(w => x.t.toLowerCase().includes(w)).length + (x.bot ? -0.5 : 0) + (x.t.length > 40 ? 0.3 : 0), x])
+      .filter(x => x[0] >= (words.length >= 3 ? 2 : 1)).sort((a, b) => b[0] - a[0] || b[1].at - a[1].at).slice(0, k)
+      .map(x => x[1]).sort((a, b) => a.at - b.at).map(x => ({ at: x.at, u: x.uid, n: x.bot ? 'V2Fall bot' : x.n, t: x.t, r: x.rn || '' }))
+  } catch (e) { return [] }
+}
+// the chat's messages in a time window (for «what did we talk about yesterday»)
+export async function memRange(env, chat, from, to, n = 250) {
+  const db = await gmsgDb(env)
+  if (!db) return []
+  try {
+    const r = await db.prepare('SELECT at, uid, n, t, rn, bot FROM gmsg WHERE chat = ? AND at >= ? AND at < ? ORDER BY at DESC LIMIT ?').bind(+chat, from, to, n).all()
+    return (r.results || []).reverse().map(x => ({ at: x.at, u: x.uid, n: x.bot ? 'V2Fall bot' : x.n, t: x.t, r: x.rn || '' }))
+  } catch (e) { return [] }
+}
+const hhmm = at => new Date((at + 12600) * 1000).toISOString().slice(11, 16)
+const dayFa = at => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', month: 'long', day: 'numeric' }).format(new Date(at * 1000))
+// one line per message: «[14:05] Ali #123 → Reza: text»; the #id tells two people with the same name apart
+const memText = (l, n, withDay) => l.slice(-n).map(m => `[${withDay ? dayFa(m.at) + ' ' : ''}${hhmm(m.at)}] ${m.n}${m.u ? ' #' + m.u : ''}${m.r ? ' → ' + m.r : ''}: ${m.t}`).join('\n')
 
 const FLOOD = new Map()
 // a queue instead of silence: answers in one chat go out one after another (a group every 4 s, a private chat every
@@ -227,15 +292,15 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   if (quoted && q.length < 2) q = 'به این پیام جواب بده یا تحلیلش کن'
   if (q.length < 2 && !seen) return '❓ سؤالت درباره‌ی V2Fall را بعد از منشن بنویس (یا روی یک عکس یا پیام صوتی منشن کن)، مثلاً:\n@v2fallbot چطور WARP رایگان را روشن کنم؟'
   q = q.slice(0, 700)
-  const mem = await memRead(chat)
-  if (/^(خلاصه|summary|summarize|جمع ?بندی)\b/i.test(q)) return summarize(env, mem)
+  const mem = await memRead(chat, env, 60)
+  if (/^(خلاصه|summary|summarize|جمع ?بندی)/i.test(q) || HIST_Q.test(q)) return summarize(env, chat, q, mem)
   const deep = !!file || (!!seen && !STUCK.test(q) && !/v2fall|vfall|خطا|error|failed|timeout|connect/i.test(seen.slice(0, 400)) && (q.length < 4 || /حل|جواب|سوال|سؤال|چیه|چیست|answer|solve|this|این/i.test(q))) || DEEP.test(q + ' ' + seen.slice(0, 600) + ' ' + quoted.slice(0, 600))
   const qn = q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' ')
   const about = (isAboutV2(qn + ' ' + seen) && !(deep && !/v2fall|vfall|وی ?(تو|۲|2) ?فال/i.test(q))) || (!!replyText && isAboutV2(qn)) || !!log || (!!seller && isAboutV2(qn + ' panel'))
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
   const gs = pickGuides((seller || tech ? 'panel vfall ' : '') + q + ' ' + seen.slice(0, 300) + ' ' + String(replyText || '').slice(0, 200))
-  const [lv, radar, wx, web, faq, crowd, radarAll, vids, facts, gh] = await Promise.all([
+  const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
     cap(weatherFor(qn).catch(() => ''), ''),
@@ -244,7 +309,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
     opQ ? downCount(env, opQ).catch(() => 0) : 0,
     RADAR_Q.test(q) && !log && !file ? cap(radarContext(env, q, opQ).catch(() => ''), '') : '',
     videosAll(env).catch(() => VIDEOS),
-    factsGet(env, chat).catch(() => []),
+    Promise.all([factsGet(env, chat).catch(() => []), knowGet(env, chat).catch(() => []), memSearch(env, chat, q + ' ' + String(replyText || '').slice(0, 100), mem.length ? mem[0].at : 0).catch(() => [])]),
     (tech || (deep && /error|exception|traceback|failed|panic|undefined|cannot|unable|خطا|ارور/i.test(q + file.slice(0, 2000)))) ? cap(ghSearch(env, q + ' ' + file.slice(0, 300), deep && !tech).catch(() => ''), '', 6000) : '',
   ])
   const theirV = versionIn(q + ' ' + seen + ' ' + log.slice(0, 2000)), old = lv && theirV && older(theirV, lv.v) ? theirV : ''
@@ -272,7 +337,7 @@ ${quoted ? '\nTHE MESSAGE THEY REPLIED TO WHEN ASKING (the question is about it)
 ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed):\n' + file : ''}
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS (if it holds a question or a problem, answer or solve it fully):\n' + seen.slice(0, 6000) : ''}
 ${media && media.kind === 'image' && !seen ? '\nTHEY SENT A PICTURE BUT IT COULD NOT BE READ RIGHT NOW: say so in one line and ask them to send it again or type the question; do not guess what it shows.' : ''}
-${facts.length ? '\nWHAT YOU REMEMBER ABOUT THIS CHAT AND ITS PEOPLE (long-term memory; use it naturally — nicknames, who is who — and never say you have a memory list):\n' + facts.join('\n') : ''}
+${memBlock(facts, know, olderMsgs, user, who)}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
@@ -285,7 +350,7 @@ YOUTUBE: youtube.com/@v2fall${vs.length ? '\nVIDEOS THAT FIT THIS QUESTION (when
 ALL GUIDES:
 ${all}
 ${ctx ? '\nMOST RELEVANT GUIDES:\n' + ctx : ''}
-${mem.length ? '\nTHE RECENT TALK (only for context and follow-ups — do not drag its topics, like nodes or the panel, into an answer about something else):\n' + memText(mem, 40) : ''}`
+${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: text»; the person asking now is #' + user + '. Use it for follow-ups and for «what did X say»; do not drag its topics into an answer about something else):\n' + memText(mem, 60) : ''}`
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
   msgs.push({ role: 'user', content: qn.trim() || q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
@@ -337,12 +402,36 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
 export let useJobs = false
 export const setJobs = v => { useJobs = v }
 
-async function summarize(env, mem) {
-  const recent = mem.filter(m => Date.now() / 1000 - m.at < 12 * 3600)
-  if (recent.length < 5) return '📝 هنوز حرف زیادی نشنیده‌ام که خلاصه کنم. (اگر می‌خواهی همه‌ی پیام‌ها را ببینم، صاحب ربات باید در BotFather حالت Privacy را خاموش کند.)'
-  const sys = 'Summarise this Telegram group conversation in Persian: 4–8 short bullet lines with the main topics, questions that were answered (with the answer) and questions still open. No names of private people beyond first names, no config links. Plain text.'
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: memText(recent, 80) }], { budget: 30000, maxTokens: 700 })
-  return r && r.answer ? '📝 خلاصه‌ی گفتگو:\n' + r.answer.replace(/\*\*/g, '').trim().slice(0, 3400) : '📝 الان نتوانستم خلاصه کنم؛ کمی بعد دوباره بپرس.'
+// what the bot remembers, split so it cannot mix people up
+function memBlock(facts, know, older, uid, who) {
+  const { me, others, group } = factsSplit(facts, uid)
+  let o = ''
+  o += `\nTHE PERSON ASKING NOW: ${who || 'someone'} (#${uid}).`
+  if (me.length) o += ' WHAT YOU KNOW ABOUT THEM (from earlier talk; use it naturally, e.g. their nickname, but do not recite it):\n' + me.join('\n')
+  if (group.length) o += '\n\nABOUT THIS CHAT (long-term memory):\n' + group.join('\n')
+  if (others.length) o += '\n\nOTHER PEOPLE IN THIS CHAT («#id Name: fact» — each line is ONLY about that #id; never give one person\'s nickname, facts or words to someone else; if you are not sure who is who, do not guess):\n' + others.join('\n')
+  if (know.length) o += '\n\nWHAT THIS GROUP FOUND OUT BEFORE (fixes that worked, tips, answers members gave — prefer these when they fit, and say who found it when it helps):\n' + know.join('\n')
+  if (older.length) o += '\n\nEARLIER MESSAGES IN THIS CHAT THAT MATCH THE QUESTION (older history, with dates; quote who said what correctly):\n' + memText(older, 12, true)
+  return o + '\nNever say you have a memory list or a database; just remember.'
+}
+// «what did we say yesterday / this week / about X»
+export const HIST_Q = /(دیروز|پریروز|امروز|این ?هفته|هفته ?(ی|ی ?)?(پیش|قبل)|دیشب|صبح|چند ?روز ?(پیش|اخیر)).{0,25}(چی ?گفت|چی ?گفتیم|چه ?گفت|صحبت|بحث|حرف|خلاصه|گذشت)|(چی ?گفت|چی ?گفتیم|صحبت|بحث|حرف|خلاصه).{0,25}(دیروز|پریروز|امروز|این ?هفته|هفته ?(ی ?)?(پیش|قبل)|دیشب|چند ?روز)|what (did|have) (we|they|people) (talk|say|discuss)|yesterday'?s? (talk|chat)/i
+async function summarize(env, chat, q, mem) {
+  const now = Math.floor(Date.now() / 1000), teh = now + 12600, mid = now - (teh % 86400)
+  q = String(q || '')
+  let from = now - 12 * 3600, to = now + 60, label = 'خلاصه‌ی گفتگو'
+  if (/پریروز/.test(q)) { from = mid - 2 * 86400; to = mid - 86400; label = 'خلاصه‌ی پریروز' }
+  else if (/دیروز|دیشب|yesterday/i.test(q)) { from = mid - 86400; to = mid; label = 'خلاصه‌ی دیروز' }
+  else if (/امروز|today/i.test(q)) { from = mid; label = 'خلاصه‌ی امروز' }
+  else if (/هفته|week|چند ?روز/i.test(q)) { from = now - 7 * 86400; label = 'خلاصه‌ی این هفته' }
+  let l = await memRange(env, chat, from, to, 300)
+  if (!l.length) l = (mem || []).filter(m => m.at >= from && m.at < to)
+  l = l.filter(m => m.n !== 'V2Fall bot' || l.length < 40)
+  if (l.length < 5) return '📝 از آن زمان حرف زیادی نشنیده‌ام که خلاصه کنم. (فقط پیام‌هایی را می‌بینم که بعد از عضو شدنم فرستاده شده؛ و اگر حالت Privacy ربات روشن باشد فقط منشن‌ها را.)'
+  const topic = q.replace(/@v2fallbot/gi, '').replace(HIST_Q, '').replace(/خلاصه|summary|summarize|جمع ?بندی|بگو|کن|رو|را|در ?مورد|درباره/gi, '').trim()
+  const sys = `Summarise this Telegram ${+chat > 0 ? 'chat' : 'group'} conversation in Persian${topic.length > 3 ? ' — focus on what was said about: «' + topic.slice(0, 80) + '»' : ''}: 4–10 short bullet lines («- »): the main topics, who asked what and the answers that came (use first names exactly as written; the #id after a name only tells people apart, never print it), decisions and fixes that worked, and questions still open. Quote people correctly — never put one person's words in another's mouth. No config links. Plain text with «- » bullets.`
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: memText(l, 300, to - from > 86400) }], { budget: 30000, maxTokens: 900 })
+  return r && r.answer ? '📝 ' + label + ':\n' + r.answer.replace(/\*\*/g, '').replace(/\s?#\d{5,}/g, '').trim().slice(0, 3600) : '📝 الان نتوانستم خلاصه کنم؛ کمی بعد دوباره بپرس.'
 }
 
 // /auto: answers clear questions about V2Fall without a mention (group admins switch it, kept in KV)
@@ -373,7 +462,7 @@ export async function groupCommand(env, cmd, arg, chat) {
     if (!lv) return '⬇️ ' + SITE
     return `🆕 آخرین نسخه: V2Fall ${lv.v}\n${lv.notes ? lv.notes + '\n' : ''}⬇️ دانلود: ${SITE} · @v2fall`
   }
-  if (cmd === 'summary') return summarize(env, await memRead(chat))
+  if (cmd === 'summary') return summarize(env, chat, arg || '', await memRead(chat, env))
   if (cmd === 'guide' || cmd === 'help') {
     const gs = arg ? pickGuides(arg, 4) : []
     if (gs.length) return '📚 ' + gs.map(g => `${g.t}\n${SITE}/guide/${g.s}`).join('\n\n')
@@ -641,13 +730,14 @@ export async function grpList(env) {
 async function casualReply(env, { chat, user, who, text }) {
   if ((await allowed(chat, user)) !== 'ok') return ''
   const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
-  const mem = await memRead(chat)
+  const mem = await memRead(chat, env, 12)
   const facts = await factsGet(env, chat).catch(() => [])
+  const fs = factsSplit(facts, user)
   const sys = `You are the V2Fall bot in a Telegram group. ${who || 'Someone'} mentioned V2Fall in passing (not asking you anything). Reply in the language they wrote in (casual Persian if Persian), 1–2 short lines, no «سلام» and no name at the start, warm and a little playful, matching what they said: thank them for praise, agree kindly with a good word, and for a complaint say you're here to help and ask what went wrong. Never boast against other apps by name, never invent features or offers (the bot and channel do NOT give out configs), no markdown. Any greeting must fit the time of day in Tehran below (morning before 12, afternoon/evening after).
 ${today()}
 FACTS:
 ${FACTS}
-${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}${facts.length ? '\nWHAT YOU REMEMBER ABOUT THIS GROUP (nicknames, who is who):\n' + facts.join('\n') : ''}`
+${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}${fs.me.length ? '\nWHAT YOU KNOW ABOUT ' + (who || 'THEM') + ' (#' + user + '):\n' + fs.me.join('\n') : ''}${fs.group.length ? '\nABOUT THIS GROUP:\n' + fs.group.join('\n') : ''}`
   const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 200 })
   const a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 600) : ''
   if (a) await botCount(env, ['ans:casual', +chat < 0 ? 'ans:g' : 'ans:p', 'who:' + user])
@@ -878,39 +968,72 @@ export async function readDoc(env, media) {
   return ''
 }
 
-// ---- long-term memory per chat (KV gmem:<chat>, up to 200 short facts): nicknames members give each other, who is
-// who, what the group is about, running jokes, preferences, and anything said with «یادت باشه». Every half hour (when
-// enough new talk came in) the recent talk is read and the list is rewritten; never phone numbers, addresses, configs.
+// ---- long-term memory per chat. KV gmem:<chat>: short facts (up to 250); a fact about one person starts with their
+// Telegram id «#123 Name: …», so the bot never hands one member's nickname or story to another. KV gknow:<chat>: what
+// the group itself found out (fixes that worked, tips, answers members gave each other), up to 150 lines. Every half
+// hour, when enough new talk came in, the new messages are read from the history and both lists are rewritten;
+// never phone numbers, addresses, passwords or configs.
 export async function factsGet(env, chat) {
   try { return JSON.parse(await env.CODES.get('gmem:' + chat, { cacheTtl: 120 }) || '[]') } catch (e) { return [] }
 }
-async function factsSave(env, chat, l) { await env.CODES.put('gmem:' + chat, JSON.stringify(l.slice(-200).map(x => String(x).slice(0, 200)))) }
+export async function knowGet(env, chat) {
+  try { return JSON.parse(await env.CODES.get('gknow:' + chat, { cacheTtl: 120 }) || '[]') } catch (e) { return [] }
+}
+const clean = l => (Array.isArray(l) ? l : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.replace(LINK, '').replace(/\s+/g, ' ').trim().slice(0, 220))
+async function factsSave(env, chat, l) { await env.CODES.put('gmem:' + chat, JSON.stringify([...new Set(clean(l))].slice(-250))) }
+async function knowSave(env, chat, l) { await env.CODES.put('gknow:' + chat, JSON.stringify([...new Set(clean(l))].slice(-150))) }
+export const factShow = x => String(x).replace(/^#\d+\s+/, '')
+// the facts about one person, and the rest
+export function factsSplit(facts, uid) {
+  const me = [], others = [], group = []
+  for (const f of facts || []) {
+    const m = /^#(\d+)\s/.exec(f)
+    if (!m) group.push(f); else if (+m[1] === +uid) me.push(f.replace(/^#\d+\s+/, '')); else others.push(f)
+  }
+  return { me, others, group }
+}
 export const REMEMBER = /^(یادت باشه|یادت بمونه|به خاطر بسپار|یاد بگیر که|remember that|remember:)\s*/i
-export async function factAdd(env, chat, who, text) {
+export async function factAdd(env, chat, who, text, uid) {
   const t = String(text || '').replace(REMEMBER, '').replace(LINK, '').trim()
   if (t.length < 3) return false
   const l = await factsGet(env, chat)
-  l.push((who ? who + ' گفت: ' : '') + t)
+  const about = /^(من|اسم من|اسمم|منو|به من|my |i am |i'm |call me)/i.test(t)
+  l.push(about && uid ? `#${uid} ${who || '?'}: ${t}` : (who ? who + ' گفت: ' : '') + t)
   await factsSave(env, chat, l)
   return true
 }
 export async function factsForget(env, chat, what) {
-  if (!what) { await env.CODES.delete('gmem:' + chat); return -1 }
+  if (!what) { await Promise.all([env.CODES.delete('gmem:' + chat), env.CODES.delete('gknow:' + chat), env.CODES.delete('gmemat:' + chat), memWipe(env, chat)]); return -1 }
   const l = await factsGet(env, chat), k = l.filter(x => !x.includes(what))
-  await factsSave(env, chat, k)
-  return l.length - k.length
+  const kl = await knowGet(env, chat), kk = kl.filter(x => !x.includes(what))
+  await factsSave(env, chat, k); await knowSave(env, chat, kk)
+  return l.length - k.length + kl.length - kk.length
 }
 export async function factsLearn(env, chat) {
   if (!(await once('gfact/' + chat, 1800))) return
-  const mem = await memRead(chat), seenAt = +(await env.CODES.get('gmemat:' + chat) || 0)
-  const fresh = mem.filter(m => m.at > seenAt && m.n !== 'V2Fall bot')
-  if (fresh.length < 12) return
-  const old = await factsGet(env, chat)
-  const sys = `You keep the long-term memory of a Telegram ${+chat > 0 ? 'private chat' : 'group'}. Read the new messages and return the UPDATED full list of durable facts worth remembering for weeks: nicknames and titles members give each other (who is called what, by whom), who is who (roles, skills, city or operator if they said it, devices), the group's topics, running jokes, rules, preferences about how the bot should answer, and things someone explicitly asked to be remembered. Merge with the existing list: keep what is still true, update what changed, drop trivia and anything temporary. Never store phone numbers, addresses, passwords, config links or other private data. Each fact one short line in Persian (names as written). At most 200 lines. Return ONLY JSON: {"facts": ["...", ...]}`
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'EXISTING FACTS:\n' + old.join('\n') + '\n\nNEW MESSAGES:\n' + memText(fresh, 120) }], { budget: 25000, maxTokens: 2500, json: true })
-  let l = null
-  try { l = JSON.parse(String(r && r.answer || '').replace(/^```json|```$/g, '').trim()).facts } catch (e) {}
-  if (Array.isArray(l) && l.length >= Math.min(old.length, 3) * 0.5) await factsSave(env, chat, l.filter(x => typeof x === 'string' && x.trim()).map(x => x.replace(LINK, '').trim()))
+  const seenAt = +(await env.CODES.get('gmemat:' + chat) || 0)
+  let fresh = (await memRange(env, chat, seenAt + 1, Math.floor(Date.now() / 1000) + 60, 250))
+  if (!fresh.length) fresh = (await memRead(chat, env)).filter(m => m.at > seenAt)
+  const people = fresh.filter(m => m.n !== 'V2Fall bot')
+  if (people.length < 12) return
+  const [old, know] = await Promise.all([factsGet(env, chat), knowGet(env, chat)])
+  const sys = `You keep the long-term memory of a Telegram ${+chat > 0 ? 'private chat' : 'group'}. Each message line is «[time] Name #id → whom they answered: text»; #id is the person's fixed Telegram id — names can repeat or change, ids never do.
+Read the NEW MESSAGES and return the UPDATED memory as JSON with three lists:
+- "people": facts about ONE person each, written «#id Name: fact» (the id of the person the fact is about — not of whoever said it). Nicknames and titles (who calls whom what), role or skill, city or operator or device if they said it, what they like, how they want to be answered. Check the id twice: a fact must go to the right person.
+- "group": facts about the chat as a whole: topics, rules, running jokes, what the group is for, preferences for the bot.
+- "know": things the group FOUND OUT that can help answer later questions: a fix that worked, a setting, a tip, an answer a member gave (with who gave it), a decision — each one line, concrete (names of operators, apps, settings).
+Merge with the EXISTING lists: keep what is still true, update what changed, remove duplicates and anything temporary or trivial (greetings, «ok», moods of the day). Never store phone numbers, addresses, passwords, config links, card numbers or other private data, and nothing about health, religion or politics of a person. Persian, one short line each, names as written. At most 160 people lines, 80 group lines, 150 know lines. Return ONLY JSON: {"people": [...], "group": [...], "know": [...]}`
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'EXISTING PEOPLE + GROUP FACTS:\n' + old.join('\n') + '\n\nEXISTING KNOW:\n' + know.join('\n') + '\n\nNEW MESSAGES:\n' + memText(fresh, 250) }], { budget: 25000, maxTokens: 4000, json: true })
+  let j = null
+  try { j = JSON.parse(String(r && r.answer || '').replace(/^\s*```(json)?|```\s*$/g, '').trim()) } catch (e) {}
+  if (j && (Array.isArray(j.people) || Array.isArray(j.group))) {
+    const ids = new Set(fresh.map(m => +m.u).filter(Boolean)), oldIds = new Set(old.map(f => +((/^#(\d+)/.exec(f) || [])[1] || 0)))
+    // a fact may only carry an id we have really seen in this chat
+    const ppl = clean(j.people).filter(f => { const m = /^#(\d+)\s/.exec(f); return m && (ids.has(+m[1]) || oldIds.has(+m[1])) })
+    const next = [...clean(j.group).map(f => f.replace(/^#\d+\s+/, '')), ...ppl]
+    if (next.length >= Math.min(old.length, 4) * 0.5) await factsSave(env, chat, next)
+    if (Array.isArray(j.know) && j.know.length >= Math.min(know.length, 4) * 0.5) await knowSave(env, chat, j.know)
+  }
   await env.CODES.put('gmemat:' + chat, String(Math.max(...fresh.map(m => m.at))))
 }
 
@@ -926,6 +1049,34 @@ export async function botCount(env, keys) {
     const d = tehDay()
     await db.batch(keys.map(k => db.prepare('INSERT INTO bot_stats (d, k, n) VALUES (?, ?, 1) ON CONFLICT(d, k) DO UPDATE SET n = n + 1').bind(d, String(k).slice(0, 60))))
   } catch (e) {}
+}
+// one row per person who talks to the bot in private (id, first day, last day, messages) — for /botstats
+let BU = false
+export async function botUser(env, uid) {
+  const db = env.STATS
+  if (!db || !uid) return
+  try {
+    if (!BU) { await db.prepare('CREATE TABLE IF NOT EXISTS bot_users (uid INTEGER PRIMARY KEY, first INTEGER, last INTEGER, n INTEGER)').run(); BU = true }
+    const d = tehDay()
+    await db.prepare('INSERT INTO bot_users (uid, first, last, n) VALUES (?, ?, ?, 1) ON CONFLICT(uid) DO UPDATE SET last = excluded.last, n = n + 1').bind(+uid, d, d).run()
+  } catch (e) {}
+}
+async function privText(env, fa) {
+  const db = env.STATS
+  try {
+    await db.prepare('CREATE TABLE IF NOT EXISTS bot_users (uid INTEGER PRIMARY KEY, first INTEGER, last INTEGER, n INTEGER)').run()
+    const d = tehDay()
+    const r = await db.prepare('SELECT COUNT(*) t, SUM(last > ?) a1, SUM(last > ?) a7, SUM(last > ?) a30, SUM(first > ?) n1, SUM(first > ?) n7, SUM(n) m FROM bot_users').bind(d - 1, d - 7, d - 30, d - 1, d - 7).first()
+    if (!r || !r.t) return '👤 پیوی: هنوز کسی ثبت نشده'
+    return `👤 کسانی که در پیوی از ربات استفاده می‌کنند: ${fa(r.t)} نفر · ${fa(r.m)} پیام\n   فعال: امروز ${fa(r.a1)} · ۷ روز ${fa(r.a7)} · ۳۰ روز ${fa(r.a30)}\n   تازه: امروز ${fa(r.n1)} · ۷ روز ${fa(r.n7)}`
+  } catch (e) { return '' }
+}
+async function groupsText(env, fa) {
+  try {
+    const l = (await grpList(env)).filter(g => !g.gone)
+    const pub = l.filter(g => g.u).length, now = Date.now() / 1000
+    return `👥 گروه‌ها: ${fa(l.length)} (🌐 عمومی ${fa(pub)} · 🔒 خصوصی ${fa(l.length - pub)}) · فعال در ۷ روز: ${fa(l.filter(g => g.at && now - g.at < 7 * 86400).length)}`
+  } catch (e) { return '' }
 }
 export async function botStatsText(env) {
   const db = env.STATS
@@ -943,8 +1094,8 @@ export async function botStatsText(env) {
   const groups = new Map()
   for (const r of rows) if (r.k.startsWith('g:') && r.d > d - 30) groups.set(r.k.slice(2), (groups.get(r.k.slice(2)) || 0) + r.n)
   const top = await Promise.all([...groups].sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => `   • ${(await grpGet(env, id)).t || id}: ${fa(n)}`))
-  const [p1, p7, p30] = await Promise.all([ppl(d - 1), ppl(d - 7), ppl(d - 30)])
-  return ['📊 آمار ربات',
+  const [p1, p7, p30, pv, gr] = await Promise.all([ppl(d - 1), ppl(d - 7), ppl(d - 30), privText(env, fa), groupsText(env, fa)])
+  return ['📊 آمار ربات', gr, pv, '',
     line('📨 پیام فرستاده', 'msg'), line('👥 جواب در گروه‌ها', 'ans:g'), line('👤 جواب در پیوی', 'ans:p'),
     `🙋 آدم‌های متفاوتی که جواب گرفتند: امروز ${fa(p1)} · ۷ روز ${fa(p7)} · ۳۰ روز ${fa(p30)}`,
     `🧮 از اول: ${tot('msg')} پیام · ${tot('ans:g')} جواب در گروه · ${tot('ans:p')} جواب در پیوی`,

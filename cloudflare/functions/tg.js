@@ -9,7 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, factsGet, factAdd, factsForget, factsLearn, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
+import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -236,7 +236,7 @@ export async function deliver(env, d, a) {
     }
   }
   if (!r || !r.ok) r = await sendAnswer(env, d.chat, a, { rows, replyTo: d.replyTo, thread: d.thread })
-  if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+  if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, d.toName || '')
   if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo })
   if (r && r.ok && typeof a === 'object' && a.check && d.origin) await handoff(env, d.origin, { check: a.check, rows, d: { chat: d.chat, msg: mdChunks(a.text).length === 1 ? r.result.message_id : 0, replyTo: d.replyTo, thread: d.thread } })
   return r
@@ -551,7 +551,7 @@ export async function onRequestPost(ctx) {
       const send = async (t, rows, extra) => {
         if (!t) return null
         const r = await sendAnswer(env, gch, t, { rows, extra, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 })
-        await memAdd(gch, '', String(typeof t === 'object' ? t.text : t).replace(/```[\s\S]*?```/g, '[code]'), true)
+        await memAdd(gch, '', String(typeof t === 'object' ? t.text : t).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, who)
         return r
       }
       const s = await gset(env, gch)
@@ -589,7 +589,11 @@ export async function onRequestPost(ctx) {
       // an admin answered someone's question: learned for next time
       if (admins && gm.reply_to_message && !reply && !gm.reply_to_message.from?.is_bot && gt.length >= 8)
         ctx.waitUntil(faqLearn(env, gm.reply_to_message.text || gm.reply_to_message.caption || '', gt, who))
-      if (gt && !gf.is_bot) ctx.waitUntil(Promise.all([memAdd(gch, who, gt), personNote(env, gf.id, gt)]).then(() => factsLearn(env, gch)).catch(() => {}))
+      if ((gt || gm.photo || gm.voice || gm.document || gm.sticker) && !gf.is_bot) {
+        const rf = gm.reply_to_message && gm.reply_to_message.from, rn = rf ? (rf.is_bot ? 'V2Fall bot' : [rf.first_name, rf.last_name].filter(Boolean).join(' ') || rf.username || '') : ''
+        const mt = gt || (gm.photo ? '[عکس]' : gm.voice ? '[پیام صوتی]' : gm.sticker ? '[استیکر ' + (gm.sticker.emoji || '') + ']' : '[فایل ' + ((gm.document && gm.document.file_name) || '') + ']')
+        ctx.waitUntil(Promise.all([memAdd(gch, who, mt, false, env, gf.id, rn), gt ? personNote(env, gf.id, gt) : null]).then(() => factsLearn(env, gch)).catch(() => {}))
+      }
       // the morning brief: on the first message after 9:00 Tehran
       const day = dailyDue(s)
       let dirty = false
@@ -633,12 +637,13 @@ export async function onRequestPost(ctx) {
       }
       // long-term memory: «@v2fallbot یادت باشه …» adds a fact; /memory shows it, /forget [word] removes (admins)
       { const bare = gt.replace(/@v2fallbot/ig, '').replace(NAME, '').replace(/^[\s،,:]+/, '')
-        if ((mentioned || reply || NAME.test(gt)) && REMEMBER.test(bare)) { await factAdd(env, gch, who, bare); await botCount(env, ['remember']); await send(/[\u0600-\u06ff]/.test(bare) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') } }
+        if ((mentioned || reply || NAME.test(gt)) && REMEMBER.test(bare)) { await factAdd(env, gch, who, bare, gf.id); await botCount(env, ['remember']); await send(/[\u0600-\u06ff]/.test(bare) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') } }
       if (cmd === 'memory' || cmd === 'forget') {
         if (!(await gIsAdmin(env, gch, gf.id))) { await send('⛔ فقط ادمین‌های گروه.'); return new Response('ok') }
         if (cmd === 'forget') { const n = await factsForget(env, gch, (cm[3] || '').trim()); await send(n === -1 ? '🧹 همه‌ی حافظه‌ی بلندمدت این گروه پاک شد.' : `🧹 ${n.toLocaleString('fa-IR')} مورد پاک شد.`); return new Response('ok') }
-        const f = await factsGet(env, gch)
-        await send(f.length ? '🧠 چیزهایی که از این گروه یادم مانده:\n' + f.map(x => '• ' + x).join('\n') + '\n\nپاک کردن: /forget کلمه (یا /forget برای همه)' : '🧠 هنوز چیزی یادم نمانده؛ کم‌کم از گفتگوها یاد می‌گیرم، یا بگو «@v2fallbot یادت باشه …».')
+        const [f, k] = await Promise.all([factsGet(env, gch), knowGet(env, gch)])
+        const body = (f.length ? '🧠 چیزهایی که از این گروه و آدم‌هایش یادم مانده:\n' + f.map(x => '• ' + factShow(x)).join('\n') : '') + (k.length ? '\n\n💡 چیزهایی که گروه فهمیده:\n' + k.map(x => '• ' + x).join('\n') : '')
+        await send(body ? body.trim().slice(0, 3700) + '\n\nپاک کردن: /forget کلمه (یا /forget برای همه، با تاریخچه)' : '🧠 هنوز چیزی یادم نمانده؛ کم‌کم از گفتگوها یاد می‌گیرم، یا بگو «@v2fallbot یادت باشه …».')
         return new Response('ok')
       }
       if (cmd === 'down') { // a crowd outage report: «/down ایرانسل», or buttons
@@ -698,7 +703,7 @@ export async function onRequestPost(ctx) {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
           const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
-          const d = { chat: gch, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
+          const d = { chat: gch, toName: who, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
           d.origin = new URL(ctx.request.url).origin
           await deliver(env, d, a)
         })())
@@ -709,6 +714,7 @@ export async function onRequestPost(ctx) {
     const chat = m.chat.id, text = String(m.text || m.caption || '').trim(), isAdmin = admin && String(chat) === admin;
     const now = Date.now(), fl = FLOOD.get(chat) || { t: now, n: 0 }; if (now - fl.t > 60000) { fl.t = now; fl.n = 0; } fl.n++; FLOOD.set(chat, fl);
     if (fl.n > 30) return new Response('ok');
+    if (m.from && !m.from.is_bot) ctx.waitUntil(botUser(env, m.from.id).catch(() => {}));
 
     { // an admin's answer to a 👎 (see gans: above)
       const ga = text && await kv.get('gans:w:' + chat)
@@ -756,7 +762,10 @@ export async function onRequestPost(ctx) {
       if (/^\/aidebug\b/.test(text)) { // which AI keys are set (names only, never values) and why reading a picture last failed
         const keys = ['OPENAI_KEY', 'DEEPSEEK_KEY', 'GEMINI_KEY', 'GROQ_KEY', 'CEREBRAS_KEY', 'OPENROUTER_KEY', 'MISTRAL_KEY', 'GITHUB_MODELS_KEY', 'SAMBANOVA_KEY', 'NVIDIA_KEY', 'HF_TOKEN', 'COHERE_KEY', 'BASETEN_KEY', 'ZAI_KEY', 'DASHSCOPE_KEY', 'SCALEWAY_KEY', 'VERCEL_AI_KEY'].map(k => (env[k] ? '✅ ' : '⬜️ ') + k).join('\n')
         const v = await kv.get('dbg:vision'), jl = await kv.get('dbg:job'), ed = await kv.get('dbg:edit')
-        await say(env, chat, `🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 2500) : 'خطایی ثبت نشده'}\n\n🔁 بررسی دوباره:\n${jl || 'خطایی ثبت نشده'}\n\n🪄 آخرین خطای ادیت عکس:\n${ed ? ed.slice(0, 1500) : 'خطایی ثبت نشده'}`)
+        const me = await tg(env, 'getMe', {}).catch(() => null), all = me && me.ok && me.result.can_read_all_group_messages
+        let hist = ''
+        try { const h = env.STATS && await env.STATS.prepare('SELECT COUNT(*) n, COUNT(DISTINCT chat) c FROM gmsg').first(); if (h) hist = `\n🗂 تاریخچه‌ی ذخیره‌شده: ${(+h.n).toLocaleString('fa-IR')} پیام از ${(+h.c).toLocaleString('fa-IR')} چت` } catch (e) {}
+        await say(env, chat, `👁 دیدن همه‌ی پیام‌های گروه: ${all ? '✅ روشن (Privacy خاموش است)' : '⬜️ نه — در BotFather: /setprivacy ← @v2fallbot ← Disable، بعد ربات را یک بار از گروه بیرون و دوباره اضافه کن'}${hist}\n\n🧪 کلیدهای هوش مصنوعی:\n${keys}\n${env.AI ? '✅' : '⬜️'} Workers AI\n\n🖼 آخرین خطای خواندن عکس:\n${v ? v.slice(0, 2500) : 'خطایی ثبت نشده'}\n\n🔁 بررسی دوباره:\n${jl || 'خطایی ثبت نشده'}\n\n🪄 آخرین خطای ادیت عکس:\n${ed ? ed.slice(0, 1500) : 'خطایی ثبت نشده'}`)
         return new Response('ok')
       }
       if (/^\/groups\b/.test(text)) { // every group the bot is in, with members, questions and last activity
@@ -764,8 +773,8 @@ export async function onRequestPost(ctx) {
         await Promise.all(on.slice(0, 40).map(async g => { const r = await tg(env, 'getChatMemberCount', { chat_id: g.id }).catch(() => null); if (r && r.ok) g.n = r.result; else if (r && !r.ok && /not found|kicked|forbidden/i.test(r.description || '')) g.gone = 1 }))
         const live = on.filter(g => !g.gone).sort((a, b) => (b.n || 0) - (a.n || 0))
         const fa = n => Number(n || 0).toLocaleString('fa-IR'), ago = t => { if (!t) return '—'; const m = Math.floor((Date.now() / 1000 - t) / 60); return m < 60 ? fa(m) + ' دقیقه پیش' : m < 1440 ? fa(Math.floor(m / 60)) + ' ساعت پیش' : fa(Math.floor(m / 1440)) + ' روز پیش' }
-        const lines = live.map((g, i) => `${fa(i + 1)}. ${g.t || g.id}${g.u ? ' (@' + g.u + ')' : ''}\n   👥 ${fa(g.n)} · ❓ ${fa(g.q)} سؤال · ${g.role === 'administrator' ? '🛡 ادمین · ' : g.role ? '👤 عضو · ' : ''}آخرین پیام ${ago(g.at)}`)
-        const head = `📊 ربات در ${fa(live.length)} گروه است · 👥 ${fa(live.reduce((a, g) => a + (g.n || 0), 0))} نفر · ❓ ${fa(live.reduce((a, g) => a + (g.q || 0), 0))} سؤال جواب داده`
+        const lines = live.map((g, i) => `${fa(i + 1)}. ${g.u ? '🌐' : '🔒'} ${g.t || g.id}${g.u ? ' (@' + g.u + ')' : ' (خصوصی)'}\n   👥 ${fa(g.n)} · ❓ ${fa(g.q)} سؤال · ${g.role === 'administrator' ? '🛡 ادمین · ' : g.role ? '👤 عضو · ' : ''}آخرین پیام ${ago(g.at)}`)
+        const head = `📊 ربات در ${fa(live.length)} گروه است (🌐 ${fa(live.filter(g => g.u).length)} عمومی · 🔒 ${fa(live.filter(g => !g.u).length)} خصوصی) · 👥 ${fa(live.reduce((a, g) => a + (g.n || 0), 0))} نفر · ❓ ${fa(live.reduce((a, g) => a + (g.q || 0), 0))} سؤال جواب داده`
         let out = head + '\n\n' + (lines.join('\n') || 'هنوز در هیچ گروهی نیست (یا از بعد از این آپدیت پیامی در گروه‌ها نیامده).') + (off.length ? `\n\n➖ بیرون آمده: ${off.map(g => g.t || g.id).slice(0, 10).join('، ')}` : '')
         for (let i = 0; i < out.length; i += 3900) await say(env, chat, out.slice(i, i + 3900))
         return new Response('ok')
@@ -834,13 +843,13 @@ export async function onRequestPost(ctx) {
         : '🔒 برای حفظ حریم خصوصی، ربات لینک کانفیگ یا اشتراک نمی‌گیرد (این یکی هم ذخیره یا فرستاده نشد). برای تست کانفیگ، در برنامهٔ V2Fall «تست پینگ» بزن؛ روی اینترنت خودت تستش می‌کند.', BACK, lang);
       return new Response('ok');
     }
-    if (cmd === 'memory' || cmd === 'forget') { if (cmd === 'forget') { await factsForget(env, chat, text.replace(/^\/forget\s*/, '')); await say(env, chat, '🧹 پاک شد.') } else { const f = await factsGet(env, chat); await say(env, chat, f.length ? '🧠 ' + f.map(x => '• ' + x).join('\n').slice(0, 3800) : '🧠 هنوز چیزی یادم نمانده.') } return new Response('ok') }
+    if (cmd === 'memory' || cmd === 'forget') { if (cmd === 'forget') { await factsForget(env, chat, text.replace(/^\/forget\s*/, '')); await say(env, chat, '🧹 پاک شد.') } else { const f = await factsGet(env, chat); await say(env, chat, f.length ? '🧠 ' + f.map(x => '• ' + factShow(x)).join('\n').slice(0, 3800) : '🧠 هنوز چیزی یادم نمانده.') } return new Response('ok') }
     if (cmd) { await menu(chat); return new Response('ok'); }
     // a person who asked for support (the menu button or words like «پشتیبانی») reaches the admin as before;
     // everything else is answered by the assistant, with a button to hand it to a human
     const toHuman = (await kv.get('sup:w:' + chat)) || /^(پشتیبانی|ادمین|اپراتور انسانی|support|admin)(\s|$|[.!؟?])|(با|به) (ادمین|پشتیبانی|پشتیبان|آدم|انسان)|human|real person/i.test(text)
     if (toHuman) await kv.delete('sup:w:' + chat)
-    if (!toHuman && REMEMBER.test(text)) { await factAdd(env, chat, '', text); await say(env, chat, /[\u0600-\u06ff]/.test(text) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') }
+    if (!toHuman && REMEMBER.test(text)) { await factAdd(env, chat, (m.from && m.from.first_name) || '', text, chat); await say(env, chat, /[\u0600-\u06ff]/.test(text) ? '✅ یادم می‌ماند.' : '✅ I will remember that.'); return new Response('ok') }
     const askAI = !toHuman && (text || m.photo || m.voice || m.audio || (m.document && mediaOf(m)))
     if (askAI) {
       const who = [m.from && m.from.first_name].filter(Boolean).join(' ')
@@ -850,9 +859,9 @@ export async function onRequestPost(ctx) {
         const a = await groupAnswer(env, { chat, user: chat, who, text, replyText: rq && rq.from && rq.from.is_bot ? (rq.text || '') : '', media: mediaOf(m), quoted: rq && !(rq.from && rq.from.is_bot) ? (rq.text || rq.caption || '') : '' })
         if (!a) return
         const d = { chat, replyTo: m.message_id, human: admin && !isAdmin ? m.message_id : 0, en: isEn(lang) }
-        await memAdd(chat, who, text)
+        await memAdd(chat, who, text || (m.photo ? '[عکس]' : m.voice ? '[پیام صوتی]' : '[فایل]'), false, env, chat)
         d.origin = new URL(ctx.request.url).origin
-        await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true)
+        await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, who)
         await factsLearn(env, chat).catch(() => {})
       })())
       return new Response('ok')
