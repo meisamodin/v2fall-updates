@@ -65,7 +65,7 @@ function proView(s, pre = 'gx:p:') {
   const p = Object.assign({}, P(s)), on = v => v ? '✅' : '⬜️'
   p.lvlmsg = p.lvlmsg !== false // announcing a new level is on unless turned off
   const text = `⚙️ <b>امکانات حرفه‌ای گروه</b>\n\n` + Object.entries(PRO).map(([k, l]) => `${on(p[k])} ${l}`).join('\n') +
-    `\n\n📢 جوین اجباری: ${p.fj ? esc(p.fj) : '— (/forcejoin @کانال)'}\n🛂 درخواست عضویت: ${{ cap: 'کپچا', q: 'سؤال' }[p.jr] || 'خاموش (/joinrequests cap|q)'}\n🌐 فدراسیون: ${p.fed ? '✅' : '— (/joinfed)'}\n\nراهنما: /help ← «امکانات حرفه‌ای»`
+    `\n\n📢 جوین اجباری: ${p.fj ? esc(p.fj) : 'خاموش — بنویس <code>/forcejoin @کانال</code>'}\n🛂 درخواست عضویت: ${{ cap: 'کپچا', q: 'سؤال' }[p.jr] || 'خاموش — بنویس <code>/joinrequests cap</code> یا <code>q</code>'}\n🌐 فدراسیون: ${p.fed ? '✅' : 'ندارد — در پی‌وی ربات <code>/newfed اسم</code> بزن، بعد اینجا <code>/joinfed شناسه</code>'}\n\n📖 راهنمای کامل: /help`
   const ks = Object.keys(PRO), rows = []
   for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B(on(p[k]) + ' ' + PRO[k].split(' ').slice(1).join(' '), pre + k, p[k] ? 'success' : undefined)))
   rows.push([B('🛡 پنل مدیریت', pre.startsWith('gx:p:') ? 'gh:help' : 'gx:np')])
@@ -251,7 +251,7 @@ export async function proCmd(ctx, m, cmd, arg) {
     case 'joinq': { const qs = arg.split(/\n|\|/).map(x => x.trim()).filter(Boolean).slice(0, 5); s.pro.jq = qs; await ghSave(env, chat, s); await say(env, chat, qs.length ? '🛂 سؤال‌های عضویت:\n' + qs.map((q, i) => `${fa(i + 1)}. ${esc(q)}`).join('\n') : 'مثال (هر سؤال در یک خط یا با |):\n/joinq از کجا ما را پیدا کردی؟ | چه اپراتوری داری؟'); return true }
     case 'joinfed': {
       const d = await db(env), f = await d.prepare('SELECT * FROM feds WHERE id = ?').bind(arg).first()
-      if (!f) { await say(env, chat, 'شناسه‌ی فدراسیون درست نیست.'); return true }
+      if (!f) { await say(env, chat, arg ? '🌐 این شناسه‌ی فدراسیون پیدا نشد.' : '🌐 <b>فدراسیون</b>: یک بن، در همه‌ی گروه‌هایت.\n\n۱. در پی‌وی ربات بزن: <code>/newfed اسم دلخواه</code>\n۲. شناسه‌ای که می‌دهد را اینجا بزن: <code>/joinfed شناسه</code>\n۳. از آن به بعد روی پیام هر کس ریپلای کنی <code>/fban</code>، از همه‌ی گروه‌های فدراسیون بن می‌شود.', [[U('🌐 ساختن فدراسیون در پی‌وی', BOT + '?start=newfed', 'primary')]]); return true }
       const fa_ = await d.prepare('SELECT 1 FROM fed_admins WHERE fed = ? AND uid = ?').bind(f.id, u.id).first()
       if (f.owner !== u.id && !fa_) { await say(env, chat, 'فقط صاحب فدراسیون یا ادمین‌هایش می‌توانند گروه اضافه کنند.'); return true }
       await d.prepare('INSERT OR REPLACE INTO fed_chats (chat, fed, title) VALUES (?, ?, ?)').bind(chat, f.id, (m.chat.title || '').slice(0, 60)).run()

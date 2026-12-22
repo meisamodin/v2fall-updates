@@ -754,6 +754,7 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (qc === 'addq' || /^\/start\s+addq\b/.test(qt)) { await addqStart(gctx, m.chat.id, m.from.id); return new Response('ok'); }
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
+      if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (['mygroups', 'newfed', 'fedinfo'].includes(qc)) { await proCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (await proPrivate(gctx, m)) return new Response('ok');
       if (await addqText(gctx, m)) return new Response('ok');
