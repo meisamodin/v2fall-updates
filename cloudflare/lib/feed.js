@@ -4,6 +4,20 @@
 // Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
 import { runChain } from './llm.js'
 
+// the feed's own state lives in D1 (table feedkv), not in KV: the feed writes on every run, and KV allows only so many
+// writes a day (when they run out, every KV write in the bot fails). KV stays the fallback when there is no D1.
+let FT = false
+function FS(env) {
+  const d = env.STATS
+  if (!d || !d.prepare) return env.CODES
+  const ready = async () => { if (!FT) { await d.prepare('CREATE TABLE IF NOT EXISTS feedkv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)').run(); FT = true } }
+  return {
+    get: async k => { await ready(); const r = await d.prepare('SELECT v, exp FROM feedkv WHERE k = ?').bind(k).first(); if (!r) { const old = k === 'feed:cfg' ? await env.CODES.get(k).catch(() => null) : null; return old } return r.exp && r.exp < Date.now() ? null : r.v },
+    put: async (k, v, o) => { await ready(); await d.prepare('INSERT INTO feedkv (k, v, exp) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, exp = excluded.exp').bind(k, String(v), o && o.expirationTtl ? Date.now() + o.expirationTtl * 1000 : 0).run() },
+    delete: async k => { await ready(); await d.prepare('DELETE FROM feedkv WHERE k = ?').bind(k).run() },
+  }
+}
+
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const fa = n => Number(n).toLocaleString('fa-IR')
 async function call(env, method, body) {
@@ -11,8 +25,8 @@ async function call(env, method, body) {
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
 const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true }
-async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await env.CODES.get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
-const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
+async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
+const cfgSave = (env, c) => FS(env).put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
 // what a channel is about, from its recent posts: the AI picks one topic; words decide when no AI answers
 const TOPIC_WORDS = { sport: /فوتبال|لیگ|گل |بازیکن|مربی|پرسپولیس|استقلال|والیبال|جام|ورزش|رئال|بارسا/g, price: /دلار|طلا|سکه|قیمت|بورس|تتر|بیت ?کوین|ارز|بازار/g, tech: /گوشی|آیفون|اندروید|هوش مصنوعی|اپل|سامسونگ|تکنولوژی|لپ ?تاپ|ویندوز|اپلیکیشن/g, music: /آهنگ|موزیک|موسیقی|خواننده|آلبوم|ترانه|کنسرت/g, edu: /آموزش|یادگیری|نکته|درس|زبان انگلیسی|مهارت|ترفند|کنکور/g, fun: /😂|🤣|طنز|خنده|جوک|میم|فان/g, game: /بازی|گیم|پلی ?استیشن|ایکس ?باکس|pubg|کالاف|استیم/gi, film: /فیلم|سریال|سینما|بازیگر|نتفلیکس|مارول|دی ?سی/g }
@@ -119,7 +133,7 @@ async function rewrite(env, src, p) {
 // Tehran's date and hour (UTC+3:30)
 const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { day: d.toISOString().slice(0, 10), h: d.getUTCHours() } }
 async function publish(env, c, text, ph) {
-  try { const k = 'feed:day:' + teh().day, l = JSON.parse(await env.CODES.get(k) || '[]'); l.push(text.slice(0, 400)); await env.CODES.put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
+  try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
   const body = text + (c.sign ? '\n\n' + c.sign : '')
   if (ph) { const r = await call(env, 'sendPhoto', { chat_id: c.to, photo: ph, caption: body.slice(0, 1024) }); if (r && r.ok) return r }
   return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
@@ -128,14 +142,14 @@ async function publish(env, c, text, ph) {
 // «خبرهای امروز»: at 21:00 Tehran, one post that sums up what the feed published today (owner's choice, /feed digest on)
 async function digest(env, c, force) {
   const t = teh(), flag = 'feed:dg:' + t.day
-  if (!force && (t.h !== 21 || await env.CODES.get(flag))) return false
-  const l = JSON.parse(await env.CODES.get('feed:day:' + t.day) || '[]')
-  if (l.length < 3) { if (!force) await env.CODES.put(flag, '1', { expirationTtl: 2 * 86400 }); return false }
+  if (!force && (t.h !== 21 || await FS(env).get(flag))) return false
+  const l = JSON.parse(await FS(env).get('feed:day:' + t.day) || '[]')
+  if (l.length < 3) { if (!force) await FS(env).put(flag, '1', { expirationTtl: 2 * 86400 }); return false }
   let out = ''
   const r = await runChain(env, 'You edit a Persian Telegram channel. Below are today\'s posts. Write «خبرهای امروز» as 5-8 short Persian bullet lines, each starting with a fitting emoji, the most important first; keep facts and numbers exactly; no sources, channel names, links or opinion; nothing political against Iran\'s government, nothing sexual. Output only the lines.', [{ role: 'user', content: l.join('\n---\n').slice(0, 6000) }], { budget: 20000, maxTokens: 600 }).catch(() => null)
   out = String(r && r.answer || '').replace(/\*\*/g, '').trim()
   if (!out || /^SKIP/i.test(out)) out = l.slice(-8).map(x => '▫️ ' + x.replace(/^🔴\s*/, '').split('\n')[0].slice(0, 140)).join('\n')
-  await env.CODES.put(flag, '1', { expirationTtl: 2 * 86400 })
+  await FS(env).put(flag, '1', { expirationTtl: 2 * 86400 })
   const body = '🗞 <b>خبرهای امروز</b>\n\n' + esc(out) + (c.sign ? '\n\n' + esc(c.sign) : '')
   const res = await call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
   return !!(res && res.ok)
@@ -149,7 +163,7 @@ async function seenBefore(env, text) {
   const w = words(text).filter(x => !STOP.has(x)).slice(0, 60)
   if (w.length < 4) return false
   let l = []
-  try { l = JSON.parse(await env.CODES.get('feed:seen') || '[]') } catch (e) {}
+  try { l = JSON.parse(await FS(env).get('feed:seen') || '[]') } catch (e) {}
   for (const o of l) { const set = new Set(o); const both = w.filter(x => set.has(x)).length; if (both / Math.min(w.length, o.length) >= 0.6) return true }
   return false
 }
@@ -157,28 +171,28 @@ async function remember(env, text) {
   const w = words(text).filter(x => !STOP.has(x)).slice(0, 60)
   if (w.length < 4) return
   let l = []
-  try { l = JSON.parse(await env.CODES.get('feed:seen') || '[]') } catch (e) {}
-  l.push(w); await env.CODES.put('feed:seen', JSON.stringify(l.slice(-300)), { expirationTtl: 7 * 86400 })
+  try { l = JSON.parse(await FS(env).get('feed:seen') || '[]') } catch (e) {}
+  l.push(w); await FS(env).put('feed:seen', JSON.stringify(l.slice(-300)), { expirationTtl: 7 * 86400 })
 }
 
 // even spread (/feed gap 12) and quiet hours (/feed quiet 1-7): posts wait in a queue and go out one at a time
-async function queueGet(env) { try { return JSON.parse(await env.CODES.get('feed:queue') || '[]') } catch (e) { return [] } }
-async function queuePush(env, x) { const q = await queueGet(env); q.push(x); await env.CODES.put('feed:queue', JSON.stringify(q.slice(-40))) }
+async function queueGet(env) { try { return JSON.parse(await FS(env).get('feed:queue') || '[]') } catch (e) { return [] } }
+async function queuePush(env, x) { const q = await queueGet(env); q.push(x); await FS(env).put('feed:queue', JSON.stringify(q.slice(-40))) }
 const inQuiet = (q, h) => { const m = String(q || '').match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); if (!m) return false; const a = +m[1], b = +m[2]; return a <= b ? h >= a && h < b : h >= a || h < b }
 async function queueTick(env, c) {
   if (!c.gap && !c.quiet) return
   if (inQuiet(c.quiet, teh().h)) return
-  const last = +(await env.CODES.get('feed:qlast')) || 0
+  const last = +(await FS(env).get('feed:qlast')) || 0
   if (Date.now() - last < Math.max(1, c.gap || 1) * 60e3) return
   const q = await queueGet(env); if (!q.length) return
-  const x = q.shift(); await env.CODES.put('feed:queue', JSON.stringify(q)); await env.CODES.put('feed:qlast', String(Date.now()))
+  const x = q.shift(); await FS(env).put('feed:queue', JSON.stringify(q)); await FS(env).put('feed:qlast', String(Date.now()))
   await publish(env, c, x.text, x.ph)
 }
 // Friday 20:00 (Tehran): the owner's channel's week — its most-viewed posts and the hours that did best (from its public page)
 async function weekReport(env, c, force) {
   const t = teh(), d = new Date(Date.now() + 3.5 * 3600e3)
-  if (!force && (d.getUTCDay() !== 5 || t.h !== 20 || await env.CODES.get('feed:wk:' + t.day))) return false
-  if (!force) await env.CODES.put('feed:wk:' + t.day, '1', { expirationTtl: 3 * 86400 })
+  if (!force && (d.getUTCDay() !== 5 || t.h !== 20 || await FS(env).get('feed:wk:' + t.day))) return false
+  if (!force) await FS(env).put('feed:wk:' + t.day, '1', { expirationTtl: 3 * 86400 })
   const name = String(c.to || '').replace(/^@/, ''); if (!/^[A-Za-z]\w{3,}$/.test(name)) return false
   const posts = (await readChannel(name).catch(() => [])).filter(p => p.at && Date.now() - p.at < 7 * 86400e3 && p.views)
   if (posts.length < 3) return false
@@ -193,12 +207,13 @@ async function weekReport(env, c, force) {
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
+  await FS(env).put('cron:last', String(Date.now())).catch(() => {})
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
   if (c.on && c.to) await queueTick(env, c).catch(() => {})
   if (!c.on || !c.to || !c.src.length) return
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
-  let sent = +(await env.CODES.get(sentKey)) || 0
+  let sent = +(await FS(env).get(sentKey)) || 0
   const admin = env.TELEGRAM_ADMIN_ID
   // many channels (a whole folder): read up to 24 per run, in turn, all at once
   const per = Math.min(24, c.src.length), rr = (Math.floor(Date.now() / 60e3) * per) % c.src.length, pick = [] // the turn comes from the clock: no write per run
@@ -208,12 +223,12 @@ export async function feedCron(env) {
     if (i >= 0) { const t = await topicOf(env, pages[i]).catch(() => 'news'); const x = c.src.find(y => y.name === pick[i].name); if (x) { x.topic = t; x.auto = true; await cfgSave(env, c) } } }
   // the new posts worth taking, from every channel read; up to 5 are rewritten at the same time (a background run has
   // about 30 seconds), the rest wait for the next run
-  const lasts = await Promise.all(pick.map(s => env.CODES.get('feed:last:' + s.name).then(v => +v || 0)))
+  const lasts = await Promise.all(pick.map(s => FS(env).get('feed:last:' + s.name).then(v => +v || 0)))
   const done = {}, cand = []
   for (const [si, s] of pick.entries()) {
     const posts = pages[si], last = lasts[si]
     if (!posts.length) continue
-    if (!last) { await env.CODES.put('feed:last:' + s.name, String(Math.max(...posts.map(p => p.id)))); continue } // first look at a channel: start from now, not its history
+    if (!last) { await FS(env).put('feed:last:' + s.name, String(Math.max(...posts.map(p => p.id)))); continue } // first look at a channel: start from now, not its history
     done[s.name] = last
     for (const p of posts.filter(p => p.id > last).sort((a, b) => a.id - b.id).slice(-6)) {
       const pop = c.top && !p.fwd && !whyNot(s, p) ? popular(posts, p) : ''
@@ -233,31 +248,31 @@ export async function feedCron(env) {
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
-      await env.CODES.put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
+      await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
       await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]])
       sent++
     }
   }
-  for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await env.CODES.put('feed:last:' + s.name, String(done[s.name]))
-  await env.CODES.put(sentKey, String(sent), { expirationTtl: 7200 })
+  for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
+  await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
 }
 export async function feedCb(env, c) {
   if (!/^fd:/.test(c.data || '')) return false
   if (String(c.from.id) !== String(env.TELEGRAM_ADMIN_ID || '')) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط صاحب ربات.', show_alert: true }); return true }
   const [, a, k] = c.data.split(':'), cfg = await cfgGet(env)
   if (a === 'f' || a === 'r') { // a forwarded post
-    const f = JSON.parse(await env.CODES.get('feedf:' + k) || 'null')
+    const f = JSON.parse(await FS(env).get('feedf:' + k) || 'null')
     if (!f) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'دیگر نیست.' }); return true }
     await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '⏳' })
     const clean = (OWN(f.from) ? f.t : stripVpn(f.t)).replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
     const text = a === 'f' ? (await rewrite(env, { label: '', name: f.from, hand: 1 }, { text: f.t }) || '') : clean
     if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ منتشر نشد: تبلیغ، سیاسی یا بی‌محتوا تشخیص داده شد. برای انتشار همین متن «📋» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
     const r = await publish(env, cfg, text, f.ph)
-    await env.CODES.delete('feedf:' + k)
+    await FS(env).delete('feedf:' + k)
     await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: r && r.ok ? '✅ در کانال منتشر شد:\n\n' + text.slice(0, 3500) : '❗️ نشد؛ ربات در کانال ادمین است؟' })
     return true
   }
-  let q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null')
+  let q = JSON.parse(await FS(env).get('feedq:' + k) || 'null')
   if (!q && /^[yn]$/.test(a) && c.message && c.message.text && !/منتشر شد|رد شد/.test(JSON.stringify(c.message.reply_markup || ''))) {
     // KV may not have reached this data centre yet: the post is in the message itself (between the title and the sign or the 🔗 line)
     let t = c.message.text.split('\n').slice(1).join('\n').replace(/\n*🔗[^\n]*$/, '').trim()
@@ -268,7 +283,7 @@ export async function feedCb(env, c) {
   await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? '⏳ در حال انتشار…' : '🗑 رد شد' }) // answered at once, so the button never hangs
   let ok = true, why = ''
   if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok); why = (r && r.description) || '' }
-  if (ok) await env.CODES.delete('feedq:' + k) // a failed one can be tried again
+  if (ok) await FS(env).delete('feedq:' + k) // a failed one can be tried again
   if (!ok) await say(env, c.message.chat.id, `❗️ در ${esc(cfg.to || '—')} منتشر نشد.\n${esc(why || 'جوابی از تلگرام نیامد')}\n\nربات باید در کانال ادمین با دسترسی «Post messages» باشد؛ بعد دوباره ✅ را بزن.`)
   await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: ok ? [[{ text: a === 'y' ? '✅ منتشر شد' : '🗑 رد شد', callback_data: 'fd:x' }]] : ((c.message.reply_markup || {}).inline_keyboard || []) } })
   return true
@@ -281,7 +296,7 @@ export async function feedForward(env, m) {
   if (!c.to) return false
   const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : ''
   const o = m.forward_origin, from = (o.chat && o.chat.username) || (o.sender_chat && o.sender_chat.username) || ''
-  await env.CODES.put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
+  await FS(env).put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const ad = AD.test(m.text || m.caption || ''), sx = SEX.test(m.text || m.caption || ''), cp = COPY.test(m.text || m.caption || ''), pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
   await call(env, 'sendMessage', { chat_id: m.chat.id, text: `📰 این پست را در ${c.to} منتشر کنم؟${ad ? '\n⚠️ شبیه تبلیغ است (سایت، پیش‌بینی، لینک).' : ''}${sx ? '\n⚠️ محتوای جنسی یا +۱۸ دارد؛ منتشر نکن.' : ''}${cp ? '\n⚠️ ممکن است کپی‌رایت داشته باشد (فیلم، آهنگ، کتاب، دوره).' : ''}${pol ? '\n⚠️ حرف سیاسی دارد؛ بهتر است منتشر نشود.' : ''}${vpn ? '\n⚠️ درباره‌ی VPN است و از کانال ArvanPing نیست.' : ''}`, reply_parameters: { message_id: m.message_id }, reply_markup: { inline_keyboard: [[{ text: '✍️ بازنویسی و انتشار', callback_data: 'fd:f:' + k, style: 'success' }, { text: '📋 همین متن (بدون اسم و لینک)', callback_data: 'fd:r:' + k }]] } })
   return true
@@ -316,13 +331,13 @@ export async function feedCmd(env, chat, arg) {
     for (let i = 0; i < c.src.length; i += 10) {
       const part = c.src.slice(i, i + 10), got = await Promise.all(part.map(x => readChannel(x.name).catch(() => [])))
       for (const [j, x] of part.entries()) {
-        const ps = got[j], last = +(await env.CODES.get('feed:last:' + x.name)) || 0
+        const ps = got[j], last = +(await FS(env).get('feed:last:' + x.name)) || 0
         if (!ps.length) { lines.push(`❗️ @${esc(x.name)}: خوانده نشد`); continue }
         const fresh = ps.filter(q => q.id > last), tail = ps.slice(-5).map(q => whyNot(x, q) || '✅')
         lines.push(`${last ? '•' : '⏳'} @${esc(x.name)} (${esc(TOPIC[x.topic] || x.topic)}): ${last ? `${fa(fresh.length)} پست تازه` : 'هنوز نقطه‌ی شروع ثبت نشده'} · ۵ پست آخر: ${tail.join('، ')}`)
       }
     }
-    const lastRun = +(await env.CODES.get('cron:last')) || 0
+    const lastRun = +(await FS(env).get('cron:last')) || 0
     await say(env, chat, `🔍 <b>وضعیت فید</b>\n${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · مقصد ${esc(c.to || '—')}\nآخرین اجرای تایمر: ${lastRun ? fa(Math.round((Date.now() - lastRun) / 60000)) + ' دقیقه پیش' : 'هنوز نه'}\n\n${lines.join('\n') || 'منبعی نیست'}`.slice(0, 4000))
     return
   }
