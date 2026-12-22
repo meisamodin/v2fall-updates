@@ -60,7 +60,7 @@ const tday = () => new Date(now() + 3.5 * 3600e3).toISOString().slice(0, 10)
 const thour = () => new Date(now() + 3.5 * 3600e3).getUTCHours()
 
 // ================= the switches (/pro) =================
-const PRO = { ai: '🧠 مدیریت هوش مصنوعی', imp: '🎭 ضد جعل هویت ادمین', lvl: '⭐ سطح و رتبه', lvlmsg: '🎊 اعلام سطح تازه', anon: '📮 صندوق ناشناس', bday: '🎂 تولدها', vk: '🗳 رأی سکوت', tr: '🌍 ترجمه‌ی خودکار', stt: '📝 متن ویس', learn: '🧬 یادگیری گروه' }
+const PRO = { ai: '🧠 مدیریت هوش مصنوعی', imp: '🎭 ضد جعل هویت ادمین', lvl: '⭐ سطح و رتبه', lvlmsg: '🎊 اعلام سطح تازه', anon: '📮 صندوق ناشناس', bday: '🎂 تولدها', vk: '🗳 رأی سکوت', tr: '🌍 ترجمه‌ی خودکار', stt: '📝 متن ویس', learn: '🧬 یادگیری گروه', karma: '🙏 امتیاز تشکر', react: '❤️ ری‌اکشن خودکار', net: '🕸 شبکه‌ی ضد اسپم V2Fall' }
 function proView(s, pre = 'gx:p:') {
   const p = Object.assign({}, P(s)), on = v => v ? '✅' : '⬜️'
   p.lvlmsg = p.lvlmsg !== false // announcing a new level is on unless turned off
@@ -634,15 +634,20 @@ export async function proPrivate(ctx, m) {
 }
 
 // ================= the cron (every 5 minutes): schedules, giveaways, birthdays =================
+export { db as proDb }
 export async function proCron(ctx) {
   const { env } = ctx, d = await db(env)
   if (!d) return
   const t = now()
   const due = (await d.prepare('SELECT * FROM sched WHERE next <= ? LIMIT 40').bind(t).all()).results || []
   for (const x of due) {
-    const next = x.kind === 'd' ? x.next + Math.ceil((t - x.next + 1) / 86400e3) * 86400e3 : t + x.every * 60e3
-    await d.prepare('UPDATE sched SET next = ? WHERE id = ?').bind(next, x.id).run()
-    const r = await sendStored(env, x.chat, JSON.parse(x.body))
+    if (x.kind === 'o') await d.prepare('DELETE FROM sched WHERE id = ?').bind(x.id).run() // once (voice chat reminders)
+    else {
+      const next = x.kind === 'd' ? x.next + Math.ceil((t - x.next + 1) / 86400e3) * 86400e3 : t + x.every * 60e3
+      await d.prepare('UPDATE sched SET next = ? WHERE id = ?').bind(next, x.id).run()
+    }
+    const b = JSON.parse(x.body)
+    const r = b.k === 'html' ? await say(env, x.chat, b.t) : await sendStored(env, x.chat, b)
     if (r && !r.ok && /chat not found|kicked|blocked|not a member/i.test(r.description || '')) await d.prepare('DELETE FROM sched WHERE id = ?').bind(x.id).run()
   }
   const gws = (await d.prepare('SELECT id FROM gaw WHERE done = 0 AND ends <= ? LIMIT 20').bind(t).all()).results || []

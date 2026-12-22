@@ -487,7 +487,7 @@ export async function isAdmin(env, chat, uid) {
   try { const h = await caches.default.match(k); if (h) return (await h.text()) === '1' } catch (e) {}
   const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChatMember?chat_id=${chat}&user_id=${uid}`)).json().catch(() => ({}))
   const ok = !!(r && r.ok && /^(administrator|creator)$/.test(r.result.status))
-  try { await caches.default.put(k, new Response(ok ? '1' : '0', { headers: { 'Cache-Control': 'max-age=1800' } })) } catch (e) {}
+  try { await caches.default.put(k, new Response(ok ? '1' : '0', { headers: { 'Cache-Control': 'max-age=' + (ok ? 1800 : 60) } })) } catch (e) {} // a new admin must not wait half an hour
   return ok
 }
 
