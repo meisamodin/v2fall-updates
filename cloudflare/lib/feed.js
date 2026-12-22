@@ -96,6 +96,10 @@ const COPY = /(دانلود (فیلم|سریال|آهنگ|موزیک|کتاب|ا
 // a post rewritten in our words with the source named; '' when it is an ad, too short or not news
 // the channel's own name and signature lines out of a post: its title (and each part of «هات نیوز | فوری»), its
 // username, short «📣 name» lines at the end, «منبع: …», «به گزارش …»
+const AGENCY = '(?:رویترز|خبرگزاری\\s+[^\\s،,:]+|فارس[‌ ]?نیوز|فارس|تسنیم[‌ ]?نیوز|تسنیم|ایسنا|ایرنا|ایلنا|مهر|بی[‌ ]?بی[‌ ]?سی|ایران[‌ ]?اینترنشنال|اینترنشنال|آکسیوس|پولیتیکو|سی[‌ ]?ان[‌ ]?ان|الجزیره|العربیه|آسوشیتدپرس|آسوشیتد\\s+پرس|خبرگزاری فرانسه|فاکس[‌ ]?نیوز|نیویورک[‌ ]?تایمز|وال[‌ ]?استریت[‌ ]?ژورنال|واشنگتن[‌ ]?پست|بلومبرگ|سی[‌ ]?ان[‌ ]?بی[‌ ]?سی|اسکای[‌ ]?نیوز|یورونیوز|دیجیاتو|زومیت|ورزش[‌ ]?سه|تابناک|خبرآنلاین|همشهری|انتخاب|جماران|میزان|صدا\\s*و\\s*سیما|شبکه\\s+[^\\s،,:]+)(?![\\p{L}])'
+const AG_HEAD = new RegExp('^([\\p{Extended_Pictographic}\\uFE0F\\s]*)' + AGENCY + '\\s*(?:به نقل از[^،:]{0,30})?\\s*(?:اعلام کرد|گزارش داد|نوشت|مدعی شد|خبر داد|گزارش کرد)?\\s*(?:که\\s*)?[:：،]?\\s*', 'u')
+const AG_MID = new RegExp('(?:به گزارش|به نقل از|طبق گزارش|بنا بر گزارش)\\s+' + AGENCY + '[^،,:\\n]{0,25}[،,:]\\s*', 'gu')
+const noAgency = t => String(t || '').split('\n').map(l => l.replace(AG_HEAD, '$1').replace(AG_MID, '')).join('\n')
 function unsign(text, src, p) {
   const names = [p.title, src.label, src.name].filter(Boolean).flatMap(x => [x, ...String(x).split(/\s*[|｜•·\-–—:]\s*/)]).map(x => x.replace(/[^\p{L}\p{N}\s]/gu, '').trim()).filter(x => x.length >= 4 && !/^(فوری|خبر|اخبار|خبری|news|رسمی|کانال|تلگرام|official|channel|ایران|iran|آنلاین|online|جدید)$/i.test(x))
   const esc2 = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -146,22 +150,45 @@ async function rewrite(env, src, p) {
   const r = await Promise.race([runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 12000))])
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
-  if (a) { const o = unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p); return o.length >= 15 ? o.slice(0, 900) : '' }
-  return '🔴 ' + t.replace(/^[🔴🟥❗️‼️⚡️\s]+/u, '').split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
+  if (a) { const o = noAgency(unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p)); return o.length >= 15 ? o.slice(0, 900) : '' }
+  return '🔴 ' + noAgency(t).replace(/^[🔴🟥❗️‼️⚡️\s]+/u, '').split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
 // Tehran's date and hour (UTC+3:30)
 const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { day: d.toISOString().slice(0, 10), h: d.getUTCHours() } }
+// a picture or clip from the channels' web page: Telegram often cannot fetch those CDN addresses itself, so the bot
+// downloads it and uploads the file (photos up to 10 MB, clips up to 45 MB); a file id is sent as it is
+async function grab(u, max) {
+  if (!/^https?:/.test(u)) return null
+  try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://t.me/' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) return null
+    const n = +(r.headers.get('content-length') || 0); if (n > max) return null
+    const b = await r.arrayBuffer(); return b.byteLength > max ? null : new Blob([b], { type: r.headers.get('content-type') || '' }) } catch (e) { return null }
+}
+async function upload(env, method, form) {
+  try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form }); return await r.json() } catch (e) { return {} }
+}
+const kindOf = t => t === 'video' ? 'video' : t === 'animation' ? 'animation' : 'photo'
+async function sendOne(env, chat, x, caption) {
+  const k = kindOf(x.t), method = 'send' + k[0].toUpperCase() + k.slice(1)
+  const blob = await grab(x.u, k === 'photo' ? 10e6 : 45e6)
+  if (blob) { const f = new FormData(); f.append('chat_id', String(chat)); if (caption) f.append('caption', caption); if (k === 'video') f.append('supports_streaming', 'true'); f.append(k, blob, k === 'photo' ? 'p.jpg' : k === 'video' ? 'v.mp4' : 'a.mp4'); const r = await upload(env, method, f); if (r && r.ok) return r }
+  return call(env, method, Object.assign({ chat_id: chat, caption: caption || undefined }, { [k]: x.u }))
+}
+async function sendGroup(env, chat, L, caption) {
+  const f = new FormData(), media = []; let i = 0
+  for (const x of L.slice(0, 10)) { const k = kindOf(x.t) === 'video' ? 'video' : 'photo', blob = await grab(x.u, k === 'photo' ? 10e6 : 45e6); const it = { type: k, media: x.u }; if (blob) { const n = 'f' + i++; f.append(n, blob, n + (k === 'photo' ? '.jpg' : '.mp4')); it.media = 'attach://' + n } if (!media.length && caption) it.caption = caption; media.push(it) }
+  f.append('chat_id', String(chat)); f.append('media', JSON.stringify(media))
+  const r = await upload(env, 'sendMediaGroup', f); if (r && r.ok) return { ok: true, result: (r.result || [])[0] }
+  return r
+}
 async function publish(env, c, text, ph) {
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
-  const body = text + (c.sign ? '\n\n' + c.sign : '')
-  // ph: a photo (URL or file id), or a list of pictures and clips (an album, a clip)
-  if (Array.isArray(ph) && ph.length) {
-    const cap = body.length <= 1024
-    if (ph.length === 1) { const x = ph[0], r = await call(env, x.t === 'video' ? 'sendVideo' : x.t === 'animation' ? 'sendAnimation' : 'sendPhoto', Object.assign({ chat_id: c.to, caption: cap ? body : undefined, supports_streaming: x.t === 'video' || undefined }, { [x.t === 'video' ? 'video' : x.t === 'animation' ? 'animation' : 'photo']: x.u })); if (r && r.ok) { if (!cap) return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } }); return r } }
-    else { const r = await call(env, 'sendMediaGroup', { chat_id: c.to, media: ph.slice(0, 10).map((x, i) => Object.assign({ type: x.t === 'video' ? 'video' : 'photo', media: x.u }, i === 0 && cap ? { caption: body } : {})) }); if (r && r.ok) { if (!cap) return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } }); return { ok: true, result: (r.result || [])[0] } } }
-    const first = ph.find(x => x.t === 'photo'); ph = first ? first.u : '' // a clip that would not go: the picture, or the text alone
+  const body = text + (c.sign ? '\n\n' + c.sign : ''), cap = body.length <= 1024
+  const L = Array.isArray(ph) ? ph : ph ? [{ t: 'photo', u: ph }] : []
+  // ph: a photo (URL or file id), or a list of pictures and clips (an album, a clip); a text too long for a caption goes as its own message after the media
+  if (L.length) {
+    const r = L.length === 1 ? await sendOne(env, c.to, L[0], cap ? body : '') : await sendGroup(env, c.to, L, cap ? body : '')
+    if (r && r.ok) return cap ? r : call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
   }
-  if (ph) { const r = await call(env, 'sendPhoto', { chat_id: c.to, photo: ph, caption: body.slice(0, 1024) }); if (r && r.ok) return r }
   return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
 }
 
@@ -192,6 +219,11 @@ async function seenBefore(env, text) {
   try { l = JSON.parse(await FS(env).get('feed:seen') || '[]') } catch (e) {}
   for (const o of l) { const set = new Set(o); const both = w.filter(x => set.has(x)).length; if (both / Math.min(w.length, o.length) >= 0.6) return true }
   return false
+}
+const overlap = (a, b) => { const A = new Set(words(a).filter(x => !STOP.has(x))), B = words(b).filter(x => !STOP.has(x)); return B.length && A.size ? B.filter(x => A.has(x)).length / Math.min(A.size, B.length) : 0 }
+async function sameStory(env, text, recent) {
+  const r = await Promise.race([runChain(env, 'You check a Persian news channel for repeats. Reply with exactly SAME if the NEW post reports the same news event as any of the RECENT posts (even in other words, from another source, or with a small update), otherwise reply exactly NEW.', [{ role: 'user', content: 'RECENT:\n' + recent.map((x, i) => (i + 1) + '. ' + x).join('\n') + '\n\nNEW:\n' + text.slice(0, 600) }], { budget: 6000, maxTokens: 5 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 9000))])
+  return /^\s*SAME/i.test(String(r && r.answer || ''))
 }
 async function remember(env, text) {
   const w = words(text).filter(x => !STOP.has(x)).slice(0, 60)
@@ -268,10 +300,15 @@ export async function feedCron(env) {
   const take = cand.slice(0, Math.max(0, Math.min(5, c.rate - sent)))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
+  // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
+  let recent = []; try { recent = JSON.parse(await FS(env).get('feed:recent') || 'null') || JSON.parse(await FS(env).get('feed:day:' + teh().day) || '[]').map(x => x.replace(/\s+/g, ' ').slice(0, 220)).slice(-20) } catch (e) {}
+  const same = await Promise.all(texts.map(t => t && recent.length ? sameStory(env, t, recent).catch(() => false) : false))
+  const batch = []
   for (const [i, { s, p }] of take.entries()) {
     const text = texts[i], mark = marks[i]
     if (mark && c.mode === 'auto') p.ph = '' // another channel's name on the picture: the text goes alone
-    if (!text || await seenBefore(env, text)) continue
+    if (!text || same[i] || await seenBefore(env, text) || batch.some(b => overlap(b, text) >= 0.4)) continue
+    batch.push(text); recent.push(text.replace(/\s+/g, ' ').slice(0, 220)); recent = recent.slice(-20); await FS(env).put('feed:recent', JSON.stringify(recent))
     await remember(env, p.text); await remember(env, text)
     if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }); sent++ }
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
