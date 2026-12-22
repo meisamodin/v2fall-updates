@@ -19,7 +19,7 @@ const TOPIC_WORDS = { sport: /فوتبال|لیگ|گل |بازیکن|مربی|پ
 async function topicOf(env, posts) {
   const txt = posts.slice(-12).map(p => p.text).join('\n---\n').slice(0, 3500)
   if (!txt.trim()) return 'news'
-  const r = await runChain(env, `Classify this Telegram channel from its recent posts. Reply with exactly one word from: ${Object.keys(TOPIC).join(', ')}.`, [{ role: 'user', content: txt }], { budget: 4000, maxTokens: 10 }).catch(() => null)
+  const r = await Promise.race([new Promise(res => setTimeout(() => res(null), 8000)), runChain(env, `Classify this Telegram channel from its recent posts. Reply with exactly one word from: ${Object.keys(TOPIC).join(', ')}.`, [{ role: 'user', content: txt }], { budget: 4000, maxTokens: 10 }).catch(() => null)])
   const a = String(r && r.answer || '').toLowerCase().match(/[a-z]+/)
   if (a && TOPIC[a[0]]) return a[0]
   let best = 'news', n = 2
@@ -99,7 +99,7 @@ async function rewrite(env, src, p) {
   const own = OWN(src.name), body = own ? p.text : stripVpn(p.text)
   const t = unsign(body, src, p)
   if (t.length < 40 || p.rep || (!src.hand && (AD.test(body) || promo(src, p))) || POL.test(body) || SEX.test(p.text) || COPY.test(body)) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const r = await Promise.race([runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 12000))])
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (a) { const o = unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p); return o.length >= 15 ? o.slice(0, 900) : '' }
@@ -163,6 +163,7 @@ export async function feedCron(env) {
   for (let i = 0; i < Math.min(8, c.src.length); i++) pick.push(c.src[(rr + i) % c.src.length])
   await env.CODES.put('feed:rr', String((rr + pick.length) % c.src.length))
   const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
+  let tries = 0
   { const i = pick.findIndex((s, j) => !s.auto && s.topic === 'news' && !s.given && pages[j].length) // channels added before topics were detected
     if (i >= 0) { const t = await topicOf(env, pages[i]).catch(() => 'news'); const x = c.src.find(y => y.name === pick[i].name); if (x) { x.topic = t; x.auto = true; await cfgSave(env, c) } } }
   for (const [si, s] of pick.entries()) {
@@ -173,10 +174,12 @@ export async function feedCron(env) {
     const top = Math.max(...posts.map(p => p.id))
     if (!last) { await env.CODES.put(lk, String(top)); continue } // first look at a channel: start from now, not its history
     const fresh = posts.filter(p => p.id > last && !p.fwd).sort((a, b) => a.id - b.id).slice(-3)
-    await env.CODES.put(lk, String(top))
+    let done = last
     for (const p of fresh) {
       if (sent >= c.rate) break
-      if (await seenBefore(env, p.text)) continue // the same story was already taken from another channel
+      if (await seenBefore(env, p.text) || whyNot(s, p)) { done = Math.max(done, p.id); continue } // already taken from another channel, or left out
+      if (++tries > 3) break // the rest waits for the next run (a background run has about 30 seconds)
+      done = Math.max(done, p.id)
       const text = await rewrite(env, s, p)
       if (!text || await seenBefore(env, text)) continue
       await remember(env, p.text); await remember(env, text)
@@ -188,6 +191,7 @@ export async function feedCron(env) {
         sent++
       }
     }
+    if (done > last) await env.CODES.put(lk, String(done))
   }
   await env.CODES.put(sentKey, String(sent), { expirationTtl: 7200 })
 }
