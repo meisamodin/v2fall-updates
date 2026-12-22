@@ -31,12 +31,14 @@ async function readChannel(name) {
   }
   return out
 }
+// politics against the Iranian state is never posted (the owner asked: it would bring trouble to the channel)
+const POL = /(رژیم|جمهوری اسلامی|خامنه[‌ ]?ای|سپاه|بسیج|براندازی|انقلاب ملی|اعتراضات|معترضان|اعتراض|زن زندگی آزادی|سرکوب|زندانی سیاسی|اعدام|شاهزاده|پهلوی|مجاهدین|منافقین|حکومت|دیکتاتور|ولایت|ولی فقیه|آخوند|ملا|تجمع|اعتصاب|مهسا|IRGC|regime|khamenei|protest)/i
 const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|بپیوندید|join|لینک ورود|vpn|فیلترشکن|کانفیگ|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال)/i
 // a post rewritten in our words with the source named; '' when it is an ad, too short or not news
 async function rewrite(env, src, p) {
   const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
-  if (t.length < 40 || AD.test(p.text)) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». If the post is an ad, a promotion, a call to join something, or has no real content, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  if (t.length < 40 || AD.test(p.text) || POL.test(p.text)) return ''
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». If the post is an ad, a promotion, a call to join something, has no real content, or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (a) return a.replace(/\*\*/g, '').slice(0, 900)
@@ -83,13 +85,38 @@ export async function feedCron(env) {
 export async function feedCb(env, c) {
   if (!/^fd:/.test(c.data || '')) return false
   if (String(c.from.id) !== String(env.TELEGRAM_ADMIN_ID || '')) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط صاحب ربات.', show_alert: true }); return true }
-  const [, a, k] = c.data.split(':'), q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null'), cfg = await cfgGet(env)
+  const [, a, k] = c.data.split(':'), cfg = await cfgGet(env)
+  if (a === 'f' || a === 'r') { // a forwarded post
+    const f = JSON.parse(await env.CODES.get('feedf:' + k) || 'null')
+    if (!f) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'دیگر نیست.' }); return true }
+    await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '⏳' })
+    const clean = f.t.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    const text = a === 'f' ? (await rewrite(env, { label: '' }, { text: f.t }) || '') : clean
+    if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ منتشر نشد: تبلیغ، سیاسی یا بی‌محتوا تشخیص داده شد. برای انتشار همین متن «📋» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
+    const r = await publish(env, cfg, text, f.ph)
+    await env.CODES.delete('feedf:' + k)
+    await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: r && r.ok ? '✅ در کانال منتشر شد:\n\n' + text.slice(0, 3500) : '❗️ نشد؛ ربات در کانال ادمین است؟' })
+    return true
+  }
+  const q = JSON.parse(await env.CODES.get('feedq:' + k) || 'null')
   if (!q) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'این پست دیگر نیست.' }); return true }
   await env.CODES.delete('feedq:' + k)
   let ok = true
   if (a === 'y') { const r = await publish(env, cfg, q.text, q.ph); ok = !!(r && r.ok) }
   await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ نشد؛ ربات ادمین کانال است؟') : '🗑 رد شد', show_alert: !ok })
   await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [[{ text: a === 'y' ? (ok ? '✅ منتشر شد' : '❗️ منتشر نشد') : '🗑 رد شد', callback_data: 'fd:x' }]] } })
+  return true
+}
+
+// the owner forwards any post (also from private channels he is in): rewrite it and publish, or publish it as it is
+export async function feedForward(env, m) {
+  if (!m.forward_origin || !(m.text || m.caption)) return false
+  const c = await cfgGet(env)
+  if (!c.to) return false
+  const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : ''
+  await env.CODES.put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph }), { expirationTtl: 86400 })
+  const pol = POL.test(m.text || m.caption || '')
+  await call(env, 'sendMessage', { chat_id: m.chat.id, text: `📰 این پست را در ${c.to} منتشر کنم؟${pol ? '\n⚠️ حرف سیاسی دارد؛ بهتر است منتشر نشود.' : ''}`, reply_parameters: { message_id: m.message_id }, reply_markup: { inline_keyboard: [[{ text: '✍️ بازنویسی و انتشار', callback_data: 'fd:f:' + k, style: 'success' }, { text: '📋 همین متن (بدون اسم و لینک)', callback_data: 'fd:r:' + k }]] } })
   return true
 }
 
