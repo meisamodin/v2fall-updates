@@ -15,7 +15,6 @@ export const MODELS = [
   '@cf/qwen/qwen2.5-coder-32b-instruct',
   '@cf/openai/gpt-oss-20b',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
-  '@cf/google/gemma-3-12b-it',
   '@cf/qwen/qwq-32b',
 ]
 // free tiers that need the owner's own key (each optional; a model a provider no longer has is simply skipped)
@@ -23,7 +22,7 @@ export const PROVIDERS = [
   // paid keys first when the owner adds one (the strongest answers); then the free tiers
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
   // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },

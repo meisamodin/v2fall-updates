@@ -202,24 +202,30 @@ async function seeImage(env, bytes, q) {
   const errs = [], uri = 'data:image/jpeg;base64,' + b64(bytes), clean = t => String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   const jobs = []
   const need = (name, p) => jobs.push(p.then(t => { t = clean(t); if (!t) throw new Error('empty'); return t }).catch(e => { errs.push(name + ': ' + String(e && e.message || e).slice(0, 140)); throw e }))
-  if (env.GEMINI_KEY) for (const m of ['gemini-flash-latest', 'gemini-2.5-flash']) need(m, (async () => {
+  if (env.GEMINI_KEY) for (const m of ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemma-3-27b-it']) need(m, (async () => {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(13000),
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64(bytes) } }, { text: ask }] }] }) })
     if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
     return ((await r.json())?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')
   })())
-  for (const [key, url, model] of [['ZAI_KEY', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.6v-flash'], ['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-4-scout:free'], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'pixtral-12b-latest']]) {
+  for (const [key, url, model, alt] of [['ZAI_KEY', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.6v-flash'], ['GITHUB_MODELS_KEY', 'https://models.github.ai/inference/chat/completions', 'openai/gpt-4.1'], ['GITHUB_MODELS_KEY', 'https://models.github.ai/inference/chat/completions', 'openai/gpt-4o'], ['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'google/gemma-3-27b-it:free', ['google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.2-24b-instruct:free', 'qwen/qwen2.5-vl-72b-instruct:free']], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest']]) {
     if (env[key]) need(model, (async () => {
       const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(13000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
-        body: JSON.stringify({ model, max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
+        body: JSON.stringify({ model, ...(alt ? { models: alt } : {}), max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
       if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
       return (await r.json())?.choices?.[0]?.message?.content
     })())
   }
+  // Workers AI only when every keyed model failed: its free daily quota (10,000 neurons) is small and shared with drawing
+  // and photo editing
+  const keyed = jobs.splice(0)
+  let first = ''
+  if (keyed.length) first = await Promise.race([Promise.any(keyed).catch(() => ''), new Promise(r => setTimeout(() => r(''), 9000))])
+  if (first) { if (errs.length) env.CODES.put('dbg:vision', JSON.stringify({ at: new Date().toISOString(), size: bytes.length, errs }), { expirationTtl: 7 * 86400 }).catch(() => {}); return first }
   if (env.AI) {
     const chat = { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }], max_tokens: 1500 }
-    for (const [m, input] of [['@cf/meta/llama-4-scout-17b-16e-instruct', chat], ['@cf/mistralai/mistral-small-3.1-24b-instruct', chat], ['@cf/google/gemma-3-12b-it', chat], ['@cf/meta/llama-3.2-11b-vision-instruct', { image: Array.from(bytes), prompt: ask, max_tokens: 1200 }]]) {
+    for (const [m, input] of [['@cf/meta/llama-4-scout-17b-16e-instruct', chat], ['@cf/mistralai/mistral-small-3.1-24b-instruct', chat], ['@cf/meta/llama-3.2-11b-vision-instruct', { image: Array.from(bytes), prompt: ask, max_tokens: 1200 }]]) {
       need(m, (async () => {
         let r
         try { r = await env.AI.run(m, input) } catch (e) {
@@ -232,7 +238,7 @@ async function seeImage(env, bytes, q) {
     }
   }
   let t = ''
-  if (jobs.length) t = await Promise.race([Promise.any(jobs).catch(() => ''), new Promise(r => setTimeout(() => r(''), 13000))])
+  if (jobs.length) t = await Promise.race([Promise.any(jobs).catch(() => ''), new Promise(r => setTimeout(() => r(''), 7000))])
   if (!t) { if (!jobs.length) errs.push('no vision model available'); try { await env.CODES.put('dbg:vision', JSON.stringify({ at: new Date().toISOString(), size: bytes.length, errs: errs.length ? errs : ['timed out after 13 s'] }), { expirationTtl: 7 * 86400 }) } catch (e) {} }
   return t
 }
@@ -954,7 +960,7 @@ export async function readDoc(env, media) {
     } catch (e) {}
   }
   if (env.GEMINI_KEY && /pdf/i.test(mime + name) && b.length < 15 << 20) {
-    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash']) {
+    for (const m of ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest']) {
       try {
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
