@@ -14,6 +14,7 @@ import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
+import { whois, nameSeen } from '../lib/ident.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -600,6 +601,7 @@ export async function onRequestPost(ctx) {
         }
         return new Response('ok')
       }
+      if (gf.id && !gf.is_bot) ctx.waitUntil(nameSeen(env, gf).catch(() => {})) // names and usernames seen (ident.js)
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
@@ -655,6 +657,7 @@ export async function onRequestPost(ctx) {
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null
+        if (cmd === 'id' || cmd === 'whois' || (fc && fc[0] === 'id') || (!cmd && /^(استعلام|اطلاعات کامل)$/.test(gt))) { await whois(gctx, gm, cmd ? cm[3] || '' : fc ? fc[1] : ''); return new Response('ok') } // ident.js
         if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
@@ -755,6 +758,7 @@ export async function onRequestPost(ctx) {
       if (qc === 'addq' || /^\/start\s+addq\b/.test(qt)) { await addqStart(gctx, m.chat.id, m.from.id); return new Response('ok'); }
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
+      if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
       if (['mygroups', 'newfed', 'fedinfo'].includes(qc)) { await proCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (await proPrivate(gctx, m)) return new Response('ok');
       if (await addqText(gctx, m)) return new Response('ok');
