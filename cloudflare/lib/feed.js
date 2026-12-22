@@ -59,9 +59,12 @@ async function readChannel(name) {
 const POL = /(رژیم|جمهوری اسلامی|خامنه[‌ ]?ای|سپاه|بسیج|براندازی|انقلاب ملی|اعتراضات|معترضان|اعتراض|زن زندگی آزادی|سرکوب|زندانی سیاسی|اعدام|شاهزاده|پهلوی|مجاهدین|منافقین|حکومت|دیکتاتور|ولایت|ولی فقیه|آخوند|ملا|تجمع|اعتصاب|مهسا|IRGC|regime|khamenei|protest)/i
 const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|کد تخفیف|جوین شو|عضو شو|عضو بشید|بپیوندید|join|لینک ورود|ارز دیجیتال رایگان|airdrop|ایردراپ|سیگنال|پیش[‌ ]?بینی|شرط[‌ ]?بندی|\bbet\b|bet\b|کازینو|casino|بونوس|bonus|اولین شارژ|شارژ حساب|موجودی حساب|ثبت[‌ ]?نام کن|وارد سایت|سایت رسمی|کانال رسمی|اینجا بخون|اینجا ببین|کلیک کن|همین حالا|از دست نده|فرصت محدود|تخفیف|خرید اشتراک|سفارش|ارسال رایگان|درآمد دلاری|کسب درآمد|پولدار شو|لینک در بیو|👇{1,}|[a-z0-9-]+\.(com|net|io|bet|vip|xyz|top|ir|org|me)\b)/i
 // a post that sends readers to another channel or site (cross-promotion) is an ad too
-const promo = (src, p) => (p.text.match(/@\w{4,}/g) || []).some(h => h.slice(1).toLowerCase() !== String(src.name).toLowerCase()) || (p.links || []).some(u => !new RegExp('t\\.me/' + src.name + '(/|$)', 'i').test(u) && !/^#/.test(u))
+const promo = (src, p) => (stripVpn(p.text).match(/@\w{4,}/g) || []).some(h => h.slice(1).toLowerCase() !== String(src.name).toLowerCase()) || (p.links || []).filter(u => !/(proxy|socks)\?/i.test(u)).some(u => !new RegExp('t\\.me/' + src.name + '(/|$)', 'i').test(u) && !/^#/.test(u))
 // VPN talk comes only from the owner's own channel (ArvanPing); from any other channel it is left out
-const VPN = /(vpn|وی ?پی ?ان|فیلتر ?شکن|کانفیگ|config|v2ray|vless|vmess|trojan|shadowsocks|پروکسی|proxy|سرور مجازی|ساب|اشتراک|تونل|tunnel|warp|psiphon|سایفون|تور\b)/i
+const VPN = /(vpn|وی ?پی ?ان|فیلتر ?شکن|کانفیگ|v2ray|vless|vmess|trojan|shadowsocks|hysteria|پروکسی|پروکسى|proxy|mtproto|سرور مجازی|warp|psiphon|سایفون|tg:\/\/(proxy|socks)|t\.me\/(proxy|socks))/i
+// from another channel, only the VPN parts go: each line or sentence that talks about VPNs or proxies (or has a proxy
+// link) is taken out, and the rest (a joke, a piece of news) stays — when nothing worth posting is left, the post goes
+const stripVpn = t => String(t || '').split('\n').map(l => VPN.test(l) ? l.split(/(?<=[.!؟?؛])\s+/).filter(x => !VPN.test(x)).join(' ') : l).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 const OWN = n => /arvanping/i.test(String(n || ''))
 // nothing sexual, and nothing that is someone else's work to copy: films, series, music, books, lyrics, paid courses,
 // «exclusive» material (the owner asked: no copyright trouble, no adult posts)
@@ -80,13 +83,26 @@ function unsign(text, src, p) {
   while (lines.length && lines[lines.length - 1].replace(/[^\p{L}\p{N}]/gu, '').length < 12) lines.pop() // signature lines at the end
   return lines.join('\n').replace(/(به گزارش|به نقل از|منبع:)[^،,:\n]{0,40}[،,:]?\s*/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
+// why a post would be left out (for /feed check), '' when it would be posted
+function whyNot(src, p) {
+  const own = OWN(src.name), body = own ? p.text : stripVpn(p.text), t = unsign(body, src, p)
+  if (p.fwd) return 'فوروارد از جای دیگر'
+  if (p.rep) return 'ریپلای'
+  if (t.length < 40) return own || !VPN.test(p.text) ? 'کوتاه یا بی‌متن' : 'فقط VPN/پروکسی'
+  if (AD.test(body) || promo(src, p)) return 'تبلیغ'
+  if (POL.test(body)) return 'سیاسی'
+  if (SEX.test(p.text)) return '+۱۸'
+  if (COPY.test(body)) return 'کپی‌رایت'
+  return ''
+}
 async function rewrite(env, src, p) {
-  const t = unsign(p.text, src, p)
-  if (t.length < 40 || p.rep || (!src.hand && (AD.test(p.text) || promo(src, p))) || POL.test(p.text) || SEX.test(p.text) || COPY.test(p.text) || (!OWN(src.name) && VPN.test(p.text))) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const own = OWN(src.name), body = own ? p.text : stripVpn(p.text)
+  const t = unsign(body, src, p)
+  if (t.length < 40 || p.rep || (!src.hand && (AD.test(body) || promo(src, p))) || POL.test(body) || SEX.test(p.text) || COPY.test(body)) return ''
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
-  if (a) return unsign(a.replace(/\*\*/g, ''), src, p).slice(0, 900) || ''
+  if (a) { const o = unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p); return o.length >= 15 ? o.slice(0, 900) : '' }
   return '🔴 ' + t.replace(/^[🔴🟥❗️‼️⚡️\s]+/u, '').split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
 // Tehran's date and hour (UTC+3:30)
@@ -183,7 +199,7 @@ export async function feedCb(env, c) {
     const f = JSON.parse(await env.CODES.get('feedf:' + k) || 'null')
     if (!f) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'دیگر نیست.' }); return true }
     await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '⏳' })
-    const clean = f.t.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    const clean = (OWN(f.from) ? f.t : stripVpn(f.t)).replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
     const text = a === 'f' ? (await rewrite(env, { label: '', name: f.from, hand: 1 }, { text: f.t }) || '') : clean
     if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ منتشر نشد: تبلیغ، سیاسی یا بی‌محتوا تشخیص داده شد. برای انتشار همین متن «📋» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
     const r = await publish(env, cfg, text, f.ph)
@@ -238,7 +254,22 @@ export async function feedCmd(env, chat, arg) {
   if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }
   if (sub === 'mode') { c.mode = /auto|خودکار/.test(r) ? 'auto' : 'review'; await cfgSave(env, c); await say(env, chat, c.mode === 'auto' ? '⚡ خودکار: پست‌ها بی‌درنگ در کانال می‌روند.' : '👀 بررسی: هر پست اول با دکمه‌ی ✅ برای تو می‌آید.'); return }
   if (sub === 'rate') { c.rate = Math.max(1, Math.min(30, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 6)); await cfgSave(env, c); await say(env, chat, `⏱ حداکثر ${fa(c.rate)} پست در ساعت.`); return }
+  if (sub === 'check') { // what the bot sees right now in each source channel, and why posts are left out
+    const lines = []
+    for (let i = 0; i < c.src.length; i += 10) {
+      const part = c.src.slice(i, i + 10), got = await Promise.all(part.map(x => readChannel(x.name).catch(() => [])))
+      for (const [j, x] of part.entries()) {
+        const ps = got[j], last = +(await env.CODES.get('feed:last:' + x.name)) || 0
+        if (!ps.length) { lines.push(`❗️ @${esc(x.name)}: خوانده نشد`); continue }
+        const fresh = ps.filter(q => q.id > last), tail = ps.slice(-5).map(q => whyNot(x, q) || '✅')
+        lines.push(`${last ? '•' : '⏳'} @${esc(x.name)} (${esc(TOPIC[x.topic] || x.topic)}): ${last ? `${fa(fresh.length)} پست تازه` : 'هنوز نقطه‌ی شروع ثبت نشده'} · ۵ پست آخر: ${tail.join('، ')}`)
+      }
+    }
+    const lastRun = +(await env.CODES.get('cron:last')) || 0
+    await say(env, chat, `🔍 <b>وضعیت فید</b>\n${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · مقصد ${esc(c.to || '—')}\nآخرین اجرای تایمر: ${lastRun ? fa(Math.round((Date.now() - lastRun) / 60000)) + ' دقیقه پیش' : 'هنوز نه'}\n\n${lines.join('\n') || 'منبعی نیست'}`.slice(0, 4000))
+    return
+  }
   if (sub === 'digest') { if (/now|الان/.test(r)) { const ok = await digest(env, c, true); await say(env, chat, ok ? '🗞 خلاصه منتشر شد.' : '🗞 امروز هنوز کمتر از ۳ پست منتشر شده.'); return } c.digest = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.digest ? '🗞 خلاصه‌ی «خبرهای امروز» هر شب ساعت ۲۱ در کانالت منتشر می‌شود.\nبرای همین الان: <code>/feed digest now</code>' : '🗞 خلاصه‌ی شبانه خاموش شد.'); return }
   if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
-  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed check</code> وضعیت و دلیل رد شدن پست‌ها\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
 }
