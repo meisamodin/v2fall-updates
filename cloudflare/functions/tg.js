@@ -29,6 +29,7 @@ import { modCmd, modCb, modJoin, modMsg, faMod, isStaff, MOD_CMDS } from '../lib
 import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
 import { statsCmd, statsWord, STATS_CMDS } from '../lib/gstats.js';
 import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
+import { aiHelp, aiWord } from '../lib/gai.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -715,6 +716,8 @@ export async function onRequestPost(ctx) {
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await isStaff(env, gch, gf.id, fc[0])) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
+      if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
+        if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
       { const pw2 = !cmd ? playWord(gt.replace(/@v2fallbot/ig, '')) : '' // more games: /flags, «تا حالا»، «دارت»، «میلیونر»، «تابو» (gplay.js)
         if (PLAY_CMDS.includes(cmd) || pw2) { if (await playCmd(gctx, gm, pw2 || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } }
       { const sw = !cmd ? statsWord(gt.replace(/@v2fallbot/ig, '')) : null // group stats: /top15, «تاپ ۱۵ هفته»، «آمار من» (gstats.js)
@@ -820,7 +823,8 @@ export async function onRequestPost(ctx) {
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
-      if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
+      if (await anonPrivate(gctx, m)) return new Response('ok');
+      if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js) // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
       if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)
       if (TOOL_CMDS.includes(qc) || TOOL_WORD.test(qt.trim())) { await toolCmd(gctx, m, TOOL_CMDS.includes(qc) ? qc : 'toolbox', qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(TOOL_WORD, '')); return new Response('ok'); } // the toolbox (gtools.js)
