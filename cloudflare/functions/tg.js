@@ -11,7 +11,7 @@ import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
-import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
+import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
@@ -354,11 +354,19 @@ async function reviewAsk(env, chat, lang) {
 }
 
 const FLOOD = new Map();
+async function selfTick(ctx) {
+  const b = Math.floor(Date.now() / 300e3), k = new Request('https://mem.v2fall.internal/selftick/' + b)
+  if (await caches.default.match(k)) return
+  await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=600' } }))
+  const host = new URL(ctx.request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com' : 'https://multiap-files.pages.dev'
+  await fetch(host + '/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': await tickKey(ctx.env) }, body: '{"cron":1}' })
+}
 export async function onRequestPost(ctx) {
   const { request, env } = ctx;
   if (!env.TELEGRAM_BOT_TOKEN) return new Response('off', { status: 503 });
   if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secretOf(env.TELEGRAM_BOT_TOKEN)) return new Response('no', { status: 403 });
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
+  ctx.waitUntil(selfTick(ctx).catch(() => {})) // the 5-minute timers also run from the bot's own traffic (GitHub's cron is often late)
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
   const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
   if (u.business_connection || u.business_message || u.edited_business_message || u.deleted_business_messages) { await business(gctx, u).catch(e => console.log('biz', e && e.stack)); return new Response('ok'); } // Telegram Business away replies (gmore.js)

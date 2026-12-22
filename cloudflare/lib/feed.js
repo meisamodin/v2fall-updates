@@ -41,6 +41,7 @@ async function readChannel(name) {
   const r = await fetch(`https://t.me/s/${name}`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })
   if (!r.ok) return []
   const h = await r.text(), out = []
+  const title = ((h.match(/tgme_channel_info_header_title[^>]*>(?:<span[^>]*>)?([^<]+)/) || h.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim()
   for (const part of h.split('data-post="').slice(1)) {
     const id = +(part.match(/^[\w]+\/(\d+)"/) || [])[1]
     if (!id) continue
@@ -50,7 +51,7 @@ async function readChannel(name) {
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
     const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
     const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
-    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)) })
+    out.push({ id, text, ph, fwd, rep, links: links.map(x => x.slice(6, -1)), title })
   }
   return out
 }
@@ -67,14 +68,26 @@ const OWN = n => /arvanping/i.test(String(n || ''))
 const SEX = /(سکس|سکسی|پورن|porn|sex\b|xxx|\+18|۱۸\+|18\+|برهنه|عریان|شهوت|نود\b|nude|onlyfans|اوت?لی ?فنز|بدن داغ|جنسی|سینه‌های|کون\b|کص|کیر|خاک بر سر|ممه|hot girl|دختر داغ|صیغه|همخوابی|خودارضایی)/i
 const COPY = /(دانلود (فیلم|سریال|آهنگ|موزیک|کتاب|انیمیشن|بازی)|زیرنویس|دوبله|کیفیت (1080|720|480)|\b(1080p|720p|480p|web-?dl|bluray|x264|x265|hevc)\b|متن (آهنگ|ترانه)|lyrics|pdf کتاب|کتاب صوتی|خلاصه کتاب|دوره (کامل|آموزشی)|پکیج آموزشی|اختصاصی ما|کپی (ممنوع|حرام)|ذکر منبع الزامی|بدون ذکر منبع|©|copyright|کرک ?شده|کرک (ویندوز|بازی|نرم)|crack|لایسنس رایگان|اکانت (نتفلیکس|اسپاتیفای|پریمیوم) رایگان)/i
 // a post rewritten in our words with the source named; '' when it is an ad, too short or not news
+// the channel's own name and signature lines out of a post: its title (and each part of «هات نیوز | فوری»), its
+// username, short «📣 name» lines at the end, «منبع: …», «به گزارش …»
+function unsign(text, src, p) {
+  const names = [p.title, src.label, src.name].filter(Boolean).flatMap(x => [x, ...String(x).split(/\s*[|｜•·\-–—:]\s*/)]).map(x => x.replace(/[^\p{L}\p{N}\s]/gu, '').trim()).filter(x => x.length >= 4 && !/^(فوری|خبر|اخبار|خبری|news|رسمی|کانال|تلگرام|official|channel|ایران|iran|آنلاین|online|جدید)$/i.test(x))
+  const esc2 = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  let t = String(text || '').replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ')
+  for (const n of names) t = t.replace(new RegExp(esc2(n), 'gi'), ' ')
+  let lines = t.split('\n').map(l => l.trim())
+  lines = lines.filter(l => !/^(منبع|source|کانال|channel|join|عضویت|🆔|👇)/i.test(l.replace(/^[^\p{L}]+/u, '')))
+  while (lines.length && lines[lines.length - 1].replace(/[^\p{L}\p{N}]/gu, '').length < 12) lines.pop() // signature lines at the end
+  return lines.join('\n').replace(/(به گزارش|به نقل از|منبع:)[^،,:\n]{0,40}[،,:]?\s*/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+}
 async function rewrite(env, src, p) {
-  const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
+  const t = unsign(p.text, src, p)
   if (t.length < 40 || p.rep || (!src.hand && (AD.test(p.text) || promo(src, p))) || POL.test(p.text) || SEX.test(p.text) || COPY.test(p.text) || (!OWN(src.name) && VPN.test(p.text))) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source${p.title ? ` (never write «${p.title}»)` : ''}, and drop phrases like «به گزارش …» or «به نقل از …». The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : 'is about VPNs, filter-breakers, proxies, configs or tunnels, '}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
-  if (a) return a.replace(/\*\*/g, '').slice(0, 900)
-  return '🔴 ' + t.split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
+  if (a) return unsign(a.replace(/\*\*/g, ''), src, p).slice(0, 900) || ''
+  return '🔴 ' + t.replace(/^[🔴🟥❗️‼️⚡️\s]+/u, '').split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
 // Tehran's date and hour (UTC+3:30)
 const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { day: d.toISOString().slice(0, 10), h: d.getUTCHours() } }
@@ -99,6 +112,26 @@ async function digest(env, c, force) {
   const body = '🗞 <b>خبرهای امروز</b>\n\n' + esc(out) + (c.sign ? '\n\n' + esc(c.sign) : '')
   const res = await call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
   return !!(res && res.ok)
+}
+
+// the same story from two channels (or the same post again) goes out once: the words of the last 300 posts are kept,
+// and a new one that shares most of its words with one of them is left out
+const words = t => [...new Set(String(t || '').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\u200c]/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2))]
+const STOP = new Set('برای این که از با به در را تا هم یک های است بود شد کرد شده می‌شود اند ها ای آن و یا اما'.split(' '))
+async function seenBefore(env, text) {
+  const w = words(text).filter(x => !STOP.has(x)).slice(0, 60)
+  if (w.length < 4) return false
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('feed:seen') || '[]') } catch (e) {}
+  for (const o of l) { const set = new Set(o); const both = w.filter(x => set.has(x)).length; if (both / Math.min(w.length, o.length) >= 0.6) return true }
+  return false
+}
+async function remember(env, text) {
+  const w = words(text).filter(x => !STOP.has(x)).slice(0, 60)
+  if (w.length < 4) return
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('feed:seen') || '[]') } catch (e) {}
+  l.push(w); await env.CODES.put('feed:seen', JSON.stringify(l.slice(-300)), { expirationTtl: 7 * 86400 })
 }
 
 // every 5 minutes
@@ -127,8 +160,10 @@ export async function feedCron(env) {
     await env.CODES.put(lk, String(top))
     for (const p of fresh) {
       if (sent >= c.rate) break
+      if (await seenBefore(env, p.text)) continue // the same story was already taken from another channel
       const text = await rewrite(env, s, p)
-      if (!text) continue
+      if (!text || await seenBefore(env, text)) continue
+      await remember(env, p.text); await remember(env, text)
       if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
       else if (admin) {
         const k = Math.random().toString(36).slice(2, 12)

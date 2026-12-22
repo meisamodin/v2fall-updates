@@ -13,7 +13,10 @@ export async function onRequestPost(ctx) {
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
-  if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml): scheduled messages, giveaways, birthdays
+  if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml) or the bot's own traffic (tg.js selfTick): scheduled messages, giveaways, birthdays
+    const last = +(await env.CODES.get('cron:last')) || 0 // one run per ~4 minutes, whoever calls
+    if (Date.now() - last < 240e3) return new Response('ok')
+    await env.CODES.put('cron:last', String(Date.now()))
     await proCron({ env, waitUntil: p => ctx.waitUntil(p) }).catch(e => console.log('cron', e && e.stack))
     ctx.waitUntil(vocabCron(env).catch(e => console.log('vocab', e && e.stack)))
     ctx.waitUntil(leagueCron(env).catch(e => console.log('league', e && e.stack)))
