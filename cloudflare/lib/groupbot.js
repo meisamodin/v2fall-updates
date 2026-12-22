@@ -418,7 +418,7 @@ function memBlock(facts, know, older, uid, who) {
   if (others.length) o += '\n\nOTHER PEOPLE IN THIS CHAT («#id Name: fact» — each line is ONLY about that #id; never give one person\'s nickname, facts or words to someone else; if you are not sure who is who, do not guess):\n' + others.join('\n')
   if (know.length) o += '\n\nWHAT THIS GROUP FOUND OUT BEFORE (fixes that worked, tips, answers members gave — prefer these when they fit, and say who found it when it helps):\n' + know.join('\n')
   if (older.length) o += '\n\nEARLIER MESSAGES IN THIS CHAT THAT MATCH THE QUESTION (older history, with dates; quote who said what correctly):\n' + memText(older, 12, true)
-  return o + '\nNever say you have a memory list or a database; just remember.'
+  return o + '\nNever say you have a memory list or a database; just remember. Never make up a story about the person asking or anyone else (who brought you here, who made you, who is the boss): the V2Fall team made you, and if they ask who added you to this group, say you do not know. Use their name only when it fits, never to invent a role for them.'
 }
 // «what did we say yesterday / this week / about X»
 export const HIST_Q = /(دیروز|پریروز|امروز|این ?هفته|هفته ?(ی|ی ?)?(پیش|قبل)|دیشب|صبح|چند ?روز ?(پیش|اخیر)).{0,25}(چی ?گفت|چی ?گفتیم|چه ?گفت|صحبت|بحث|حرف|خلاصه|گذشت)|(چی ?گفت|چی ?گفتیم|صحبت|بحث|حرف|خلاصه).{0,25}(دیروز|پریروز|امروز|این ?هفته|هفته ?(ی ?)?(پیش|قبل)|دیشب|چند ?روز)|what (did|have) (we|they|people) (talk|say|discuss)|yesterday'?s? (talk|chat)/i
