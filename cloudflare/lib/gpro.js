@@ -7,7 +7,7 @@
 // Timers: /gtick (cron every 5 minutes from GitHub Actions, see bot-cron.yml).
 import { isAdmin, groupAdmins, hearVoice, tgFile } from './groupbot.js'
 import { runChain } from './llm.js'
-import { ghGet, ghSave, act, why, link, warn, onceC, storedFrom, sendStored, notesGet, panel, trust, ACT_FA, rememberAdmin } from './ghelp.js'
+import { ghGet, ghSave, act, why, link, warn, onceC, storedFrom, sendStored, notesGet, panel, trust, ACT_FA, rememberAdmin, netAdd } from './ghelp.js'
 import { load, save, mutate, drop } from './games.js'
 
 const fa = n => Number(n).toLocaleString('fa-IR')
@@ -175,6 +175,7 @@ async function aiMod(ctx, m, s, txt) {
   if (!v.v || v.v === 'ok') return
   await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
   const L = { scam: '💸 کلاهبرداری یا تبلیغ مشکوک', sexual: '🔞 محتوای نامناسب', harass: '🤬 توهین یا تهدید' }
+  if (v.v === 'scam') await netAdd(env, u.id, chat, 'کلاهبرداری')
   if (v.v === 'scam' && t.sc < 20) { await act(env, chat, u.id, 'mute', 86400); await tmp(ctx, chat, `🧠 پیام ${link(u)} پاک شد: ${L[v.v]}. یک روز سکوت شد.`) }
   else await warn(ctx, chat, u, s, L[v.v] + (v.why ? ' — ' + String(v.why).slice(0, 60) : ''))
   if (s.log) await say(env, s.log, `📋 <b>${esc(m.chat.title || '')}</b>\n🧠 ${L[v.v] || v.v}: ${link(u)}\n«${esc(txt.slice(0, 300))}»`)

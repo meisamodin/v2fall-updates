@@ -138,6 +138,19 @@ export async function rememberAdmin(env, uid, chat, title) {
   await env.CODES.put('adg:' + uid, JSON.stringify(l))
 }
 
+// ---- the moderation record (/modstats) and the V2Fall spam network (spammers seen in any group of the bot) ----
+let MT = false
+async function mdb(env) {
+  const d = env.STATS
+  if (!d || !d.prepare) return null
+  if (!MT) { await d.batch([d.prepare('CREATE TABLE IF NOT EXISTS modlog (chat INTEGER, admin INTEGER, an TEXT, act TEXT, t INTEGER)'), d.prepare('CREATE TABLE IF NOT EXISTS spamnet (uid INTEGER, chat INTEGER, why TEXT, t INTEGER, PRIMARY KEY (uid, chat))')]); MT = true }
+  return d
+}
+export async function modRec(env, chat, u, what) { try { const d = await mdb(env); if (d) await d.prepare('INSERT INTO modlog (chat, admin, an, act, t) VALUES (?, ?, ?, ?, ?)').bind(chat, u ? u.id : 0, u ? nm(u) : '🤖 خودکار', what, now()).run() } catch (e) {} }
+export async function netAdd(env, uid, chat, why) { try { const d = await mdb(env); if (d) await d.prepare('INSERT OR REPLACE INTO spamnet (uid, chat, why, t) VALUES (?, ?, ?, ?)').bind(uid, chat, String(why || '').slice(0, 60), now()).run() } catch (e) {} }
+export async function netCount(env, uid, chat) { try { const d = await mdb(env); const r = d && await d.prepare('SELECT COUNT(*) n, GROUP_CONCAT(why, \'، \') w FROM spamnet WHERE uid = ? AND chat != ? AND t > ?').bind(uid, chat, now() - 180 * 864e5).first(); return r || { n: 0 } } catch (e) { return { n: 0 } } }
+export { mdb as modDb }
+
 // ---- trust: how long and how much someone has talked here (the group's message history), minus warnings ----
 export async function trust(env, chat, uid) {
   let n = 0, first = 0
@@ -181,6 +194,7 @@ export async function ghMessage(ctx, m) {
         await act(env, chat, u.id, 'mute', 86400)
         await sayTmp(ctx, chat, `🤖 ${link(u)} تازه آمده بود و اولین کارش لینک یا تبلیغ بود؛ مشکوک به ربات اسپم، یک روز سکوت شد.`, 25000)
         await log(env, s, chat, m.chat.title, `🤖 اسپمر تازه‌وارد: ${link(u)} (<code>${u.id}</code>) — سکوت یک‌روزه`)
+        await netAdd(env, u.id, chat, 'تبلیغ تازه‌وارد'); await modRec(env, chat, null, 'spam')
         return true
       }
     }
@@ -188,7 +202,7 @@ export async function ghMessage(ctx, m) {
       const w = badHit(txt, await badList(env, chat, s))
       if (w) {
         await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
-        await log(env, s, chat, m.chat.title, `🤬 فحش از ${link(u)}: «${esc(txt.slice(0, 200))}»`)
+        await log(env, s, chat, m.chat.title, `🤬 فحش از ${link(u)}: «${esc(txt.slice(0, 200))}»`); await modRec(env, chat, null, 'bad')
         if (s.bad.act === 'warn') await warn(ctx, chat, u, s, 'فحش و حرف زشت')
         else if (s.bad.act === 'mute') { await act(env, chat, u.id, 'mute', 3600); await sayTmp(ctx, chat, `🤬 ${link(u)} حرف زشت زد؛ یک ساعت سکوت شد.`, 25000) }
         else if (await onceC(`bw/${chat}/${u.id}`, 120)) await sayTmp(ctx, chat, `🤬 ${link(u)}، پیامت به‌خاطر حرف زشت پاک شد.`, 20000)
@@ -281,7 +295,7 @@ export async function ghJoin(ctx, m) {
   const people = []
   for (const u of m.new_chat_members) {
     if (u.is_bot) { if (s.locks.bots && !byAdm && !/^v2fallbot$/i.test(u.username || '')) { await act(env, chat, u.id, 'kick'); await sayTmp(ctx, chat, `🤖 افزودن ربات در این گروه قفل است؛ ${esc(u.first_name || 'ربات')} بیرون رفت.`, 20000) } continue }
-    if (g.cas && await casBanned(u.id)) { await act(env, chat, u.id, 'ban'); await sayTmp(ctx, chat, `🛡 ${esc(nm(u))} در فهرست جهانی اسپمرها (CAS) بود و بن شد.`, 25000); await log(env, s, chat, m.chat.title, `🛡 CAS: ${esc(nm(u))} (<code>${u.id}</code>) بن شد`); continue }
+    if (g.cas && await casBanned(u.id)) { await act(env, chat, u.id, 'ban'); await sayTmp(ctx, chat, `🛡 ${esc(nm(u))} در فهرست جهانی اسپمرها (CAS) بود و بن شد.`, 25000); await log(env, s, chat, m.chat.title, `🛡 CAS: ${esc(nm(u))} (<code>${u.id}</code>) بن شد`); await netAdd(env, u.id, chat, 'CAS'); continue }
     if (g.newbie && SPAM_NAME.test(nm(u) + ' ' + (u.username || ''))) { await act(env, chat, u.id, 'kick'); await sayTmp(ctx, chat, `🤖 ${esc(nm(u).slice(0, 20))} با اسم تبلیغاتی آمد و بیرون رفت.`, 20000); await log(env, s, chat, m.chat.title, `🤖 اسم تبلیغاتی: ${esc(nm(u))} (<code>${u.id}</code>) اخراج شد`); continue }
     if (g.newbie) await joinedAt(chat, u.id, true)
     people.push(u)
@@ -408,12 +422,12 @@ export async function ghCmd(ctx, m, cmd, arg) {
     case 'ban': case 'mute': {
       if (!tu) { await need(); return true }
       const sec = parseDur(rest), r = await act(env, chat, tu.id, cmd, sec)
-      if (!why(r)) await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} (<code>${tu.id}</code>)${sec ? ' برای ' + durFa(sec) : ''} — از طرف ${esc(by)}`)
+      if (!why(r)) { await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} (<code>${tu.id}</code>)${sec ? ' برای ' + durFa(sec) : ''} — از طرف ${esc(by)}`); await modRec(env, chat, u, cmd); if (cmd === 'ban' && /اسپم|تبلیغ|spam|scam|کلاهبردار/i.test(rest)) await netAdd(env, tu.id, chat, rest) }
       await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}${sec ? ` برای ${durFa(sec)}` : ''}` + (rest.replace(/^\s*[\d۰-۹]+\s*\S*/, '').trim() ? `\nدلیل: ${esc(rest.replace(/^\s*[\d۰-۹]+\s*\S*/, '').trim())}` : ''), why(r) ? null : [[B(cmd === 'ban' ? '✅ رفع بن' : '🔊 رفع سکوت', `gh:un:${cmd}:${tu.id}`, 'success')]])
       return true
     }
-    case 'unban': case 'unmute': case 'kick': { if (!tu) { await need(); return true }; const r = await act(env, chat, tu.id, cmd); if (!why(r)) await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} — از طرف ${esc(by)}`); await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}`); return true }
-    case 'warn': { if (!tu) { await need(); return true }; if (await isAdmin(env, chat, tu.id)) { await say(env, chat, 'به ادمین‌ها اخطار نمی‌شود 🙂'); return true } await warn(ctx, chat, tu, s, rest, by); return true }
+    case 'unban': case 'unmute': case 'kick': { if (!tu) { await need(); return true }; const r = await act(env, chat, tu.id, cmd); if (!why(r)) { await log(env, s, chat, m.chat.title, `${ACT_FA[cmd]}: ${link(tu)} — از طرف ${esc(by)}`); await modRec(env, chat, u, cmd) } await say(env, chat, why(r) ? `❗️ ${why(r)}` : `${ACT_FA[cmd]}: ${link(tu)}`); return true }
+    case 'warn': { if (!tu) { await need(); return true }; if (await isAdmin(env, chat, tu.id)) { await say(env, chat, 'به ادمین‌ها اخطار نمی‌شود 🙂'); return true } await warn(ctx, chat, tu, s, rest, by); await modRec(env, chat, u, 'warn'); return true }
     case 'unwarn': { if (!tu) { await need(); return true }; const n = await warnAdd(env, chat, tu.id, -1); await say(env, chat, `↩️ یک اخطار ${link(tu)} برداشته شد (${fa(n)} از ${fa(s.warn.max)}).`); return true }
     case 'resetwarns': { if (!tu) { await need(); return true }; await env.CODES.delete(`ghw:${chat}:${tu.id}`); await say(env, chat, `🧽 اخطارهای ${link(tu)} پاک شد.`); return true }
     case 'warns': { if (!tu) { await need(); return true }; await say(env, chat, `⚠️ ${link(tu)}: ${fa(+(await env.CODES.get(`ghw:${chat}:${tu.id}`)) || 0)} اخطار از ${fa(s.warn.max)}`); return true }

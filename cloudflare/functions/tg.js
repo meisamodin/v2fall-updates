@@ -15,6 +15,7 @@ import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../l
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
+import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -419,6 +420,7 @@ export async function onRequestPost(ctx) {
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
       if (await proCb(gctx, c)) return new Response('ok') // pro tools (gpro.js)
+      if (await extraCb(gctx, c)) return new Response('ok') // small group games (gextra.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -591,7 +593,7 @@ export async function onRequestPost(ctx) {
       ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
       if (gm.left_chat_member) { await proLeft(gctx, gm); await ghLeft(gctx, gm); return new Response('ok') }
       // a welcome for new members (deleted after a minute); captcha, custom welcome and the bots lock first (ghelp.js)
-      if (gm.new_chat_members && gm.new_chat_members.length) await proJoin(gctx, gm)
+      if (gm.new_chat_members && gm.new_chat_members.length) { await proJoin(gctx, gm); await extraJoin(gctx, gm) }
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
@@ -605,6 +607,7 @@ export async function onRequestPost(ctx) {
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
+      if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
       // anti-spam (a switch, off unless an admin turns it on)
@@ -658,6 +661,7 @@ export async function onRequestPost(ctx) {
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null
         if (cmd === 'id' || cmd === 'whois' || (fc && fc[0] === 'id') || (!cmd && /^(استعلام|اطلاعات کامل)$/.test(gt))) { await whois(gctx, gm, cmd ? cm[3] || '' : fc ? fc[1] : ''); return new Response('ok') } // ident.js
+        if (EXTRA_CMDS.includes(cmd)) { if (await extraCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
