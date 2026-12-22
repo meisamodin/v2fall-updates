@@ -49,7 +49,7 @@ jobs:
           set -e
           git sparse-checkout add "media/$FILE"
           command -v ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
-          CAPTION=$(python3 -c "import json,os;q=json.load(open('media/shorts-queue.json',encoding='utf-8'));print([x for x in q['items'] if x['file']==os.environ['FILE']][0]['caption'])")
+          CAPTION=$(python3 -c "import json,os;q=json.load(open('media/shorts-queue.json',encoding='utf-8'));x=[x for x in q['items'] if x['file']==os.environ['FILE']][0];print((x.get('caption') or x.get('description') or '')[:1024])")
           w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "media/$FILE")
           h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "media/$FILE")
           d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "media/$FILE" | cut -d. -f1)
