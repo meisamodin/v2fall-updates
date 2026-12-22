@@ -30,6 +30,7 @@ import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
 import { statsCmd, statsWord, STATS_CMDS } from '../lib/gstats.js';
 import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
 import { aiHelp, aiWord } from '../lib/gai.js';
+import { whoWord, whoMe, whoSite } from '../lib/gwho.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -502,6 +503,7 @@ export async function onRequestPost(ctx) {
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await feedCb(env, c)) return new Response('ok') // the owner's channel feed (feed.js)
       if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
+      if (/^gdn:\d{1,7}$/.test(c.data || '') && c.message) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: (ISP[+c.data.slice(4)] || [])[0] || '' }); const fl = FLOOD.get('d' + c.from.id) || 0; if (Date.now() - fl > 300000) { FLOOD.set('d' + c.from.id, Date.now()); await downReport(c.message.chat.id, c.message.message_id, +c.data.slice(4), c.from) } return new Response('ok') } // «من هم قطعم» from «مشکل از منه؟» in private (gwho.js)
       if (/^nl:/.test(c.data || '') && await anonCb(gctx, c)) return new Response('ok') // the anonymous link (ganon.js); in private it is behind the channel + YouTube gate like everything else
       if (/^gt:/.test(c.data || '') && await toolCb(gctx, c)) return new Response('ok') // the toolbox in private (gtools.js)
       if (/^pf:/.test(c.data || '') && await partyCb(gctx, c)) return new Response('ok') // mafia night actions in private (gparty.js)
@@ -718,6 +720,8 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const ww = !cmd && !gm.reply_to_message ? whoWord(gt) : '' // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js): unmentioned at most once in 5 minutes per group
+        if (ww && (mentioned || !(await rlOver('who:' + gch, 1, 300)))) { const r = ww === 'me' ? await whoMe(env, gf.id) : await whoSite(env, +ww.slice(5)); await send({ text: r.text, md: true }, r.rows); return new Response('ok') } }
       { const pw2 = !cmd ? playWord(gt.replace(/@v2fallbot/ig, '')) : '' // more games: /flags, «تا حالا»، «دارت»، «میلیونر»، «تابو» (gplay.js)
         if (PLAY_CMDS.includes(cmd) || pw2) { if (await playCmd(gctx, gm, pw2 || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } }
       { const sw = !cmd ? statsWord(gt.replace(/@v2fallbot/ig, '')) : null // group stats: /top15, «تاپ ۱۵ هفته»، «آمار من» (gstats.js)
@@ -823,8 +827,9 @@ export async function onRequestPost(ctx) {
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
-      if (await anonPrivate(gctx, m)) return new Response('ok');
-      if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js) // the anonymous link: /start nl_…, the message, the answers (ganon.js)
+      if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
+      if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js)
+      { const ww = qt.startsWith('/') ? '' : whoWord(qt); if (ww) { const r = ww === 'me' ? await whoMe(env, m.from.id) : await whoSite(env, +ww.slice(5)); await sendAnswer(env, m.chat.id, { text: r.text, md: true }, { rows: r.rows }); return new Response('ok'); } } // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js)
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
       if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)
       if (TOOL_CMDS.includes(qc) || TOOL_WORD.test(qt.trim())) { await toolCmd(gctx, m, TOOL_CMDS.includes(qc) ? qc : 'toolbox', qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(TOOL_WORD, '')); return new Response('ok'); } // the toolbox (gtools.js)
