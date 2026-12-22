@@ -1,5 +1,5 @@
 // The owner's channel feed: the bot reads public channels (news, sport, prices…), rewrites each new post in its own words
-// with the source named, adds the channel's signature, and posts it to the owner's channel — automatically, or after the
+// (no channel, group or source named — the owner asked), adds the channel's signature, and posts it to the owner's channel — automatically, or after the
 // owner taps «✅» in private (review mode). Public channels only (their web page t.me/s/NAME); ads and links are left out.
 // Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
 import { runChain } from './llm.js'
@@ -36,11 +36,11 @@ const AD = /(تبلیغ|رزرو تبلیغ|خرید ممبر|فروش ویژه|
 async function rewrite(env, src, p) {
   const t = p.text.replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/\s+\n/g, '\n').trim()
   if (t.length < 40 || AD.test(p.text)) return ''
-  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the source in the form «${src.label}:» and the news. If the post is an ad, a promotion, a call to join something, or has no real content, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
+  const r = await runChain(env, `You edit a Persian Telegram news channel. Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. Do NOT name any Telegram channel, group, news agency, website or source, and drop phrases like «به گزارش …» or «به نقل از …». If the post is an ad, a promotion, a call to join something, or has no real content, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 })
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (a) return a.replace(/\*\*/g, '').slice(0, 900)
-  return `🔴 ${src.label}: ${t.split('\n').filter(Boolean).slice(0, 4).join('\n').slice(0, 600)}` // no AI answered: the cleaned post with its source
+  return '🔴 ' + t.split('\n').filter(Boolean).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
 async function publish(env, c, text, ph) {
   const body = text + (c.sign ? '\n\n' + c.sign : '')
@@ -103,5 +103,5 @@ export async function feedCmd(env, chat, arg) {
   if (sub === 'mode') { c.mode = /auto|خودکار/.test(r) ? 'auto' : 'review'; await cfgSave(env, c); await say(env, chat, c.mode === 'auto' ? '⚡ خودکار: پست‌ها بی‌درنگ در کانال می‌روند.' : '👀 بررسی: هر پست اول با دکمه‌ی ✅ برای تو می‌آید.'); return }
   if (sub === 'rate') { c.rate = Math.max(1, Math.min(30, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 6)); await cfgSave(env, c); await say(env, chat, `⏱ حداکثر ${fa(c.rate)} پست در ساعت.`); return }
   if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
-  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش و با ذکر منبع بازنویسی می‌کند، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>`)
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>`)
 }
