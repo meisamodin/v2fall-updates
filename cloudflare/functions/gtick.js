@@ -3,12 +3,17 @@
 // Waits longer than ~25 s hop to a fresh request, so no single request runs too long.
 import { gameTick, tickKey } from '../lib/games.js'
 import { capTick } from '../lib/ghelp.js'
+import { proCron } from '../lib/gpro.js'
 
 export async function onRequestPost(ctx) {
   const { request, env } = ctx
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
+  if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml): scheduled messages, giveaways, birthdays
+    await proCron({ env, waitUntil: p => ctx.waitUntil(p) }).catch(e => console.log('cron', e && e.stack))
+    return new Response('ok')
+  }
   if (!b || !b.job || !b.at || b.at - Date.now() > 3600e3) return new Response('bad', { status: 400 })
   const gctx = { env, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }
   const run = b.job.g === 'cap' ? async () => { const w = +b.at - Date.now(); if (w > 24000) { await new Promise(r => setTimeout(r, 20000)); return fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify(b) }) } if (w > 0) await new Promise(r => setTimeout(r, w)); return capTick(gctx, b.job) } : () => gameTick(gctx, b.job, +b.at)

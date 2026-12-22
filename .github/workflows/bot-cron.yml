@@ -1,0 +1,21 @@
+name: Bot timers
+# Every 5 minutes: the bot's scheduled messages, giveaway draws and birthday wishes (functions/gtick.js → lib/gpro.js).
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || exit 0
+          K=$(printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32)
+          for u in https://dl.v2fall.com/gtick https://multiap-files.pages.dev/gtick; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 -X POST "$u" -H 'content-type: application/json' -H "x-tick: $K" -d '{"cron":1}') && [ "$c" = 200 ] && { echo "ok $u"; break; }
+            echo "$u → $c"
+          done

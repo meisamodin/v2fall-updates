@@ -14,6 +14,7 @@ import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
+import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -353,6 +354,7 @@ export async function onRequestPost(ctx) {
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
   const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
+  if (u.chat_join_request) { await joinRequest(gctx, u.chat_join_request).catch(e => console.log('jr', e && e.stack)); return new Response('ok'); } // gpro.js
   const from = (u.message && u.message.from) || (u.callback_query && u.callback_query.from) || {};
   const pref = from.id ? await kv.get('tgl:' + from.id) : null;
   const lang = pref || 'fa';
@@ -397,7 +399,7 @@ export async function onRequestPost(ctx) {
     {
       const chatType = (u.message && u.message.chat && u.message.chat.type) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.type) || '';
       const chatId = (u.message && u.message.chat.id) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.id);
-      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.callback_query && /^(hk|qa):/.test(u.callback_query.data || ''))) { // a Hokm player's cards are never stopped mid-game
+      if (from.id && chatId && chatType === 'private' && String(from.id) !== admin && !u.pre_checkout_query && !(u.message && u.message.successful_payment) && !(u.callback_query && /^(hk|qa|gx|gq|hp):/.test(u.callback_query.data || '')) && !(u.message && u.message.text && !u.message.text.startsWith('/') && (await kv.get('jrq:' + from.id) || await kv.get('anw:' + from.id)))) { // join-request answers and anonymous messages are not stopped either // a Hokm player's cards are never stopped mid-game
         const recheck = u.callback_query && u.callback_query.data === 'jchk';
         if (recheck || !(await kv.get('tgm:' + from.id))) {
           const ok = await isMember(env, from.id);
@@ -415,6 +417,7 @@ export async function onRequestPost(ctx) {
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
+      if (await proCb(gctx, c)) return new Response('ok') // pro tools (gpro.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -460,6 +463,7 @@ export async function onRequestPost(ctx) {
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
+      if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
       if (/^(hk|qa):/.test(c.data || '') && await gameCb(gctx, c)) return new Response('ok') // Hokm cards and question approval in private
       await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
       if (/^gans:-?\d{1,16}:\d{1,10}$/.test(c.data)) {
@@ -584,8 +588,9 @@ export async function onRequestPost(ctx) {
         return r
       }
       ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
-      if (gm.left_chat_member) { await ghLeft(gctx, gm); return new Response('ok') }
+      if (gm.left_chat_member) { await proLeft(gctx, gm); await ghLeft(gctx, gm); return new Response('ok') }
       // a welcome for new members (deleted after a minute); captcha, custom welcome and the bots lock first (ghelp.js)
+      if (gm.new_chat_members && gm.new_chat_members.length) await proJoin(gctx, gm)
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
@@ -595,7 +600,9 @@ export async function onRequestPost(ctx) {
         }
         return new Response('ok')
       }
+      if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
+      await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
       // anti-spam (a switch, off unless an admin turns it on)
@@ -648,6 +655,7 @@ export async function onRequestPost(ctx) {
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null
+        if (PRO_CMDS.includes(cmd)) { if (await proCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
         else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
       }
@@ -746,6 +754,8 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (qc === 'addq' || /^\/start\s+addq\b/.test(qt)) { await addqStart(gctx, m.chat.id, m.from.id); return new Response('ok'); }
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
+      if (['mygroups', 'newfed', 'fedinfo'].includes(qc)) { await proCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
+      if (await proPrivate(gctx, m)) return new Response('ok');
       if (await addqText(gctx, m)) return new Response('ok');
     }
     const chat = m.chat.id, text = String(m.text || m.caption || '').trim(), isAdmin = admin && String(chat) === admin;

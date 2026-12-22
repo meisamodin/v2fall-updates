@@ -70,6 +70,23 @@ const SEC = {
 • /stop کلمه · /filters
 • /save اسم متن (یا روی پیام و عکس ریپلای کن): یادداشت
 • همه با نوشتن #اسم یا /get اسم می‌بینند · /notes · /clear اسم`],
+  pro: ['⚙️ امکانات حرفه‌ای', `ادمین‌ها: /pro (همه‌ی کلیدها)
+• 🧠 مدیریت با هوش مصنوعی: کلاهبرداری، محتوای نامناسب و توهین را از معنی پیام می‌فهمد
+• 🎭 ضد جعل هویت: کسی که اسمش را شبیه ادمین‌ها کند بن می‌شود
+• 📢 /forcejoin @کانال: فقط اعضای کانال پیام بدهند
+• 🛂 /joinrequests cap|q و /joinq: درخواست عضویت با کپچا یا سؤال (پذیرش و رد از پی‌وی)
+• 🌐 فدراسیون: /newfed (در پی‌وی) · /joinfed · /fban · /unfban · /fedinfo · /fedadmin
+• ⭐ سطح و رتبه: /rank · /toprank
+• 🎉 /giveaway ۲ ۳ساعت جایزه [@کانال]: قرعه‌کشی شفاف
+• 📮 /anon: صندوق ناشناس (با تأیید ادمین)
+• 🎂 /birthday ۱۲ شهریور · /birthdays
+• 📊 /stats: آمار هفته با نمودار
+• ⏰ /schedule 09:00 متن · /repeat 6h متن · /schedules
+• 🗳 /votemute (ریپلای): رأی‌گیری سکوت وقتی ادمین نیست
+• 💾 /exportsettings · /importsettings · /copysettings آیدی
+• 🌍 ترجمه‌ی خودکار · 📝 متن ویس · 🧬 یادگیری لحن و موضوع گروه (/groupprofile)
+• 🗂 /mygroups در پی‌وی: مدیریت همه‌ی گروه‌هایت بدون شلوغی گروه
+• 🚨 گزارش‌ها با دکمه‌ی بن، سکوت و پاک در پی‌وی ادمین‌ها`],
   set: ['⚙️ تنظیمات ربات در گروه', `/settings (ادمین‌ها):
 • جواب خودکار به سؤال‌ها بدون منشن
 • پیام صبحگاهی: وضعیت اپراتورها و نسخه‌ی تازه
@@ -82,7 +99,7 @@ const SEC = {
 • /version: آخرین نسخه و تازه‌ها
 • کانال: @v2fall · یوتیوب: youtube.com/@v2fall`],
 }
-const ORDER = [['ai', 'mem'], ['games', 'quiz'], ['mod', 'protect'], ['anti', 'notes'], ['price', 'radar'], ['set', 'v2f']]
+const ORDER = [['ai', 'mem'], ['games', 'quiz'], ['mod', 'protect'], ['anti', 'notes'], ['pro', 'set'], ['price', 'radar'], ['v2f']]
 export function helpView(sec) {
   const k = SEC[sec] ? sec : 'home', [title, body] = SEC[k]
   const rows = ORDER.map(r => r.map(x => ({ text: SEC[x][0], callback_data: 'hp:' + x, ...(x === k ? { style: 'success' } : {}) })))

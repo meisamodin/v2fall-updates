@@ -10,7 +10,7 @@ import { later } from './games.js'
 const fa = n => Number(n).toLocaleString('fa-IR')
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const nm = u => String((u && ([u.first_name, u.last_name].filter(Boolean).join(' ') || u.username)) || 'کاربر').slice(0, 30)
-const link = u => `<a href="tg://user?id=${u.id}">${esc(nm(u))}</a>`
+export const link = u => `<a href="tg://user?id=${u.id}">${esc(nm(u))}</a>`
 const B = (text, data, style) => Object.assign({ text, callback_data: data }, style ? { style } : {})
 const now = () => Date.now()
 const ANON = 1087968824 // GroupAnonymousBot: an admin writing as the group
@@ -26,13 +26,13 @@ async function sayTmp(ctx, chat, text, ms = 60000, extra) { // a notice that cle
 }
 
 // ---- settings ----
-const DEF = { locks: {}, flood: { on: false, n: 6, s: 8, act: 'mute' }, warn: { max: 3, act: 'mute' }, cap: { on: false, min: 3 }, welcome: { on: false, text: '' }, bye: '', night: { on: false, from: 0, to: 7 }, clean: false, rules: '', filters: {}, bad: { on: false, def: true, act: 'warn', n: 0 }, guard: { cas: false, newbie: false, raid: false }, ok: [], log: 0 }
+const DEF = { locks: {}, flood: { on: false, n: 6, s: 8, act: 'mute' }, warn: { max: 3, act: 'mute' }, cap: { on: false, min: 3 }, welcome: { on: false, text: '' }, bye: '', night: { on: false, from: 0, to: 7 }, clean: false, rules: '', filters: {}, bad: { on: false, def: true, act: 'warn', n: 0 }, guard: { cas: false, newbie: false, raid: false }, ok: [], log: 0, pro: {} }
 export async function ghGet(env, chat) {
   let s = {}
   try { s = JSON.parse(await env.CODES.get('gh:' + chat, { cacheTtl: 60 }) || '{}') } catch (e) {}
-  return Object.assign({}, DEF, s, { locks: Object.assign({}, s.locks), flood: Object.assign({}, DEF.flood, s.flood), warn: Object.assign({}, DEF.warn, s.warn), cap: Object.assign({}, DEF.cap, s.cap), welcome: Object.assign({}, DEF.welcome, s.welcome), night: Object.assign({}, DEF.night, s.night), filters: Object.assign({}, s.filters), bad: Object.assign({}, DEF.bad, s.bad), guard: Object.assign({}, DEF.guard, s.guard), ok: (s.ok || []).slice(0, 300) })
+  return Object.assign({}, DEF, s, { locks: Object.assign({}, s.locks), flood: Object.assign({}, DEF.flood, s.flood), warn: Object.assign({}, DEF.warn, s.warn), cap: Object.assign({}, DEF.cap, s.cap), welcome: Object.assign({}, DEF.welcome, s.welcome), night: Object.assign({}, DEF.night, s.night), filters: Object.assign({}, s.filters), bad: Object.assign({}, DEF.bad, s.bad), guard: Object.assign({}, DEF.guard, s.guard), ok: (s.ok || []).slice(0, 300), pro: Object.assign({}, s.pro) })
 }
-const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
+export const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
 const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie
 
 const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات' }
@@ -63,7 +63,7 @@ function parseDur(a) {
   return Math.min(n * sec, 366 * 86400)
 }
 const durFa = s => s >= 86400 ? fa(Math.round(s / 86400)) + ' روز' : s >= 3600 ? fa(Math.round(s / 3600)) + ' ساعت' : fa(Math.round(s / 60)) + ' دقیقه'
-async function act(env, chat, uid, what, secs) {
+export async function act(env, chat, uid, what, secs) {
   const until = secs ? Math.floor(now() / 1000) + Math.max(60, secs) : 0
   if (what === 'ban') return call(env, 'banChatMember', { chat_id: chat, user_id: uid, until_date: until, revoke_messages: false })
   if (what === 'kick') { const r = await call(env, 'banChatMember', { chat_id: chat, user_id: uid, until_date: Math.floor(now() / 1000) + 60 }); await call(env, 'unbanChatMember', { chat_id: chat, user_id: uid, only_if_banned: true }); return r }
@@ -71,14 +71,14 @@ async function act(env, chat, uid, what, secs) {
   if (what === 'unmute') return call(env, 'restrictChatMember', { chat_id: chat, user_id: uid, permissions: ALL_PERMS, use_independent_chat_permissions: true })
   if (what === 'unban') return call(env, 'unbanChatMember', { chat_id: chat, user_id: uid, only_if_banned: true })
 }
-const ACT_FA = { ban: '⛔️ بن شد', kick: '👢 اخراج شد', mute: '🔇 سکوت شد', unmute: '🔊 آزاد شد', unban: '✅ از بن درآمد' }
-const why = r => r && r.ok ? '' : (r && /not enough rights|need administrator|CHAT_ADMIN_REQUIRED/i.test(r.description || '') ? 'ربات ادمین نیست یا این دسترسی را ندارد.' : r && /administrator|creator|owner/i.test(r.description || '') ? 'روی ادمین‌ها نمی‌شود.' : 'نشد' + (r && r.description ? ': ' + r.description : '.'))
+export const ACT_FA = { ban: '⛔️ بن شد', kick: '👢 اخراج شد', mute: '🔇 سکوت شد', unmute: '🔊 آزاد شد', unban: '✅ از بن درآمد' }
+export const why = r => r && r.ok ? '' : (r && /not enough rights|need administrator|CHAT_ADMIN_REQUIRED/i.test(r.description || '') ? 'ربات ادمین نیست یا این دسترسی را ندارد.' : r && /administrator|creator|owner/i.test(r.description || '') ? 'روی ادمین‌ها نمی‌شود.' : 'نشد' + (r && r.description ? ': ' + r.description : '.'))
 async function warnAdd(env, chat, uid, d) {
   const k = `ghw:${chat}:${uid}`, n = Math.max(0, (+(await env.CODES.get(k)) || 0) + d)
   if (n) await env.CODES.put(k, String(n), { expirationTtl: 30 * 86400 }); else await env.CODES.delete(k)
   return n
 }
-async function warn(ctx, chat, u, s, reason, by) {
+export async function warn(ctx, chat, u, s, reason, by) {
   const { env } = ctx, n = await warnAdd(env, chat, u.id, 1)
   if (n >= s.warn.max) {
     await env.CODES.delete(`ghw:${chat}:${u.id}`)
@@ -128,6 +128,25 @@ async function raidCount(chat) {
 }
 // the admin log: moderation actions go to the private chat of the admin who ran /setlog
 async function log(env, s, chat, title, text) { if (s.log) await say(env, s.log, `📋 <b>${esc(title || 'گروه')}</b>\n${text}`) }
+
+// the groups each admin manages, for /mygroups in private (gpro.js)
+export async function rememberAdmin(env, uid, chat, title) {
+  let l = []
+  try { l = JSON.parse(await env.CODES.get('adg:' + uid) || '[]') } catch (e) {}
+  if (l.some(x => x[0] === chat && x[1] === title)) return
+  l = [[chat, title]].concat(l.filter(x => x[0] !== chat)).slice(0, 30)
+  await env.CODES.put('adg:' + uid, JSON.stringify(l))
+}
+
+// ---- trust: how long and how much someone has talked here (the group's message history), minus warnings ----
+export async function trust(env, chat, uid) {
+  let n = 0, first = 0
+  try { const r = env.STATS && await env.STATS.prepare('SELECT COUNT(*) n, MIN(at) f FROM gmsg WHERE chat = ? AND uid = ?').bind(+chat, +uid).first(); if (r) { n = r.n || 0; first = r.f || 0 } } catch (e) {}
+  const days = first ? (Date.now() / 1000 - first) / 86400 : 0, w = +(await env.CODES.get(`ghw:${chat}:${uid}`)) || 0
+  const sc = Math.max(0, Math.min(100, Math.round(Math.min(45, Math.log2(1 + n) * 6) + Math.min(45, days * 1.5) + (n ? 10 : 0) - w * 20)))
+  return { sc, n, days: Math.floor(days), w }
+}
+const trustFa = t => `${t.sc >= 70 ? '🟢' : t.sc >= 35 ? '🟡' : '🔴'} ${fa(t.sc)} از ۱۰۰ (${fa(t.n)} پیام در ۹۰ روز، ${fa(t.days)} روز سابقه)`
 
 // ---- flood (counted per data centre in the Cache API: rough, cheap, no writes to KV) ----
 async function floodHit(chat, uid, s) {
@@ -206,7 +225,7 @@ export async function ghMessage(ctx, m) {
   }
   return false
 }
-async function onceC(key, ttl) {
+export async function onceC(key, ttl) {
   const k = new Request('https://mem.v2fall.internal/once/' + key)
   try { if (await caches.default.match(k)) return false; await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=' + ttl } })) } catch (e) {}
   return true
@@ -216,12 +235,14 @@ async function report(ctx, m) {
   const ids = (await groupAdmins(env, chat)).slice(0, 20)
   const where = m.chat.username ? `https://t.me/${m.chat.username}/${(tgt || m).message_id}` : ''
   let n = 0
-  for (const id of ids) { const r = await say(env, id, `🚨 گزارش در «${esc(m.chat.title || 'گروه')}» از ${link(u)}` + (tgt ? `\nدرباره‌ی پیام ${tgt.from ? link(tgt.from) : ''}:\n«${esc(String(tgt.text || tgt.caption || '[رسانه]').slice(0, 300))}»` : '') + (where ? `\n${where}` : '')); if (r && r.ok) n++ }
+  const tu = tgt && tgt.from && !tgt.from.is_bot ? tgt.from : null
+  const rows = tu ? [[B('⛔️ بن', `gx:rp:${chat}:${tu.id}:${tgt.message_id}:ban`, 'danger'), B('🔇 سکوت', `gx:rp:${chat}:${tu.id}:${tgt.message_id}:mute`), B('🗑 پاک', `gx:rp:${chat}:${tu.id}:${tgt.message_id}:del`), B('👌 نادیده', `gx:rp:${chat}:${tu.id}:0:ok`, 'success')]] : null
+  for (const id of ids) { const r = await say(env, id, `🚨 گزارش در «${esc(m.chat.title || 'گروه')}» از ${link(u)}` + (tgt ? `\nدرباره‌ی پیام ${tgt.from ? link(tgt.from) : ''}:\n«${esc(String(tgt.text || tgt.caption || '[رسانه]').slice(0, 300))}»` : '') + (where ? `\n${where}` : ''), rows); if (r && r.ok) n++ }
   await sayTmp(ctx, chat, n ? `🚨 به ${fa(n)} ادمین خبر داده شد.` : '🚨 ادمین‌ها خبردار شدند؛ (برای گرفتن گزارش در پی‌وی، ادمین‌ها یک بار ربات را استارت کنند).', 30000, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } })
 }
 
 // ---- stored content (notes and filters): text or a file from a replied message ----
-function storedFrom(m, text) {
+export function storedFrom(m, text) {
   const r = m.reply_to_message
   if (r) {
     const cap = r.caption || ''
@@ -235,14 +256,14 @@ function storedFrom(m, text) {
   }
   return text ? { k: 'text', t: text.slice(0, 3500) } : null
 }
-async function sendStored(env, chat, x, replyTo) {
+export async function sendStored(env, chat, x, replyTo) {
   const rp = replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}
   if (typeof x === 'string') x = { k: 'text', t: x }
   if (x.k === 'text') return call(env, 'sendMessage', Object.assign({ chat_id: chat, text: x.t, link_preview_options: { is_disabled: true } }, rp))
   const m = { photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', sticker: 'sendSticker', voice: 'sendVoice', document: 'sendDocument' }[x.k]
   return call(env, m, Object.assign({ chat_id: chat, [x.k]: x.f }, x.c ? { caption: x.c } : {}, rp))
 }
-async function notesGet(env, chat) { try { return JSON.parse(await env.CODES.get('ghn:' + chat, { cacheTtl: 60 }) || '{}') } catch (e) { return {} } }
+export async function notesGet(env, chat) { try { return JSON.parse(await env.CODES.get('ghn:' + chat, { cacheTtl: 60 }) || '{}') } catch (e) { return {} } }
 async function noteSend(ctx, chat, name, replyTo) { const n = await notesGet(ctx.env, chat); if (!n[name]) return false; await sendStored(ctx.env, chat, n[name], replyTo); return true }
 
 // ---- new members, people leaving ----
@@ -350,14 +371,14 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 @admin یا /report — خبر دادن به ادمین‌ها در پی‌وی
 
 ⚙️ همه‌ی کلیدها یک‌جا: /panel`
-function panel(s) {
+export function panel(s, pre = 'gh:') {
   const on = v => v ? '✅' : '⬜️'
   const text = `🛡 <b>پنل مدیریت گروه</b>\n\n🧩 کپچا: ${on(s.cap.on)} (${fa(s.cap.min)} دقیقه)\n👋 خوش‌آمد سفارشی: ${on(s.welcome.on)}${s.welcome.text ? '' : ' (متن: /setwelcome)'}\n🌊 ضد فلود: ${on(s.flood.on)} (${fa(s.flood.n)} پیام در ${fa(s.flood.s)} ثانیه → ${{ mute: 'سکوت', kick: 'اخراج', ban: 'بن', warn: 'اخطار' }[s.flood.act]})\n🌙 حالت شب: ${on(s.night.on)} (${fa(s.night.from)} تا ${fa(s.night.to)})\n🧹 پاک کردن ورود و خروج: ${on(s.clean)}\n⚠️ اخطار: ${fa(s.warn.max)} اخطار → ${{ mute: 'سکوت یک‌روزه', kick: 'اخراج', ban: 'بن' }[s.warn.act]}\n🤬 فیلتر فحش: ${on(s.bad.on)} (${{ warn: 'اخطار', mute: 'سکوت', del: 'فقط پاک' }[s.bad.act]})\n🛡 ضد ربات: CAS ${on(s.guard.cas)} · تازه‌وارد تبلیغاتی ${on(s.guard.newbie)} · ضد هجوم ${on(s.guard.raid)}\n🔍 فیلترها: ${fa(Object.keys(s.filters).length)}   📜 قوانین: ${s.rules ? '✅' : '—'}   📋 گزارش: ${s.log ? '✅' : '—'}\n\n🔒 قفل‌ها:`
-  const rows = [[B(on(s.cap.on) + ' کپچا', 'gh:t:cap'), B(on(s.welcome.on) + ' خوش‌آمد', 'gh:t:wel')], [B(on(s.flood.on) + ' ضد فلود', 'gh:t:flood'), B(on(s.night.on) + ' حالت شب', 'gh:t:night')], [B(on(s.clean) + ' پاک کردن ورود/خروج', 'gh:t:clean'), B(on(s.bad.on) + ' فیلتر فحش', 'gh:t:bad')], [B(on(s.guard.cas) + ' CAS', 'gh:t:cas'), B(on(s.guard.newbie) + ' ضد ربات تبلیغ', 'gh:t:newbie'), B(on(s.guard.raid) + ' ضد هجوم', 'gh:t:raid')]]
+  const rows = [[B(on(s.cap.on) + ' کپچا', pre + 't:cap'), B(on(s.welcome.on) + ' خوش‌آمد', pre + 't:wel')], [B(on(s.flood.on) + ' ضد فلود', pre + 't:flood'), B(on(s.night.on) + ' حالت شب', pre + 't:night')], [B(on(s.clean) + ' پاک کردن ورود/خروج', pre + 't:clean'), B(on(s.bad.on) + ' فیلتر فحش', pre + 't:bad')], [B(on(s.guard.cas) + ' CAS', pre + 't:cas'), B(on(s.guard.newbie) + ' ضد ربات تبلیغ', pre + 't:newbie'), B(on(s.guard.raid) + ' ضد هجوم', pre + 't:raid')]]
   const ks = Object.keys(LOCKS)
-  for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B((s.locks[k] ? '🔒 ' : '🔓 ') + LOCKS[k], 'gh:l:' + k, s.locks[k] ? 'danger' : undefined)))
-  rows.push([3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, 'gh:w:' + n, s.warn.max === n ? 'success' : undefined)).concat(['mute', 'kick', 'ban'].map(a => B({ mute: '🔇', kick: '👢', ban: '⛔️' }[a], 'gh:wa:' + a, s.warn.act === a ? 'success' : undefined))))
-  rows.push([B('📖 راهنمای دستورها', 'gh:help')])
+  for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B((s.locks[k] ? '🔒 ' : '🔓 ') + LOCKS[k], pre + 'l:' + k, s.locks[k] ? 'danger' : undefined)))
+  rows.push([3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, pre + 'w:' + n, s.warn.max === n ? 'success' : undefined)).concat(['mute', 'kick', 'ban'].map(a => B({ mute: '🔇', kick: '👢', ban: '⛔️' }[a], pre + 'wa:' + a, s.warn.act === a ? 'success' : undefined))))
+  rows.push([B('📖 راهنمای دستورها', pre + 'help')])
   return { text, rows }
 }
 
@@ -378,6 +399,7 @@ export async function ghCmd(ctx, m, cmd, arg) {
   // admins only
   const isA = u.id === ANON || (m.sender_chat && m.sender_chat.id === chat) || await isAdmin(env, chat, u.id)
   if (!isA) { if (cmd !== 'info') { await sayTmp(ctx, chat, 'این دستور مال ادمین‌هاست 🙂', 15000); return true } }
+  if (ctx.waitUntil) ctx.waitUntil(rememberAdmin(env, u.id, chat, m.chat.title || '').catch(() => {}))
   const [tu, rest] = target(m, arg)
   const need = () => say(env, chat, 'روی پیام آن شخص ریپلای کن (یا آیدی عددی‌اش را بنویس).')
   const by = nm(u)
@@ -395,7 +417,7 @@ export async function ghCmd(ctx, m, cmd, arg) {
     case 'unwarn': { if (!tu) { await need(); return true }; const n = await warnAdd(env, chat, tu.id, -1); await say(env, chat, `↩️ یک اخطار ${link(tu)} برداشته شد (${fa(n)} از ${fa(s.warn.max)}).`); return true }
     case 'resetwarns': { if (!tu) { await need(); return true }; await env.CODES.delete(`ghw:${chat}:${tu.id}`); await say(env, chat, `🧽 اخطارهای ${link(tu)} پاک شد.`); return true }
     case 'warns': { if (!tu) { await need(); return true }; await say(env, chat, `⚠️ ${link(tu)}: ${fa(+(await env.CODES.get(`ghw:${chat}:${tu.id}`)) || 0)} اخطار از ${fa(s.warn.max)}`); return true }
-    case 'info': { const t = tu || u, st = await call(env, 'getChatMember', { chat_id: chat, user_id: t.id }); const S = { creator: '👑 سازنده', administrator: '👮 ادمین', member: '👤 عضو', restricted: '🔇 محدود', left: '🚪 رفته', kicked: '⛔️ بن' }; await say(env, chat, `👤 ${link(t)}\n🆔 <code>${t.id}</code>${t.username ? `\n@${esc(t.username)}` : ''}\nوضعیت: ${S[st && st.ok ? st.result.status : ''] || '—'}\n⚠️ اخطار: ${fa(+(await env.CODES.get(`ghw:${chat}:${t.id}`)) || 0)} از ${fa(s.warn.max)}`); return true }
+    case 'info': { const t = tu || u, st = await call(env, 'getChatMember', { chat_id: chat, user_id: t.id }); const S = { creator: '👑 سازنده', administrator: '👮 ادمین', member: '👤 عضو', restricted: '🔇 محدود', left: '🚪 رفته', kicked: '⛔️ بن' }; await say(env, chat, `👤 ${link(t)}\n🆔 <code>${t.id}</code>${t.username ? `\n@${esc(t.username)}` : ''}\nوضعیت: ${S[st && st.ok ? st.result.status : ''] || '—'}\n⚠️ اخطار: ${fa(+(await env.CODES.get(`ghw:${chat}:${t.id}`)) || 0)} از ${fa(s.warn.max)}\n🤝 اعتماد: ${trustFa(await trust(env, chat, t.id))}`); return true }
     case 'setwarn': { const n = parseInt(String(arg).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10); if (n >= 1 && n <= 10) s.warn.max = n; const a = (String(arg).match(/\b(mute|kick|ban)\b/) || [])[1]; if (a) s.warn.act = a; await ghSave(env, chat, s); await say(env, chat, `⚠️ ${fa(s.warn.max)} اخطار → ${{ mute: 'سکوت یک‌روزه', kick: 'اخراج', ban: 'بن' }[s.warn.act]}`); return true }
     case 'del': { if (!m.reply_to_message) { await need(); return true }; await call(env, 'deleteMessages', { chat_id: chat, message_ids: [m.reply_to_message.message_id, m.message_id] }); return true }
     case 'purge': {
@@ -501,9 +523,12 @@ export async function ghCmd(ctx, m, cmd, arg) {
 
 // ---- buttons ----
 export async function ghCb(ctx, c) {
-  const d = c.data || ''
-  if (!d.startsWith('gh:')) return false
-  const { env } = ctx, chat = c.message.chat.id, uid = c.from.id, p = d.split(':')
+  let d = c.data || ''
+  if (!d.startsWith('gh:') && !d.startsWith('gq:')) return false
+  const { env } = ctx, uid = c.from.id, here = c.message.chat.id
+  let chat = here, pre = 'gh:'
+  if (d.startsWith('gq:')) { const x = d.split(':'); chat = +x[1]; pre = `gq:${chat}:`; d = 'gh:' + x.slice(2).join(':') } // a group managed from private (/mygroups)
+  const p = d.split(':')
   const ans = (text, alert) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: text || '', show_alert: !!alert })
   if (p[1] === 'cp') { // the captcha
     if (+p[2] !== uid) { await ans('این سؤال مال عضو تازه است 🙂', true); return true }
@@ -516,7 +541,7 @@ export async function ghCb(ctx, c) {
   }
   if (p[1] === 'rules') { const s = await ghGet(env, chat); await ans((s.rules || 'قانونی ثبت نشده.').slice(0, 190), true); return true }
   if (!(await isAdmin(env, chat, uid))) { await ans('فقط ادمین‌ها.', true); return true }
-  if (p[1] === 'help') { await ans(); await say(env, chat, HELP); return true }
+  if (p[1] === 'help') { await ans(); await say(env, here, HELP); return true }
   if (p[1] === 'uw') { const n = await warnAdd(env, chat, +p[2], -1); await ans(`اخطار برداشته شد (${fa(n)})`); await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   if (p[1] === 'un') { const r = await act(env, chat, +p[3], p[2] === 'ban' ? 'unban' : 'unmute'); await ans(why(r) || (p[2] === 'ban' ? '✅ رفع بن شد' : '🔊 رفع سکوت شد'), !!why(r)); if (!why(r)) await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   const s = await ghGet(env, chat)
@@ -526,7 +551,8 @@ export async function ghCb(ctx, c) {
   else if (p[1] === 'wa' && ['mute', 'kick', 'ban'].includes(p[2])) s.warn.act = p[2]
   else { await ans(); return true }
   await ghSave(env, chat, s); await ans('✅')
-  const v = panel(s)
-  await call(env, 'editMessageText', { chat_id: chat, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } })
+  const v = panel(s, pre)
+  if (pre !== 'gh:') v.rows.push([B('⚙️ امکانات حرفه‌ای', 'gx:mp:' + chat, 'primary')])
+  await call(env, 'editMessageText', { chat_id: here, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } })
   return true
 }

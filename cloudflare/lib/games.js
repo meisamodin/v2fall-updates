@@ -61,7 +61,7 @@ async function store(env) {
   }
   return d
 }
-async function load(env, id) {
+export async function load(env, id) {
   const d = await store(env)
   if (d) {
     const r = await d.prepare('SELECT v, t, s FROM games WHERE id = ?').bind(id).first()
@@ -72,7 +72,7 @@ async function load(env, id) {
   if (!r) return null
   const s = JSON.parse(r); s._v = 0; return s
 }
-async function save(env, id, s) {
+export async function save(env, id, s) {
   const { _v, ...rest } = s, body = JSON.stringify(rest)
   const d = await store(env)
   if (!d) { await env.CODES.put('game:' + id, body, { expirationTtl: 21600 }); s._v = 0; return true }
@@ -81,8 +81,8 @@ async function save(env, id, s) {
   if (r && r.meta && r.meta.changes) { s._v = _v + 1; return true }
   return false
 }
-async function drop(env, id) { const d = await store(env); if (d) await d.prepare('DELETE FROM games WHERE id = ?').bind(id).run(); else await env.CODES.delete('game:' + id) }
-async function mutate(env, id, fn) {
+export async function drop(env, id) { const d = await store(env); if (d) await d.prepare('DELETE FROM games WHERE id = ?').bind(id).run(); else await env.CODES.delete('game:' + id) }
+export async function mutate(env, id, fn) {
   for (let i = 0; i < 4; i++) {
     const s = await load(env, id)
     if (!s) return { s: null, r: null }
