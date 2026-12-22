@@ -1,6 +1,7 @@
 // POST /r — "report a problem" from the app. The app removes server addresses, keys and IPs from the log
 // before sending; this endpoint stores the report for 30 days and, when the Telegram bot is set up
 // (TELEGRAM_BOT_TOKEN + TELEGRAM_ADMIN_ID), forwards it to the admin chat. Rate limited per IP.
+import { rlOver } from '../../lib/rl.js';
 import { CORS, ipOf } from '../../lib/backup-guard.js'
 import { diagnoseReport } from '../../lib/groupbot.js'
 
@@ -15,7 +16,7 @@ export async function onRequestPost(ctx) {
   const kv = env.CODES, ip = ipOf(request);
   const now = Date.now(), e = RL.get(ip) || { t: now, n: 0 }; if (now - e.t > 3600e3) { e.t = now; e.n = 0; } const n = ++e.n; RL.set(ip, e);
   // many people in Iran share one IP (mobile networks): generous per-IP limit, the size cap stops abuse
-  if (n > 30) return new Response('too many', { status: 429, headers: CORS });
+  if (n > 30 || await rlOver('r:' + ip, 30, 3600) || await rlOver('r:all:' + new Date().toISOString().slice(0, 10), 500, 86400)) return new Response('too many', { status: 429, headers: CORS });
   const raw = await request.text();
   if (raw.length > 96 * 1024) return new Response('too big', { status: 413, headers: CORS });
   let j; try { j = JSON.parse(raw); } catch (e) { return new Response('bad body', { status: 400, headers: CORS }); }

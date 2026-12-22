@@ -5,26 +5,23 @@
 // - new backups per IP: 10 an hour
 // Limits are generous because many people in Iran share one IP (mobile networks, VPN servers).
 export const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Del' };
+import { rlPeek, rlAdd } from './rl.js'
 const H = 3600, D = 86400;
 export const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'x';
-const num = async (kv, k) => +(await kv.get(k)) || 0;
+// the counters live in memory and the Cache API, never in KV (see rl.js): a brute force cannot use up KV's daily writes
 
 export async function blocked(kv, ip) {
-  if (await kv.get('ban:' + ip) !== null) return true;
-  return (await num(kv, 'rl:bg')) > 3000;
+  if ((await rlPeek('ban:' + ip)) > 0) return true;
+  return (await rlPeek('bg')) > 3000;
 }
 
 export async function miss(kv, ip) {
-  const h = (await num(kv, 'rl:bh:' + ip)) + 1, d = (await num(kv, 'rl:bd:' + ip)) + 1, g = (await num(kv, 'rl:bg')) + 1;
-  await kv.put('rl:bh:' + ip, String(h), { expirationTtl: H });
-  await kv.put('rl:bd:' + ip, String(d), { expirationTtl: D });
-  await kv.put('rl:bg', String(g), { expirationTtl: g > 3000 ? 900 : H });
-  if (d >= 100) await kv.put('ban:' + ip, 'day', { expirationTtl: D });
-  else if (h >= 30) await kv.put('ban:' + ip, 'hour', { expirationTtl: H });
+  const h = await rlAdd('bh:' + ip, H), d = await rlAdd('bd:' + ip, D);
+  await rlAdd('bg', H);
+  if (d >= 100) await rlAdd('ban:' + ip, D);
+  else if (h >= 30) await rlAdd('ban:' + ip, H);
 }
 
 export async function canStore(kv, ip) {
-  const n = (await num(kv, 'rl:bp:' + ip)) + 1;
-  await kv.put('rl:bp:' + ip, String(n), { expirationTtl: H });
-  return n <= 10;
+  return (await rlAdd('bp:' + ip, H)) <= 10;
 }

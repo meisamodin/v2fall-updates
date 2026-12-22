@@ -6,6 +6,7 @@
 //   PUT /sy/<id>  X-Del: <token>  body {d, at}  — the first write sets the token, later writes must carry it
 //   DELETE /sy/<id> X-Del  — turn sync off and remove it
 import { CORS, ipOf } from '../../lib/backup-guard.js'
+import { rlOver } from '../../lib/rl.js'
 
 const TTL = 60 * 86400
 const RL = new Map()
@@ -31,7 +32,7 @@ export async function onRequestGet({ params, request, env }) {
 export async function onRequestPut({ params, request, env }) {
   const id = String(params.id || '').toLowerCase(), del = request.headers.get('X-Del') || ''
   if (!okId(id) || !/^[0-9a-f]{64}$/.test(del)) return new Response('bad', { status: 400, headers: CORS })
-  if (limited('p:' + ipOf(request), 60, 3600)) return new Response('too many', { status: 429, headers: CORS })
+  if (limited('p:' + ipOf(request), 60, 3600) || await rlOver('sy:p:' + ipOf(request), 60, 3600)) return new Response('too many', { status: 429, headers: CORS })
   let j; try { j = JSON.parse(await request.text()) } catch (e) { return new Response('bad body', { status: 400, headers: CORS }) }
   const d = String(j && j.d || ''), at = +j.at || Date.now()
   if (!d || d.length > 2 * 1048576 || !/^[A-Za-z0-9_-]+$/.test(d)) return new Response('bad body', { status: 400, headers: CORS })

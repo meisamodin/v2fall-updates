@@ -1,3 +1,4 @@
+import { rlPeek, rlAdd } from './rl.js'
 // The model chain shared by the server assistant (/ai/server) and V2Fall AI (/ai/agent): the free tiers the owner
 // gave a key for first (Gemini, Groq, Cerebras, OpenRouter, Mistral — all optional Cloudflare secrets), then
 // Cloudflare's own Workers AI models, which need no key. The first that answers wins.
@@ -181,13 +182,10 @@ export async function runEnsemble(env, sys, messages, { budget = 27000, maxToken
 
 // per-IP and global daily caps, counted in KV; false when today's share is used up
 export async function underCap(env, request, prefix, perIp, global) {
-  const kv = env.CODES, day = new Date().toISOString().slice(0, 10), ip = request.headers.get('CF-Connecting-IP') || 'x'
-  const kIp = prefix + ':ip:' + day + ':' + ip, kAll = prefix + ':all:' + day
-  const [nIp, nAll] = await Promise.all([kv.get(kIp), kv.get(kAll)]).then(a => a.map(x => +x || 0))
+  // memory + Cache API counters (rl.js): two KV writes per question used to come out of KV's 1000 a day
+  const day = new Date().toISOString().slice(0, 10), ip = request.headers.get('CF-Connecting-IP') || 'x'
+  const [nIp, nAll] = await Promise.all([rlPeek(prefix + ':ip:' + day + ':' + ip), rlPeek(prefix + ':all:' + day)])
   if (nIp >= perIp || nAll >= global) return false
-  await Promise.all([
-    kv.put(kIp, String(nIp + 1), { expirationTtl: 2 * 86400 }),
-    kv.put(kAll, String(nAll + 1), { expirationTtl: 2 * 86400 }),
-  ])
+  await Promise.all([rlAdd(prefix + ':ip:' + day + ':' + ip, 86400), rlAdd(prefix + ':all:' + day, 86400)])
   return true
 }

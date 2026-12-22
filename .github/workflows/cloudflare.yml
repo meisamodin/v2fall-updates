@@ -103,7 +103,7 @@ jobs:
                       if p != d.get('url') and os.path.exists('site/' + p): d['url'] = f'https://{dom}/{p}'
               json.dump(j, open('site/' + m, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
           EOF
-          printf '/*\n  Access-Control-Allow-Origin: *\n/*.json\n  Cache-Control: no-cache\n' > site/_headers
+          printf '/*\n  Access-Control-Allow-Origin: *\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Strict-Transport-Security: max-age=31536000\n/*.json\n  Cache-Control: no-cache\n' > site/_headers
           echo '<!doctype html><meta charset="utf-8"><title>V2Fall</title><p>V2Fall</p>' > site/index.html
           find site -type f | wc -l; du -sh site
 

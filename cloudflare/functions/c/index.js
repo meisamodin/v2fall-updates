@@ -3,12 +3,15 @@
 // ?one=1 (sales links, "one device only"): the first device that opens the code owns it (see [id].js).
 // ?st=1 (sales links with buyer status): the answer also carries an admin key for /c/<id>/stats (lib/sales.js).
 import { saleCreate } from '../../lib/sales.js';
+import { rlOver, ipOf } from '../../lib/rl.js';
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0/O/1/I: easy to type from an SMS
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 
 export const onRequestOptions = () => new Response(null, { headers: CORS });
 
 export async function onRequestPost({ request, env }) {
+  // every code is a KV write (1000 a day for everything): one address gets 30 an hour, the whole service 800 a day
+  if (await rlOver('c:' + ipOf(request), 30, 3600) || await rlOver('c:all:' + new Date().toISOString().slice(0, 10), 800, 86400)) return new Response('too many', { status: 429, headers: CORS });
   const body = (await request.text()).trim();
   if (!body || body.length > 12288 || !/^[A-Za-z0-9_-]+$/.test(body)) return new Response('bad body', { status: 400, headers: CORS });
   const q = new URL(request.url).searchParams;
