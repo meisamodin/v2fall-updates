@@ -1,0 +1,97 @@
+name: Radar always on
+# The radar must answer even when dl.v2fall.com is blocked or down. Every 15 minutes:
+#  1. a snapshot of every public radar answer goes into one file on the «radar-snap» branch (one commit, history
+#     dropped), served by jsDelivr and raw.githubusercontent.com: the app and the site read it when no radar host answers
+#  2. a short summary (each operator's share of working connections today, and the best kind) goes into DNS TXT
+#     records count.rdns.v2fall.com, 0.rdns.v2fall.com … : on a day when only DNS gets out, the app reads them through
+#     the phone's own resolver
+#  3. the radar's three addresses are checked; when none answers twice in a row the owner hears it on Telegram
+# Nothing per user is in any of it: the same public totals the radar page shows.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: radar-snap
+  cancel-in-progress: false
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TG: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ADMIN: ${{ secrets.TELEGRAM_ADMIN_ID }}
+    steps:
+      - name: Fetch every public answer
+        run: |
+          set -u
+          BASES="https://dl.v2fall.com/radar https://multiap-files.pages.dev/radar https://v2fall.com/api/radar"
+          OPS="197207 44244 58224 57218 31549 43754 16322 50810 56402 34369"
+          PATHS="?all=1 ?pv=1 ?nat=1 ?tun=1 ?dc=0 ?w=1 ?speed=1 ?trend=1 ?ev=1 ?sites=1 ?daily=1 ?chg=1 ?kinds=1 /dc"
+          for a in $OPS; do PATHS="$PATHS ?q=$a ?h=$a ?fc=$a ?cal=$a ?nq=$a ?dc=$a ?sni=$a"; done
+          mkdir -p out; echo '{}' > out/m.json; up=""
+          for b in $BASES; do
+            if curl -fsS --max-time 20 "$b?all=1" -o /dev/null; then up="$up $b"; fi
+          done
+          echo "answering:$up"; echo "$up" > out/up.txt
+          base=$(echo $up | awk '{print $1}')
+          if [ -z "$base" ]; then echo "no radar host answers"; exit 0; fi
+          for p in $PATHS; do
+            if curl -fsS --max-time 25 "$base$p" -o out/x.json && jq -e 'type=="object" and (.error|not)' out/x.json >/dev/null 2>&1; then
+              jq --arg p "$p" --slurpfile x out/x.json '.[$p] = $x[0]' out/m.json > out/m2.json && mv out/m2.json out/m.json
+            fi
+            sleep 0.3
+          done
+          jq --arg at "$(date -u +%s)" '{at: ($at|tonumber), data: .}' out/m.json > out/radar.json
+          echo "paths: $(jq '.data|length' out/radar.json), bytes: $(wc -c < out/radar.json)"
+
+      - name: Publish the snapshot (radar-snap branch)
+        run: |
+          set -e
+          [ -s out/radar.json ] && [ "$(jq '.data|length' out/radar.json)" -gt 5 ] || { echo "nothing to publish"; exit 0; }
+          mkdir snap && cp out/radar.json snap/ && cd snap
+          git init -q -b radar-snap && git add radar.json
+          git -c user.name=odin -c user.email=odin@users.noreply.github.com commit -qm "radar snapshot $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" radar-snap
+          curl -fsS --max-time 20 "https://purge.jsdelivr.net/gh/${{ github.repository }}@radar-snap/radar.json" -o /dev/null || true
+
+      - name: The summary in DNS (rdns.v2fall.com)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          set -u
+          [ -s out/radar.json ] || exit 0
+          api() { curl -sS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
+          Z=$(api "https://api.cloudflare.com/client/v4/zones?name=v2fall.com" | jq -r '.result[0].id // empty')
+          [ -n "$Z" ] || { echo "no zone access"; exit 0; }
+          # one line per operator: «name: 82% · best: VLESS|ws|tls» (ok/n of the last 24 h), the country line first
+          jq -r '
+            def nm: {"197207":"همراه اول","44244":"ایرانسل","58224":"مخابرات","57218":"رایتل","31549":"شاتل","43754":"آسیاتک","16322":"پارس‌آنلاین","50810":"مبین‌نت","56402":"های‌وب","34369":"شاتل موبایل"}[tostring] // ("AS"+tostring);
+            .data["?all=1"].ops // [] | .[:12][] | "\(.a|nm): \((100*.ok/(if .n>0 then .n else 1 end))|floor)% از \(.n) · بهترین \((.k[0].k // "—"))"
+          ' out/radar.json > out/lines.txt || true
+          T=$(TZ=Asia/Tehran date +%H:%M)
+          { echo "📡 رادار V2Fall · $T (۲۴ ساعت)"; cat out/lines.txt; } | head -14 > out/txt.txt
+          n=$(wc -l < out/txt.txt)
+          put() { # name, content
+            id=$(api "https://api.cloudflare.com/client/v4/zones/$Z/dns_records?type=TXT&name=$1" | jq -r '.result[0].id // empty')
+            body=$(jq -n --arg n "$1" --arg c "$2" '{type:"TXT",name:$n,content:$c,ttl:300}')
+            if [ -n "$id" ]; then api -X PUT "https://api.cloudflare.com/client/v4/zones/$Z/dns_records/$id" -d "$body" >/dev/null
+            else api -X POST "https://api.cloudflare.com/client/v4/zones/$Z/dns_records" -d "$body" >/dev/null; fi
+          }
+          put "count.rdns.v2fall.com" "$n|$(date -u +%s)"
+          i=0; while IFS= read -r l; do put "$i.rdns.v2fall.com" "$(printf '%s' "$l" | cut -c1-240)"; i=$((i+1)); done < out/txt.txt
+          echo "dns lines: $n"
+
+      - name: Tell the owner when no address answers
+        run: |
+          up=$(cat out/up.txt 2>/dev/null | tr -d ' ')
+          if [ -n "$up" ]; then exit 0; fi
+          prev=$(curl -fsS --max-time 15 "https://raw.githubusercontent.com/${{ github.repository }}/radar-snap/radar.json" | jq -r '.at // 0' || echo 0)
+          age=$(( $(date -u +%s) - prev ))
+          # the snapshot is older than 25 minutes too: twice in a row
+          if [ "$age" -gt 1500 ] && [ -n "$TG" ] && [ -n "$ADMIN" ]; then
+            curl -sS --max-time 15 "https://api.telegram.org/bot$TG/sendMessage" --data-urlencode "chat_id=$ADMIN" \
+              --data-urlencode "text=🔴 رادار V2Fall از هیچ‌کدام از سه آدرسش جواب نمی‌دهد (بیش از ۲۵ دقیقه). اپ‌ها از نسخه‌ی ذخیره و DNS نشان می‌دهند." >/dev/null
+          fi
