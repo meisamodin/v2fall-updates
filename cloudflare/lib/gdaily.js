@@ -1,7 +1,7 @@
 // 🗓 Everyday group tools (round 31l–31n):
 //  /santa («بابانوئل مخفی»)      — sign up with a button; an admin draws; each person gets their giftee in private
 //  /nowruz («چقدر تا نوروز»)      — the countdown to the new Persian year (the exact moment of the equinox)
-//  /steps 8000 («قدم ۸۰۰۰»)       — a step challenge: today's steps, the week's table
+//  «قدم ۸۰۰۰»                    — a word for the existing /checkin table (gmore.js)
 //  /stock («انبار»)               — simple stock for sellers: /stock add کفش 10 · /stock sell کفش 2 · low-stock warning
 //  /when («کی وقت داریم؟»)        — everyone ticks the hours that suit them; the best time is shown
 //  /twotruths a | b | c          — two truths and a lie: the group votes, the author reveals
@@ -32,7 +32,6 @@ async function db(env) {
   const d = env.STATS; if (!d || !d.prepare) return null
   if (!READY) {
     await d.batch([d.prepare('CREATE TABLE IF NOT EXISTS dl_kv (k TEXT PRIMARY KEY, v TEXT, at INTEGER)'),
-      d.prepare('CREATE TABLE IF NOT EXISTS dl_steps (chat INTEGER, uid INTEGER, n TEXT, d INTEGER, steps INTEGER, PRIMARY KEY (chat, uid, d))'),
       d.prepare('CREATE TABLE IF NOT EXISTS dl_stock (chat INTEGER, item TEXT, qty INTEGER, low INTEGER DEFAULT 2, PRIMARY KEY (chat, item))'),
       d.prepare('CREATE TABLE IF NOT EXISTS dl_att (chat INTEGER, uid INTEGER, n TEXT, k TEXT, at INTEGER)'),
       d.prepare('CREATE INDEX IF NOT EXISTS dl_att_c ON dl_att (chat, at)'),
@@ -44,7 +43,7 @@ async function db(env) {
 const kget = async (d, k) => { const r = await d.prepare('SELECT v FROM dl_kv WHERE k = ?').bind(k).first(); try { return r ? JSON.parse(r.v) : null } catch (e) { return null } }
 const kput = (d, k, v) => d.prepare('INSERT OR REPLACE INTO dl_kv (k, v, at) VALUES (?, ?, ?)').bind(k, JSON.stringify(v), now()).run()
 
-export const DAILY_CMDS = ['santa', 'nowruz', 'steps', 'stock', 'when', 'twotruths', 'attend']
+export const DAILY_CMDS = ['santa', 'nowruz', 'stock', 'when', 'twotruths', 'attend'] // steps: «قدم ۸۰۰۰» goes to the existing /checkin (gmore.js)
 export function dailyWord(text) {
   const t = String(text || '').replace(/@v2fallbot/ig, '').replace(/\u200c/g, ' ').trim()
   if (/^(بابا ?نوئل مخفی|سکرت سانتا|secret santa)$/i.test(t)) return ['santa', '']
@@ -87,14 +86,6 @@ export async function dailyCmd(ctx, m, cmd, arg) {
     }
     const ppl = (s && s.p) || []
     await say(env, m, `🎅 <b>بابانوئل مخفی</b>\nهر کس می‌خواهد شرکت کند «من هستم» را بزند (ربات را هم در پیوی استارت کنید). ادمین با <code>/santa draw</code> قرعه می‌کشد و هر نفر در پیوی می‌فهمد برای چه کسی هدیه بگیرد.\n\nشرکت‌کننده‌ها (${fa(ppl.length)}): ${ppl.map(p => esc(p[1])).join('، ') || '—'}`, [[B('🙋 من هستم', 'dy:sj'), B('🚪 انصراف', 'dy:sl')]])
-    return true
-  }
-  if (cmd === 'steps') {
-    if (await grp()) return true
-    const n = parseInt(en(arg), 10), today = day(now())
-    if (n > 0 && n < 100000) await d.prepare('INSERT OR REPLACE INTO dl_steps (chat, uid, n, d, steps) VALUES (?, ?, ?, ?, ?)').bind(chat, u.id, nm(u), today, n).run()
-    const rows = (await d.prepare('SELECT uid, MAX(n) AS n, SUM(steps) AS s, COUNT(*) AS k FROM dl_steps WHERE chat = ? AND d > ? GROUP BY uid ORDER BY s DESC LIMIT 15').bind(chat, today - 7).all()).results || []
-    await say(env, m, (n > 0 ? `👟 ثبت شد: امروز ${fa(n)} قدم${n >= 10000 ? ' — عالی! 🔥' : ''}\n\n` : '') + '🏆 <b>جدول قدم‌های این هفته</b>\n' + (rows.length ? rows.map((x, i) => `${['🥇', '🥈', '🥉'][i] || fa(i + 1) + '.'} ${esc(x.n)} — ${fa(x.s)} (${fa(x.k)} روز)`).join('\n') : '—') + '\n\nثبت: «قدم ۸۰۰۰» یا <code>/steps 8000</code>')
     return true
   }
   if (cmd === 'stock') {

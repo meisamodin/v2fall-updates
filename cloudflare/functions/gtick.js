@@ -12,6 +12,7 @@ import { clubCron } from '../lib/gclub.js'
 import { modCron } from '../lib/gmod.js'
 import { watchCron } from '../lib/gwho.js'
 import { smartCron } from '../lib/gsmart.js'
+import { plusCron } from '../lib/gplus.js'
 
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
@@ -32,6 +33,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(modCron(env).catch(e => oops(env, 'modCron', e)))
     ctx.waitUntil(watchCron(env).catch(e => oops(env, 'watchCron', e)))
     ctx.waitUntil(smartCron(env).catch(e => oops(env, 'smartCron', e)))
+    ctx.waitUntil(plusCron(env).catch(e => oops(env, 'plusCron', e)))
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     return new Response('ok')
   }

@@ -38,6 +38,7 @@ async function db(env) {
 }
 
 export const SMART_CMDS = ['minutes', 'debate', 'judge', 'capsule', 'milestones', 'morning', 'missyou']
+// /morning: the morning brief already exists in /settings («پیام صبحگاهی»); the command only points there
 const FIG = { حافظ: 'Hafez, the 14th-century Persian poet', سعدی: 'Saadi, the 13th-century Persian poet', مولانا: 'Rumi (Molana)', مولوی: 'Rumi (Molana)', فردوسی: 'Ferdowsi, the poet of the Shahnameh', خیام: 'Omar Khayyam, poet, mathematician and astronomer', 'ابن سینا': 'Avicenna (Ibn Sina), physician and philosopher', 'ابوعلی سینا': 'Avicenna (Ibn Sina)', کوروش: 'Cyrus the Great', انیشتین: 'Albert Einstein', 'رازی': 'Razi (Rhazes), the physician and chemist', 'پروین اعتصامی': 'Parvin Etesami, the poet', 'نیوتن': 'Isaac Newton', 'تسلا': 'Nikola Tesla', 'شکسپیر': 'William Shakespeare' }
 const FIGRE = new RegExp('^(?:از|با) (' + Object.keys(FIG).join('|') + ') (?:بپرس|بپرسم|حرف بزن|سوال کن)[:：،]?\\s*([\\s\\S]{2,600})$')
 // a word without a slash → [kind, arg]
@@ -103,7 +104,8 @@ export async function smartCmd(ctx, m, cmd, arg) {
     await d.prepare('INSERT INTO capsule (chat, uid, n, t, at, due) VALUES (?, ?, ?, ?, ?, ?)').bind(chat, u.id || 0, String(u.first_name || '').slice(0, 30), body.slice(0, 1500), now(), now() + nn * (unit === 'سال' ? 365 : 30) * 86400).run()
     await say(env, m, `🕰 در کپسول زمان گذاشته شد؛ ${fa(nn)} ${unit} دیگر همین‌جا ${priv ? 'برایت می‌فرستم' : 'منتشر می‌شود'}. ✨`); return true
   }
-  if (['milestones', 'morning', 'missyou'].includes(cmd)) {
+  if (cmd === 'morning') { await say(env, m, '🚦 کارت وضعیت صبح از قبل در تنظیمات هست: ادمین /settings را بزند و «پیام صبحگاهی» را روشن کند (هر روز بعد از ساعت ۹، وضعیت اپراتورها و آخرین نسخه).\nوضعیت لحظه‌ای: «مشکل از منه؟» · «دماسنج فیلترینگ»'); return true }
+  if (['milestones', 'missyou'].includes(cmd)) {
     if (priv) { await say(env, m, 'این برای گروه‌هاست.'); return true }
     if (!(await isAdmin(env, chat, u.id))) { await say(env, m, '⛔ فقط ادمین‌ها.'); return true }
     const on = /^(on|روشن|1)$/i.test(arg), off = /^(off|خاموش|0)$/i.test(arg)
@@ -137,10 +139,6 @@ export async function smartCron(env) {
     await post(env, c.chat, `🕰 <b>کپسول زمان</b> — ${fa(Math.max(1, Math.round((now() - c.at) / 86400 / 30)))} ماه پیش ${c.uid ? link({ id: c.uid, first_name: c.n }) : esc(c.n)} نوشت:\n\n${esc(c.t)}`)
   }
   const t = new Date(Date.now() + 12600000), h = t.getUTCHours(), day = t.toISOString().slice(0, 10)
-  if (h === 9 && t.getUTCMinutes() < 20 && !(await rlOver('morning:' + day, 1, 86400))) {
-    const chats = (await d.prepare("SELECT chat FROM gsmart_on WHERE k = 'morning' LIMIT 300").all()).results || []
-    if (chats.length) { const card = await morningCard(env); for (const c of chats) { const r = await post(env, c.chat, card); if (r && !r.ok && /kicked|not found|chat not found/i.test(r.description || '')) await d.prepare("DELETE FROM gsmart_on WHERE chat = ? AND k = 'morning'").bind(c.chat).run() } }
-  }
   if (t.getUTCDay() === 5 && h === 11 && !(await rlOver('missyou:' + day, 1, 86400))) {
     const chats = (await d.prepare("SELECT chat FROM gsmart_on WHERE k = 'missyou' LIMIT 200").all()).results || []
     for (const c of chats) {
