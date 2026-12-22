@@ -46,7 +46,7 @@ export function parseWhen(t) {
   return null
 }
 const whenFa = at => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
-export const REMIND_Q = /^(یادم بنداز|یادم بیار|یادآوری کن|\/remind\b)/
+export const REMIND_Q = /^(یادم بنداز|یادم بیار|یادش بنداز|یادشون بنداز|یادآوری کن|\/remind\b)/
 async function remind(ctx, m, text) {
   const { env } = ctx, u = m.from, chat = m.chat.id
   const w = parseWhen(text)
@@ -57,9 +57,11 @@ async function remind(ctx, m, text) {
   const d = await proDb(env)
   const cnt = await d.prepare("SELECT COUNT(*) n FROM sched WHERE by = ? AND kind = 'o' AND next > ?").bind(u.id, now()).first()
   if (cnt && cnt.n >= 25) { await say(env, chat, 'بیش از ۲۵ یادآوری باز داری.', null, rp(m)); return }
-  const body = { k: 'html', t: `⏰ ${chat > 0 ? '' : link(u) + '، '}یادآوری: <b>${esc(note)}</b>` }
+  // «یادش بنداز …» on a reply in a group: the reminder mentions that person (and says who asked)
+  const r0 = m.reply_to_message, other = chat < 0 && /^یادش(ون)? بنداز/.test(String(text).trim()) && r0 && r0.from && !r0.from.is_bot && r0.from.id !== u.id ? r0.from : null
+  const body = { k: 'html', t: other ? `⏰ ${link(other)}، یادآوری از طرف ${esc(nm(u))}: <b>${esc(note)}</b>` : `⏰ ${chat > 0 ? '' : link(u) + '، '}یادآوری: <b>${esc(note)}</b>` }
   await d.prepare("INSERT INTO sched (chat, kind, hm, every, next, body, by) VALUES (?, 'o', '', 0, ?, ?, ?)").bind(chat, at, JSON.stringify(body), u.id).run()
-  await say(env, chat, `⏰ باشه! ${whenFa(at)} یادت می‌اندازم:\n«${esc(note)}»`, null, rp(m))
+  await say(env, chat, `⏰ باشه! ${whenFa(at)} ${other ? 'یاد ' + esc(nm(other)) : 'یادت'} می‌اندازم:\n«${esc(note)}»`, null, rp(m))
 }
 
 // ================= ✍️ rewrite, 🔗 summary, 🔎 fact check (replies) =================

@@ -32,6 +32,7 @@ import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
 import { aiHelp, aiWord } from '../lib/gai.js';
 import { whoWord, whoMe, whoSite } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
+import { teamCmd, teamJoin, teamMsg, TEAM_CMDS } from '../lib/gteam.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
@@ -640,6 +641,7 @@ export async function onRequestPost(ctx) {
       // a welcome for new members (deleted after a minute); captcha, custom welcome and the bots lock first (ghelp.js)
       if (gm.new_chat_members && gm.new_chat_members.length) { await proJoin(gctx, gm); await extraJoin(gctx, gm) }
       if (gm.new_chat_members && gm.new_chat_members.length) await modJoin(gctx, gm).catch(() => {}) // username / photo checks (gmod.js)
+      if (gm.new_chat_members && gm.new_chat_members.length) await teamJoin(gctx, gm).catch(() => {}) // newcomer slow mode (gteam.js)
       if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
@@ -653,6 +655,7 @@ export async function onRequestPost(ctx) {
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       if (await modMsg(gctx, gm)) return new Response('ok') // too long (gmod.js)
+      if (await teamMsg(gctx, gm).catch(() => false)) return new Response('ok') // newcomer slow mode (gteam.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)
       if (await extraMsg(gctx, gm)) return new Response('ok') // word chain and typing race answers, AFK, karma, reactions, pin archive (gextra.js)
       if (await funMsg(gctx, gm)) return new Response('ok') // مشاعره، بیست سؤالی، ریاضی، کلمه‌ی مخفی (gfun.js)
@@ -725,6 +728,7 @@ export async function onRequestPost(ctx) {
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
       { const ww = !cmd && !gm.reply_to_message ? whoWord(gt) : '' // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js): unmentioned at most once in 5 minutes per group
         if (ww && (mentioned || !(await rlOver('who:' + gch, 1, 300)))) { const r = ww === 'me' ? await whoMe(env, gf.id) : await whoSite(env, +ww.slice(5)); await send({ text: r.text, md: true }, r.rows); return new Response('ok') } }
+      if (TEAM_CMDS.includes(cmd)) { if (await teamCmd(gctx, gm, cmd, cm ? cm[3] || '' : '')) return new Response('ok') } // member tags, newcomer slow mode (gteam.js)
       { const lw = !cmd ? lifeWord(gt) : null // «لیست خرید»، «خرج ۲۵۰ هزار ناهار»، /shop /todo /spend /budget /piggy (glife.js)
         if (LIFE_CMDS.includes(cmd) || lw) { if (await lifeCmd(gctx, gm, lw ? lw[0] : cmd, lw ? lw[1] : cm ? cm[3] || '' : '')) return new Response('ok') } }
       { const pw2 = !cmd ? playWord(gt.replace(/@v2fallbot/ig, '')) : '' // more games: /flags, «تا حالا»، «دارت»، «میلیونر»، «تابو» (gplay.js)
