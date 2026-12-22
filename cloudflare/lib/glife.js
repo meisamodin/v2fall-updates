@@ -40,13 +40,15 @@ async function db(env) {
       d.prepare('CREATE INDEX IF NOT EXISTS lf_list_c ON lf_list (chat, k)'),
       d.prepare('CREATE TABLE IF NOT EXISTS lf_spend (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, at INTEGER, amt INTEGER, cat TEXT, note TEXT)'),
       d.prepare('CREATE INDEX IF NOT EXISTS lf_spend_u ON lf_spend (uid, at)'),
+      d.prepare('CREATE TABLE IF NOT EXISTS lf_debt (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER, a INTEGER, an TEXT, b INTEGER, bn TEXT, amt INTEGER, note TEXT, at INTEGER)'),
+      d.prepare('CREATE INDEX IF NOT EXISTS lf_debt_c ON lf_debt (chat)'),
       d.prepare('CREATE TABLE IF NOT EXISTS lf_user (uid INTEGER PRIMARY KEY, budget INTEGER DEFAULT 0, gname TEXT, gtarget INTEGER DEFAULT 0, ghave INTEGER DEFAULT 0, warned TEXT)')])
     READY = true
   }
   return d
 }
 
-export const LIFE_CMDS = ['shop', 'todo', 'spend', 'budget', 'piggy']
+export const LIFE_CMDS = ['shop', 'todo', 'spend', 'budget', 'piggy', 'lend', 'paid', 'debts', 'settle']
 // words without a slash: «لیست خرید»، «کارهام»، «خرج ۲۵۰ هزار ناهار»، «خرج‌هام»، «قلک»
 export function lifeWord(t) {
   const o = String(t || '').replace(/@\w+/g, '').trim(), s = o.replace(/\u200c/g, ' ')
@@ -56,6 +58,9 @@ export function lifeWord(t) {
   if (/^خرج\s+[\d۰-۹]/.test(s)) return ['spend', o.replace(/^خرج\s+/, '')]
   if (/^(خرج ?هام|خرج های من|دخل و خرج|حساب خرج)$/.test(s)) return ['spend', '']
   if (/^(قلک|قلکم|پس ?انداز من)$/.test(s)) return ['piggy', '']
+  if (/^(قرض دادم|بهش قرض دادم)\s+[\d۰-۹]/.test(s)) return ['lend', o.replace(/^(بهش )?قرض دادم\s+/, '')]
+  if (/^(پس دادم|بهش دادم|پرداخت کردم)\s+[\d۰-۹]/.test(s)) return ['paid', o.replace(/^(پس دادم|بهش دادم|پرداخت کردم)\s+/, '')]
+  if (/^(حساب ?کتاب|بدهی ?ها|کی به کی بدهکاره)[؟?]?$/.test(s)) return ['debts', '']
   return null
 }
 
@@ -100,6 +105,12 @@ async function spendView(d, uid, note) {
   return { text: L.filter((x, i) => x || i).join('\n').trim(), rows: lr.length ? [[B('↩️ حذف آخری', 'lf:u'), B('🔄 تازه کن', 'lf:s')]] : null }
 }
 
+// what b owes a (negative: a owes b)
+async function pairNet(d, chat, a, b) {
+  const r = await d.prepare('SELECT SUM(CASE WHEN a = ? THEN amt ELSE -amt END) AS s FROM lf_debt WHERE chat = ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))').bind(a, chat, a, b, b, a).first()
+  return (r && r.s) || 0
+}
+
 // ---- piggy ----
 async function piggyView(d, uid, note) {
   const u = await d.prepare('SELECT gname, gtarget, ghave FROM lf_user WHERE uid = ?').bind(uid).first()
@@ -131,6 +142,30 @@ export async function lifeCmd(ctx, m, cmd, arg) {
       if (!priv) { await say(env, m, note + '\nگزارش کامل در پی‌وی ربات: «خرج‌هام»'); return true }
     }
     const v = await spendView(d, uid, note); await say(env, m, v.text, v.rows); return true
+  }
+  if (cmd === 'lend' || cmd === 'paid' || cmd === 'settle') { // 🤝 friends' ledger, per chat: reply to the other person
+    const r = m.reply_to_message, o = r && r.from && !r.from.is_bot && r.from.id !== uid ? r.from : null
+    const help = { lend: 'روی پیام کسی که بهش قرض دادی ریپلای کن: <code>/lend 500 هزار ناهار</code> (یا «قرض دادم ۵۰۰ هزار»)', paid: 'روی پیام کسی که بهش پول پس دادی ریپلای کن: <code>/paid 200 هزار</code> (یا «پس دادم ۲۰۰ هزار»)', settle: 'روی پیام کسی که بدهی‌اش به تو صاف شد ریپلای کن: <code>/settle</code>' }[cmd]
+    if (!o) { await say(env, m, '🤝 ' + help); return true }
+    const me = String((m.from.first_name || m.from.username || '')).slice(0, 30), him = String(o.first_name || o.username || '').slice(0, 30)
+    if (cmd === 'settle' && (await pairNet(d, m.chat.id, uid, o.id)) < 0) { await say(env, m, '🤝 تو بدهکاری؛ صاف کردن حساب با طلبکار است (یا با /paid پرداختت را ثبت کن).'); return true }
+    if (cmd === 'settle') { await d.prepare('DELETE FROM lf_debt WHERE chat = ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))').bind(m.chat.id, uid, o.id, o.id, uid).run(); await say(env, m, `✅ حساب ${esc(me)} و ${esc(him)} صاف شد.`); return true }
+    const [amt, note] = money(arg)
+    if (!amt || amt > 1e12) { await say(env, m, '🤝 ' + help); return true }
+    // a row (a → b) means b owes a: «lend» and «paid» are both money from me to him
+    await d.prepare('INSERT INTO lf_debt (chat, a, an, b, bn, amt, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(m.chat.id, uid, me, o.id, him, amt, String(note || (cmd === 'paid' ? 'پس داد' : '')).slice(0, 60), now()).run()
+    const net = await pairNet(d, m.chat.id, uid, o.id)
+    await say(env, m, `${cmd === 'lend' ? '🤝 ثبت شد: ' + esc(me) + ' به ' + esc(him) + ' ' + toman(amt) + ' تومان قرض داد' : '💵 ثبت شد: ' + esc(me) + ' به ' + esc(him) + ' ' + toman(amt) + ' تومان داد'}${note ? ' («' + esc(note) + '»)' : ''}\n\n${net > 0 ? `حالا ${esc(him)} به ${esc(me)} <b>${toman(net)}</b> تومان بدهکار است.` : net < 0 ? `حالا ${esc(me)} به ${esc(him)} <b>${toman(-net)}</b> تومان بدهکار است.` : 'حسابتان صاف است ✅'}\nهمه‌ی حساب‌ها: /debts`)
+    return true
+  }
+  if (cmd === 'debts') {
+    const rows = (await d.prepare('SELECT a, an, b, bn, SUM(amt) AS s FROM lf_debt WHERE chat = ? GROUP BY a, b').bind(m.chat.id).all()).results || []
+    const net = new Map(), names = {}
+    for (const x of rows) { names[x.a] = x.an; names[x.b] = x.bn; const k = x.a < x.b ? x.a + ':' + x.b : x.b + ':' + x.a, sign = x.a < x.b ? 1 : -1; net.set(k, (net.get(k) || 0) + sign * x.s) }
+    const L = []
+    for (const [k, v] of net) { if (!v) continue; const [p1, p2] = k.split(':'); const [cr, db] = v > 0 ? [p1, p2] : [p2, p1]; L.push(`• ${esc(names[db] || '؟')} به ${esc(names[cr] || '؟')}: <b>${toman(Math.abs(v))}</b> تومان`) }
+    await say(env, m, L.length ? '🤝 <b>حساب‌کتاب این گروه</b> (کی به کی بدهکار است)\n\n' + L.slice(0, 40).join('\n') + '\n\nصاف کردن: روی پیام طرف <code>/settle</code>' : '🤝 هیچ بدهی‌ای ثبت نشده.\nقرض دادی؟ روی پیام طرف ریپلای کن: <code>/lend 500 هزار</code>')
+    return true
   }
   if (cmd === 'budget') {
     const [amt] = money(arg)

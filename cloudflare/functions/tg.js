@@ -30,8 +30,9 @@ import { anonLink, anonPrivate, anonCb, ANON_WORD } from '../lib/ganon.js';
 import { statsCmd, statsWord, STATS_CMDS } from '../lib/gstats.js';
 import { playCmd, playCb, playMsg, playWord, PLAY_CMDS } from '../lib/gplay.js';
 import { aiHelp, aiWord } from '../lib/gai.js';
-import { whoWord, whoMe, whoSite } from '../lib/gwho.js';
+import { whoWord, whoMe, whoSite, watchWord, watchAdd } from '../lib/gwho.js';
 import { lifeCmd, lifeCb, lifeWord, LIFE_CMDS } from '../lib/glife.js';
+import { linkWord, linkHelp } from '../lib/glink.js';
 import { teamCmd, teamJoin, teamMsg, TEAM_CMDS, TOPICS_WORD } from '../lib/gteam.js';
 import { proPre, proPost, proJoin, proLeft, proCmd, proCb, proPrivate, joinRequest, PRO_CMDS } from '../lib/gpro.js';
 
@@ -726,6 +727,10 @@ export async function onRequestPost(ctx) {
       }
       if (!cmd && gm.reply_to_message) { const aw = aiWord(gt) // one-word AI helpers on a reply (gai.js); everyday questions («درسته؟»، «این چیه؟») only with a mention
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
+      { const lk = !cmd ? linkWord(gt) : '' // «این لینک امنه؟» / «این پیام کلاهبرداریه؟» (glink.js)
+        if (lk) { const r0 = gm.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : gt
+          await tg(env, 'sendMessage', Object.assign({ chat_id: gch, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, gch, src, lk), reply_parameters: { message_id: (r0 || gm).message_id, allow_sending_without_reply: true } }, gm.is_topic_message ? { message_thread_id: gm.message_thread_id } : {})); return new Response('ok') } }
+      { const wt = !cmd ? watchWord(gt) : null; if (wt) { await send({ text: (await watchAdd(env, gf.id, wt)) + '\n(اگر ربات را در پیوی استارت نکرده‌ای، اول @v2fallbot را استارت کن.)' }); return new Response('ok') } } // site watch (gwho.js)
       { const ww = !cmd && !gm.reply_to_message ? whoWord(gt) : '' // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js): unmentioned at most once in 5 minutes per group
         if (ww && (mentioned || !(await rlOver('who:' + gch, 1, 300)))) { const r = ww === 'me' ? await whoMe(env, gf.id) : await whoSite(env, +ww.slice(5)); await send({ text: r.text, md: true }, r.rows); return new Response('ok') } }
       { const tw = !cmd && TOPICS_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()); if (TEAM_CMDS.includes(cmd) || tw) { if (await teamCmd(gctx, gm, tw ? 'topics' : cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // member tags, newcomer slow mode (gteam.js)
@@ -838,6 +843,9 @@ export async function onRequestPost(ctx) {
       const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (m.reply_to_message && aiWord(qt)) { if (await aiHelp(gctx, m, aiWord(qt))) return new Response('ok'); } // the same helpers in private (gai.js)
+      { const lk = qt.startsWith('/') ? '' : linkWord(qt); if (lk) { const r0 = m.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : qt
+          await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
+      { const wt = qt.startsWith('/') ? null : watchWord(qt); if (wt) { await sendAnswer(env, m.chat.id, { text: await watchAdd(env, m.from.id, wt) }); return new Response('ok') } } // «وقتی اینستا باز شد خبرم کن» (gwho.js)
       { const ww = qt.startsWith('/') ? '' : whoWord(qt); if (ww) { const r = ww === 'me' ? await whoMe(env, m.from.id) : await whoSite(env, +ww.slice(5)); await sendAnswer(env, m.chat.id, { text: r.text, md: true }, { rows: r.rows }); return new Response('ok'); } } // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js)
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
       if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)

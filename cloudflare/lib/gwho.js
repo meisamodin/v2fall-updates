@@ -69,3 +69,44 @@ export async function whoSite(env, i) {
 }
 
 
+
+// 🔔 «وقتی اینستا روی همراه اول باز شد خبرم کن»: one private note when the radar sees the change, then the watch ends.
+// D1 site_watch (kept 30 days at most); checked from the cron at most every 10 minutes.
+let WREADY = false;
+async function wdb(env) {
+  const d = env.STATS; if (!d || !d.prepare) return null;
+  if (!WREADY) { await d.prepare('CREATE TABLE IF NOT EXISTS site_watch (uid INTEGER, s INTEGER, a INTEGER, want TEXT, at INTEGER, PRIMARY KEY (uid, s, a))').run(); WREADY = true; }
+  return d;
+}
+const opFind = t => { for (const [a, v] of Object.entries(ISP)) if (t.includes(v[0]) || t.toLowerCase().includes(String(v[1]).toLowerCase())) return +a; if (/همراه ?اول|mci/i.test(t)) return 197207; if (/مخابرات|ADSL/i.test(t)) return 58224; return 0; };
+export function watchWord(text) {
+  const t = String(text || '').replace(/@\w+/g, ' ').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!/خبرم کن|بهم بگو|خبر بده/.test(t) || t.length > 90) return null;
+  const hit = ALIAS.find(([, r]) => r.test(t)); if (!hit) return null;
+  const want = /(بسته|فیلتر) (شد|بشه)/.test(t) ? 'block' : /باز (شد|بشه|میشه)/.test(t) ? 'open' : null; if (!want) return null;
+  return { s: hit[0], a: opFind(t), want };
+}
+export async function watchAdd(env, uid, w) {
+  const d = await wdb(env); if (!d) return 'الان نشد.';
+  const c = await d.prepare('SELECT COUNT(*) AS n FROM site_watch WHERE uid = ?').bind(uid).first();
+  if (c && c.n >= 10) return '🔔 ده تا هشدار فعال داری؛ صبر کن یکی برسد.';
+  await d.prepare('INSERT OR REPLACE INTO site_watch (uid, s, a, want, at) VALUES (?, ?, ?, ?, ?)').bind(uid, w.s, w.a, w.want, Math.floor(Date.now() / 1000)).run();
+  return `🔔 باشه! وقتی ${SITES[w.s][1]} ${w.a ? 'روی ' + opName(w.a) : 'روی یکی از اپراتورها'} ${w.want === 'open' ? 'باز شد' : 'فیلتر شد'} در پیوی خبرت می‌کنم (تا ۳۰ روز).\nداده از گزارش ناشناس کاربران اپ V2Fall است.`;
+}
+export async function watchCron(env) {
+  const d = await wdb(env); if (!d) return;
+  const lk = new Request('https://mem.v2fall.internal/sitewatch/' + Math.floor(Date.now() / 600e3));
+  if (await caches.default.match(lk)) return;
+  await caches.default.put(lk, new Response('1', { headers: { 'Cache-Control': 'max-age=700' } }));
+  await d.prepare('DELETE FROM site_watch WHERE at < ?').bind(Math.floor(Date.now() / 1000) - 30 * 86400).run();
+  const ws = (await d.prepare('SELECT * FROM site_watch LIMIT 500').all()).results || []; if (!ws.length) return;
+  const sum = await siteSummary(env.STATS).catch(() => null); if (!sum) return;
+  const state = (a, s) => { const o = sum.ops.find(x => x.a === a), x = o && o.s.find(v => v.s === s); return x && x.now != null ? x.now : null; };
+  for (const w of ws) {
+    const ops = w.a ? [w.a] : sum.ops.map(o => o.a);
+    const hit = ops.find(a => { const p = state(a, w.s); return p != null && (w.want === 'open' ? p >= 70 : p <= 20); });
+    if (!hit) continue;
+    await d.prepare('DELETE FROM site_watch WHERE uid = ? AND s = ? AND a = ?').bind(w.uid, w.s, w.a).run();
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: w.uid, text: `🔔 ${w.want === 'open' ? '✅ ' + SITES[w.s][1] + ' روی ' + opName(hit) + ' باز شد' : '🚫 ' + SITES[w.s][1] + ' روی ' + opName(hit) + ' فیلتر شد'} (${FA(state(hit, w.s))}٪ گزارش‌های ساعت اخیر).\nهشدار دوباره: «وقتی ${SITES[w.s][1]} باز شد خبرم کن»` }) }).catch(() => {});
+  }
+}
