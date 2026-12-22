@@ -1184,6 +1184,19 @@ export async function drawPicture(env, q) {
 
 // ---- photo editing: «پس‌زمینه‌اش رو عوض کن»، «کارتونی‌اش کن»، «یه کلاه بذار سرش» on a photo (or a reply to one) ----
 export const EDIT_Q = /ادیت|ویرایش|تغییر بده|تغییرش بده|عوض کن|عوضش کن|اضافه کن|حذف کن|پاک کن|بردار|پس ?زمینه|بک ?گراند|کارتونی|انیمه|نقاشی(‌|\s)?(اش|ش) کن|سیاه ?سفید|رنگی کن|شبیه .{1,20} کن|بذار (رو|روی|سر|توی|تو)|\bedit\b|\bchange\b|\bremove\b|\badd\b|make (it|him|her|me|this)|background|cartoon|anime|ghibli|recolor|colorize/i
+// width and height of a JPEG (from its SOF marker)
+function jpegSize(u8) {
+  try {
+    let i = 2
+    while (i < u8.length - 9) {
+      if (u8[i] !== 0xff) { i++; continue }
+      const mk = u8[i + 1], len = (u8[i + 2] << 8) | u8[i + 3]
+      if (mk >= 0xc0 && mk <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mk)) return [(u8[i + 7] << 8) | u8[i + 8], (u8[i + 5] << 8) | u8[i + 6]]
+      i += 2 + len
+    }
+  } catch (e) {}
+  return null
+}
 export async function editPhoto(env, fileId, how, smallId) {
   const errs = [], log = async () => { try { await env.CODES.put('dbg:edit', JSON.stringify({ at: new Date().toISOString(), errs }), { expirationTtl: 7 * 86400 }) } catch (e) {} }
   const bytes = await tgFile(env, fileId, 8 << 20)
@@ -1194,7 +1207,7 @@ export async function editPhoto(env, fileId, how, smallId) {
   const toU8 = b64s => { const bin = atob(b64s), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k); return u8 }
   // Gemini's image model edits best
   if (env.GEMINI_KEY) {
-    for (const m of ['gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation']) {
+    for (const m of ['gemini-2.5-flash-image']) {
       try {
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(env.GEMINI_KEY), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(14000),
@@ -1207,16 +1220,24 @@ export async function editPhoto(env, fileId, how, smallId) {
       } catch (e) { errs.push(m + ' ' + e.message) }
     }
   } else errs.push('no GEMINI_KEY')
-  // Workers AI img2img (free): a smaller copy of the photo
+  // Workers AI FLUX.2 (free): edits the photo itself (it takes the photo as a reference image)
   if (env.AI) {
-    const sb = smallId && smallId !== fileId ? await tgFile(env, smallId, 2 << 20) : bytes
-    for (const strength of [0.5]) {
+    const sb = smallId && smallId !== fileId && bytes.length > (3 << 20) ? (await tgFile(env, smallId, 4 << 20)) || bytes : bytes
+    const [w0, h0] = jpegSize(sb) || [1024, 1024], k = Math.min(1, 1024 / Math.max(w0, h0))
+    const w = Math.max(256, Math.round(w0 * k / 16) * 16), h = Math.max(256, Math.round(h0 * k / 16) * 16)
+    for (const [m, steps] of [['@cf/black-forest-labs/flux-2-klein-9b', 0], ['@cf/black-forest-labs/flux-2-dev', 20], ['@cf/black-forest-labs/flux-2-klein-4b', 0]]) {
       try {
-        const o = await env.AI.run('@cf/runwayml/stable-diffusion-v1-5-img2img', { prompt: ins, image: Array.from(sb || bytes), strength, num_steps: 20, guidance: 7.5 })
-        const u8 = o instanceof ReadableStream ? new Uint8Array(await new Response(o).arrayBuffer()) : o instanceof Uint8Array ? o : o instanceof ArrayBuffer ? new Uint8Array(o) : o && o.image ? toU8(o.image) : null
-        if (u8 && u8.length > 1000) return { image: u8, by: 'sd-img2img' }
-        errs.push('img2img empty ' + typeof o)
-      } catch (e) { errs.push('img2img ' + String(e.message || e).slice(0, 160)) }
+        const form = new FormData()
+        form.append('prompt', ins + '. Keep everything else in the photo exactly as it is: same scene, framing, light and people.')
+        form.append('input_image_0', new Blob([sb], { type: 'image/jpeg' }), 'photo.jpg')
+        form.append('width', String(w)); form.append('height', String(h))
+        if (steps) form.append('steps', String(steps))
+        const fr = new Response(form)
+        const o = await Promise.race([env.AI.run(m, { multipart: { body: fr.body, contentType: fr.headers.get('content-type') } }), sleep(22000).then(() => { throw new Error('timeout') })])
+        const u8 = o && o.image ? toU8(o.image) : o instanceof ReadableStream ? new Uint8Array(await new Response(o).arrayBuffer()) : o instanceof Uint8Array ? o : null
+        if (u8 && u8.length > 1000) return { image: u8, by: m.split('/').pop() }
+        errs.push(m + ' empty ' + typeof o)
+      } catch (e) { errs.push(m + ' ' + String(e.message || e).slice(0, 160)) }
     }
   } else errs.push('no Workers AI')
   await log()
