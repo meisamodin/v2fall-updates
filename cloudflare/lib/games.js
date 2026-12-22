@@ -48,6 +48,8 @@ const Bt = (text, data, style) => { const b = { text, callback_data: data }; if 
 const Ub = (text, url) => ({ text, url })
 const adm = (ctx, chat, uid) => (ctx.isAdmin || isAdmin)(ctx.env, chat, uid)
 
+// the league week: Saturday to Friday, Tehran time
+export const leagueWeek = (t = Date.now()) => Math.floor((Math.floor((t + 3.5 * 3600e3) / 86400e3) - 2) / 7)
 // ---- storage ----
 let GT = false
 async function store(env) {
@@ -56,11 +58,13 @@ async function store(env) {
   if (!GT) {
     await d.batch([d.prepare('CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, v INTEGER, t INTEGER, s TEXT)'),
       d.prepare('CREATE TABLE IF NOT EXISTS game_pts (chat INTEGER, uid INTEGER, g TEXT, n TEXT, p INTEGER, PRIMARY KEY (chat, uid, g))'),
+      d.prepare('CREATE TABLE IF NOT EXISTS league (wk INTEGER, chat INTEGER, p INTEGER, PRIMARY KEY (wk, chat))'),
       d.prepare('CREATE TABLE IF NOT EXISTS quiz_q (id INTEGER PRIMARY KEY AUTOINCREMENT, cat TEXT, d INTEGER, q TEXT, a TEXT, w1 TEXT, w2 TEXT, w3 TEXT, by INTEGER, byn TEXT, ok INTEGER, t INTEGER)')])
     GT = true
   }
   return d
 }
+export { store as gameDb }
 export async function load(env, id) {
   const d = await store(env)
   if (d) {
@@ -96,6 +100,7 @@ async function addPts(env, chat, list, g) {
   const d = await store(env), l = list.filter(x => x[0] > 0 && x[2] > 0)
   if (!d || !l.length) return
   await d.batch(l.map(([uid, n, p]) => d.prepare('INSERT INTO game_pts (chat, uid, g, n, p) VALUES (?, ?, ?, ?, ?) ON CONFLICT (chat, uid, g) DO UPDATE SET p = p + excluded.p, n = excluded.n').bind(chat, uid, g, n, p)))
+  if (g === 'quiz') { const sum = l.reduce((a, x) => a + x[2], 0); await d.prepare('INSERT INTO league (wk, chat, p) VALUES (?, ?, ?) ON CONFLICT (wk, chat) DO UPDATE SET p = p + excluded.p').bind(leagueWeek(), chat, sum).run().catch(() => {}) } // the league between groups (gmore.js)
 }
 
 // ---- Telegram ----

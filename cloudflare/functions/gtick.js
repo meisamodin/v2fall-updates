@@ -4,7 +4,7 @@
 import { gameTick, tickKey } from '../lib/games.js'
 import { capTick } from '../lib/ghelp.js'
 import { proCron } from '../lib/gpro.js'
-import { vocabCron } from '../lib/gmore.js'
+import { vocabCron, leagueCron } from '../lib/gmore.js'
 import { feedCron } from '../lib/feed.js'
 
 export async function onRequestPost(ctx) {
@@ -15,6 +15,7 @@ export async function onRequestPost(ctx) {
   if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml): scheduled messages, giveaways, birthdays
     await proCron({ env, waitUntil: p => ctx.waitUntil(p) }).catch(e => console.log('cron', e && e.stack))
     ctx.waitUntil(vocabCron(env).catch(e => console.log('vocab', e && e.stack)))
+    ctx.waitUntil(leagueCron(env).catch(e => console.log('league', e && e.stack)))
     ctx.waitUntil(feedCron(env).catch(e => console.log('feed', e && e.stack)))
     return new Response('ok')
   }

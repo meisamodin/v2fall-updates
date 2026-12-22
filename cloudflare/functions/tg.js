@@ -15,6 +15,7 @@ import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../l
 import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
+import { seenIn } from '../lib/gmore.js';
 import { extraMsg, extraJoin, extraCmd, extraCb, EXTRA_CMDS } from '../lib/gextra.js';
 import { funMsg, funNatural, funCmd, funCb, FUN_CMDS } from '../lib/gfun.js';
 import { moreCmd, moreCb, MORE_CMDS, inlineMore, whisperCb, business } from '../lib/gmore.js';
@@ -612,7 +613,7 @@ export async function onRequestPost(ctx) {
         }
         return new Response('ok')
       }
-      if (gf.id && !gf.is_bot) ctx.waitUntil(nameSeen(env, gf).catch(() => {})) // names and usernames seen (ident.js)
+      if (gf.id && !gf.is_bot) ctx.waitUntil(Promise.all([nameSeen(env, gf), seenIn(env, gch, gf)]).catch(() => {})) // names and usernames seen (ident.js)
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       await proPost(gctx, gm) // levels, AI moderation, translation, voice to text, the group's profile (gpro.js; in the background)

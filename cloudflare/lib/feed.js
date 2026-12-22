@@ -10,7 +10,7 @@ async function call(env, method, body) {
   try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return {} }
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
-const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true }
+const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false }
 async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await env.CODES.get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
 const cfgSave = (env, c) => env.CODES.put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'جالب', tech: 'فناوری' }
@@ -51,15 +51,35 @@ async function rewrite(env, src, p) {
   if (a) return a.replace(/\*\*/g, '').slice(0, 900)
   return '🔴 ' + t.split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').replace(/^(به گزارش|به نقل از)[^،,:]{0,40}[،,:]\s*/, '').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
+// Tehran's date and hour (UTC+3:30)
+const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { day: d.toISOString().slice(0, 10), h: d.getUTCHours() } }
 async function publish(env, c, text, ph) {
+  try { const k = 'feed:day:' + teh().day, l = JSON.parse(await env.CODES.get(k) || '[]'); l.push(text.slice(0, 400)); await env.CODES.put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
   const body = text + (c.sign ? '\n\n' + c.sign : '')
   if (ph) { const r = await call(env, 'sendPhoto', { chat_id: c.to, photo: ph, caption: body.slice(0, 1024) }); if (r && r.ok) return r }
   return call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), link_preview_options: { is_disabled: true } })
 }
 
+// «خبرهای امروز»: at 21:00 Tehran, one post that sums up what the feed published today (owner's choice, /feed digest on)
+async function digest(env, c, force) {
+  const t = teh(), flag = 'feed:dg:' + t.day
+  if (!force && (t.h !== 21 || await env.CODES.get(flag))) return false
+  const l = JSON.parse(await env.CODES.get('feed:day:' + t.day) || '[]')
+  if (l.length < 3) { if (!force) await env.CODES.put(flag, '1', { expirationTtl: 2 * 86400 }); return false }
+  let out = ''
+  const r = await runChain(env, 'You edit a Persian Telegram channel. Below are today\'s posts. Write «خبرهای امروز» as 5-8 short Persian bullet lines, each starting with a fitting emoji, the most important first; keep facts and numbers exactly; no sources, channel names, links or opinion; nothing political against Iran\'s government. Output only the lines.', [{ role: 'user', content: l.join('\n---\n').slice(0, 6000) }], { budget: 20000, maxTokens: 600 }).catch(() => null)
+  out = String(r && r.answer || '').replace(/\*\*/g, '').trim()
+  if (!out || /^SKIP/i.test(out)) out = l.slice(-8).map(x => '▫️ ' + x.replace(/^🔴\s*/, '').split('\n')[0].slice(0, 140)).join('\n')
+  await env.CODES.put(flag, '1', { expirationTtl: 2 * 86400 })
+  const body = '🗞 <b>خبرهای امروز</b>\n\n' + esc(out) + (c.sign ? '\n\n' + esc(c.sign) : '')
+  const res = await call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+  return !!(res && res.ok)
+}
+
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
+  if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (!c.on || !c.to || !c.src.length) return
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
   let sent = +(await env.CODES.get(sentKey)) || 0
@@ -145,6 +165,7 @@ export async function feedCmd(env, chat, arg) {
   if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }
   if (sub === 'mode') { c.mode = /auto|خودکار/.test(r) ? 'auto' : 'review'; await cfgSave(env, c); await say(env, chat, c.mode === 'auto' ? '⚡ خودکار: پست‌ها بی‌درنگ در کانال می‌روند.' : '👀 بررسی: هر پست اول با دکمه‌ی ✅ برای تو می‌آید.'); return }
   if (sub === 'rate') { c.rate = Math.max(1, Math.min(30, parseInt(r.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), 10) || 6)); await cfgSave(env, c); await say(env, chat, `⏱ حداکثر ${fa(c.rate)} پست در ساعت.`); return }
+  if (sub === 'digest') { if (/now|الان/.test(r)) { const ok = await digest(env, c, true); await say(env, chat, ok ? '🗞 خلاصه منتشر شد.' : '🗞 امروز هنوز کمتر از ۳ پست منتشر شده.'); return } c.digest = !/off|خاموش/.test(r); await cfgSave(env, c); await say(env, chat, c.digest ? '🗞 خلاصه‌ی «خبرهای امروز» هر شب ساعت ۲۱ در کانالت منتشر می‌شود.\nبرای همین الان: <code>/feed digest now</code>' : '🗞 خلاصه‌ی شبانه خاموش شد.'); return }
   if (sub === 'off' || sub === 'on') { c.on = sub === 'on'; await cfgSave(env, c); await say(env, chat, c.on ? '📰 فید روشن شد.' : '📰 فید خاموش شد.'); return }
-  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>`)
+  await say(env, chat, `📰 <b>فید کانال</b> — ربات پست‌های تازه‌ی کانال‌های عمومی را با کلمات خودش بازنویسی می‌کند (بدون اسم هیچ کانال، گروه یا منبعی)، امضای تو را زیرش می‌گذارد و در کانالت منتشر می‌کند (تبلیغ‌ها و لینک‌ها حذف می‌شوند).\n\nوضعیت: ${c.on ? '✅ روشن' : '⬜️ خاموش'} · ${c.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · حداکثر ${fa(c.rate)} در ساعت\nمقصد: ${esc(c.to || '—')}\nامضا: ${c.sign ? esc(c.sign).replace(/\n/g, ' ⏎ ') : '—'}\nمنبع‌ها:\n${c.src.map(x => `• @${esc(x.name)} — ${esc(x.label)} (${esc(TOPIC[x.topic] || x.topic)})`).join('\n') || '—'}\n\n<code>/feed to @odin_club</code>\n<code>/feed sign @odin_club\\n@Arvanpingbot</code>\n<code>/feed add @farsna news فارس</code>\n<code>/feed del @farsna</code>\n<code>/feed mode auto</code> یا <code>review</code>\n<code>/feed rate 6</code> · <code>/feed off</code>\n<code>/feed digest on</code> خلاصه‌ی ساعت ۲۱ (${c.digest ? 'روشن' : 'خاموش'})`)
 }

@@ -6,7 +6,8 @@ import { isAdmin, calcEval } from './groupbot.js'
 import { runChain } from './llm.js'
 import { ghGet, ghSave, link } from './ghelp.js'
 import { proDb } from './gpro.js'
-import { load, save, mutate } from './games.js'
+import { load, save, mutate, gameDb, leagueWeek } from './games.js'
+import { act } from './ghelp.js'
 
 const fa = n => Number(n).toLocaleString('fa-IR')
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -123,7 +124,7 @@ async function checkin(ctx, m, a) {
 }
 
 // ================= commands and buttons =================
-export const MORE_CMDS = ['loan', 'vam', 'dong', 'announce', 'readonly', 'makepoll', 'lfg', 'checkin', 'vocab', 'listgroup', 'directory', 'away']
+export const MORE_CMDS = ['league', 'inactive', 'loan', 'vam', 'dong', 'announce', 'readonly', 'makepoll', 'lfg', 'checkin', 'vocab', 'listgroup', 'directory', 'away']
 export async function moreCmd(ctx, m, cmd, arg) {
   if (!MORE_CMDS.includes(cmd)) return false
   const { env } = ctx, chat = m.chat.id, grp = m.chat.type !== 'private'
@@ -134,12 +135,15 @@ export async function moreCmd(ctx, m, cmd, arg) {
   if (cmd === 'away') { await away(ctx, m, arg); return true }
   if (!grp) { await say(env, chat, 'این دستور مال گروه‌هاست.'); return true }
   if (cmd === 'lfg') { await lfg(ctx, m, arg); return true }
+  if (cmd === 'league' && !/^(on|off|روشن|خاموش)$/.test(arg)) { await say(env, chat, await leagueText(env, chat), null, rp(m)); return true }
   if (cmd === 'checkin') { await checkin(ctx, m, arg); return true }
   if (!(await isAdmin(env, chat, m.from.id)) && !(m.sender_chat && m.sender_chat.id === chat)) { await say(env, chat, 'این دستور مال ادمین‌هاست 🙂', null, rp(m)); return true }
   if (cmd === 'announce') { await announce(ctx, m, arg); return true }
   if (cmd === 'readonly') { await readOnly(ctx, m, arg); return true }
   if (cmd === 'makepoll') { const j = makePoll(ctx, m, arg); ctx.waitUntil ? ctx.waitUntil(j.catch(() => {})) : await j; return true }
   if (cmd === 'vocab') { await vocabSet(ctx, m, arg); return true }
+  if (cmd === 'league') { await leagueSet(ctx, m, arg); return true }
+  if (cmd === 'inactive') { await inactive(ctx, m, arg); return true }
   if (cmd === 'listgroup') { await listGroup(ctx, m, arg); return true }
   return false
 }
@@ -148,6 +152,8 @@ export async function moreCb(ctx, c) {
   if (!d.startsWith('gm2:')) return false
   const { env } = ctx, p = d.split(':'), uid = c.from.id
   const ans = (t, a) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: t || '', show_alert: !!a })
+  if (p[1] === 'in') return inactiveCb(ctx, c)
+  if (p[1] === 'x') { await ans(); return true }
   if (p[1] === 'an') {
     if (p[3] === 'w') { const s = await load(env, 'an' + p[2]); await ans(s ? (s.r.length ? '👀 ' + s.r.map(x => x[1]).join('، ').slice(0, 190) : 'هنوز کسی نزده.') : 'تمام شده.', true); return true }
     const { s, r } = await mutate(env, 'an' + p[2], s => { if (s.r.some(x => x[0] === uid)) return false; s.r.push([uid, nm(c.from)]); return 'r' })
@@ -263,5 +269,86 @@ export async function whisperCb(env, c) {
   const v = JSON.parse(await env.CODES.get('wh:' + c.data.slice(3)) || 'null'), u = c.from
   const ok = v && (u.id === v.f || (u.username || '').toLowerCase() === v.to || String(u.id) === v.to)
   await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: !v ? 'این نجوا دیگر نیست.' : ok ? '🤫 ' + v.t : '🙊 این نجوا مال تو نیست!', show_alert: true })
+  return true
+}
+
+// ================= 🏆 the quiz league between groups =================
+// Each group's quiz points of the week (games.js addPts → D1 league). Only groups that joined (/league on, an admin) are
+// in the table and get the Friday 20:00 result; a group that did not join is never named anywhere.
+async function leagueChats(env) { try { return JSON.parse(await env.CODES.get('league:chats') || '{}') } catch (e) { return {} } }
+async function leagueSet(ctx, m, arg) {
+  const { env } = ctx, chat = m.chat.id, on = /^(on|روشن)$/.test(arg), l = await leagueChats(env)
+  if (on) l[chat] = String(m.chat.title || 'گروه').slice(0, 40); else delete l[chat]
+  await env.CODES.put('league:chats', JSON.stringify(l))
+  await say(env, chat, on ? '🏆 گروه وارد <b>لیگ کویز</b> شد!\nامتیاز هر کویز (/quiz) برای گروه حساب می‌شود؛ جمعه ساعت ۲۰ گروه اول هفته اعلام می‌شود.\nجدول: /league' : '🏆 گروه از لیگ کویز بیرون آمد.', null, rp(m))
+}
+async function leagueRows(env, wk) {
+  const d = await gameDb(env), l = await leagueChats(env)
+  if (!d) return []
+  const r = (await d.prepare('SELECT chat, p FROM league WHERE wk = ? ORDER BY p DESC LIMIT 200').bind(wk).all()).results || []
+  return r.filter(x => l[x.chat]).map(x => ({ chat: x.chat, p: x.p, t: l[x.chat] }))
+}
+async function leagueText(env, chat) {
+  const l = await leagueChats(env), rows = await leagueRows(env, leagueWeek())
+  const me = rows.findIndex(x => x.chat === chat)
+  return `🏆 <b>لیگ کویز گروه‌ها</b> (این هفته، شنبه تا جمعه)\n\n` + (rows.slice(0, 10).map((x, i) => `${MED[i] || fa(i + 1) + '.'} ${esc(x.t)} — ${fa(x.p)}`).join('\n') || 'هنوز امتیازی ثبت نشده؛ با /quiz شروع کنید!') +
+    (l[chat] ? (me >= 10 ? `\n…\n${fa(me + 1)}. ${esc(rows[me].t)} — ${fa(rows[me].p)}` : '') : '\n\n⬜️ این گروه در لیگ نیست؛ ادمین با <code>/league on</code> واردش می‌کند.')
+}
+export async function leagueCron(env) {
+  const t = new Date(now() + 3.5 * 3600e3)
+  if (t.getUTCDay() !== 5 || t.getUTCHours() !== 20) return // Friday 20:00 Tehran
+  const wk = leagueWeek(), flag = 'league:done:' + wk
+  if (await env.CODES.get(flag)) return
+  await env.CODES.put(flag, '1', { expirationTtl: 9 * 86400 })
+  const rows = await leagueRows(env, wk)
+  if (!rows.length) return
+  const top = rows.slice(0, 5).map((x, i) => `${MED[i] || fa(i + 1) + '.'} ${esc(x.t)} — ${fa(x.p)}`).join('\n')
+  for (const [i, x] of rows.entries()) {
+    await say(env, x.chat, `🏆 <b>نتیجه‌ی لیگ کویز این هفته</b>\n\n${top}\n\n${i === 0 ? '🎉 گروه شما قهرمان هفته شد!' : `رتبه‌ی گروه شما: ${fa(i + 1)} از ${fa(rows.length)}`}\nهفته‌ی تازه از فردا شروع می‌شود — /quiz`)
+  }
+}
+
+// ================= 💤 inactive members (admins) =================
+// The last day each member wrote in the group (D1 seen, written at most once a day per person). Admins see only rough
+// «more than N days» lists, and can remove those people with one button.
+let ST = false
+async function seenDb(env) {
+  const d = env.STATS
+  if (!d || !d.prepare) return null
+  if (!ST) { await d.prepare('CREATE TABLE IF NOT EXISTS seen (chat INTEGER, uid INTEGER, n TEXT, t INTEGER, PRIMARY KEY (chat, uid))').run(); ST = true }
+  return d
+}
+export async function seenIn(env, chat, u) {
+  if (!u || !u.id || u.is_bot) return
+  const key = new Request(`https://mem.v2fall.internal/seen/${chat}/${u.id}/${tday()}`)
+  try { if (await caches.default.match(key)) return } catch (e) {}
+  const d = await seenDb(env)
+  if (d) await d.prepare('INSERT INTO seen (chat, uid, n, t) VALUES (?, ?, ?, ?) ON CONFLICT (chat, uid) DO UPDATE SET t = excluded.t, n = excluded.n').bind(chat, u.id, nm(u), now()).run().catch(() => {})
+  try { await caches.default.put(key, new Response('1', { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {}
+}
+async function inactive(ctx, m, arg) {
+  const { env } = ctx, chat = m.chat.id, days = [30, 60, 90].includes(+en(arg)) ? +en(arg) : 30, d = await seenDb(env)
+  if (!d) return
+  const since = (await d.prepare('SELECT MIN(t) AS t FROM seen WHERE chat = ?').bind(chat).first() || {}).t || now()
+  const r = (await d.prepare('SELECT uid, n, t FROM seen WHERE chat = ? AND t < ? ORDER BY t LIMIT 50').bind(chat, now() - days * 86400e3).all()).results || []
+  const start = Math.floor((now() - since) / 86400e3)
+  if (!r.length) { await say(env, chat, `💤 کسی نیست که بیشتر از ${fa(days)} روز ساکت مانده باشد.\n${start < days ? `(ربات از ${fa(start)} روز پیش پیام‌ها را می‌بیند؛ کسانی که از آن موقع اصلاً ننوشته‌اند در این لیست نیستند.)` : ''}`, null, rp(m)); return }
+  const k = rid(8)
+  await env.CODES.put('inact:' + k, JSON.stringify({ chat, by: m.from.id, ids: r.map(x => x.uid) }), { expirationTtl: 3600 })
+  const ago = t => { const n = Math.floor((now() - t) / 86400e3); return n >= 90 ? 'بیش از ۳ ماه' : n >= 60 ? 'بیش از ۲ ماه' : 'بیش از یک ماه' }
+  await say(env, chat, `💤 <b>اعضای ساکت</b> (بیش از ${fa(days)} روز)\n\n${r.map(x => `• <a href="tg://user?id=${x.uid}">${esc(x.n)}</a> — ${ago(x.t)}`).join('\n')}\n\n<i>فقط کسانی که ربات دیده؛ ${fa(start)} روز است که ربات پیام‌ها را می‌بیند.</i>\n/inactive 60 · /inactive 90`, [[B(`👢 اخراج این ${fa(r.length)} نفر`, 'gm2:in:' + k, 'danger')]], rp(m))
+}
+export async function inactiveCb(ctx, c) {
+  const { env } = ctx, k = c.data.split(':')[2], x = JSON.parse(await env.CODES.get('inact:' + k) || 'null')
+  if (!x) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'این لیست قدیمی شده؛ دوباره /inactive بزن.', show_alert: true }); return true }
+  if (!(await isAdmin(env, x.chat, c.from.id))) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'فقط ادمین‌ها.', show_alert: true }); return true }
+  if (c.data.endsWith(':no')) { await env.CODES.delete('inact:' + k); await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'انصراف' }); await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
+  if (!c.data.endsWith(':ok')) { await call(env, 'answerCallbackQuery', { callback_query_id: c.id }); await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [[B('✅ آره، اخراج کن', 'gm2:in:' + k + ':ok', 'danger'), B('انصراف', 'gm2:in:' + k + ':no')]] } }); return true }
+  await env.CODES.delete('inact:' + k)
+  let n = 0
+  for (const uid of x.ids) { const r = await act(env, x.chat, uid, 'kick'); if (r && r.ok) n++ }
+  const d = await seenDb(env); if (d) await d.batch(x.ids.map(uid => d.prepare('DELETE FROM seen WHERE chat = ? AND uid = ?').bind(x.chat, uid))).catch(() => {})
+  await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: `${fa(n)} نفر اخراج شدند (می‌توانند دوباره بیایند).`, show_alert: true })
+  await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [[B(`👢 ${fa(n)} نفر اخراج شدند`, 'gm2:x')]] } })
   return true
 }
