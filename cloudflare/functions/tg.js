@@ -9,6 +9,7 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
+import { priceAsk, priceCard } from '../lib/groupbot.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
@@ -838,6 +839,7 @@ export async function onRequestPost(ctx) {
       if (ask) {
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
+          if (!media && priceAsk(gt)) { await tg(env, 'sendMessage', Object.assign({ chat_id: gch, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await priceCard(gt), reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }, gm.is_topic_message ? { message_thread_id: gm.message_thread_id } : {})); return } // gold, coins, dollar: a direct card
           const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
           if (!a) return
           const d = { chat: gch, toName: who, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
@@ -1028,6 +1030,7 @@ export async function onRequestPost(ctx) {
       ctx.waitUntil((async () => {
         await tg(env, 'sendChatAction', { chat_id: chat, action: m.photo || m.document ? 'upload_document' : 'typing' })
         const rq = m.reply_to_message
+        if (text && !mediaOf(m) && priceAsk(text)) { await tg(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await priceCard(text) }); return } // gold, coins, dollar: a direct card
         const a = await groupAnswer(env, { chat, user: chat, who, text, replyText: rq && rq.from && rq.from.is_bot ? (rq.text || '') : '', media: mediaOf(m), quoted: rq && !(rq.from && rq.from.is_bot) ? (rq.text || rq.caption || '') : '' })
         if (!a) return
         const d = { chat, replyTo: m.message_id, human: admin && !isAdmin ? m.message_id : 0, en: isEn(lang) }

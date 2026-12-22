@@ -952,6 +952,53 @@ export async function pricesFor(q) {
   if (live.length) out = (out ? out + '\n' : '') + 'LIVE NOW:\n' + live.join('\n')
   return out
 }
+// ---- a direct price card for «قیمت طلا / دلار / سکه» (no AI in the way, so it is fast and the numbers are exact) ----
+// tgju's public board (rial → toman), the tether rate from Nobitex and the world ounce from Yahoo; when the board is
+// down, gold is worked out from the ounce × tether and clearly marked «without bubble».
+const PRICE_ASK = /^(?:(?:الان|امروز|لطفا|پلیز)\s+)*(?:قیمت|نرخ)?\s*(طلا|طلای ۱۸|طلای 18|سکه|سکه امامی|دلار|ارز|یورو|مثقال|نیم سکه|ربع سکه|طلا و سکه|طلا و دلار|دلار و طلا|سکه و طلا|بازار|gold|dollar|usd)(?:\s+(?:و|،)\s*(?:طلا|سکه|دلار|یورو))*\s*(?:چنده|چند|چقدره|چقدر|رو بگو|را بگو|بگو|بده|امروز|الان)*\s*[؟?!.]*$/i
+export function priceAsk(text) {
+  const q = String(text || '').replace(/@v2fallbot/gi, ' ').replace(new RegExp(NAME.source, 'gi'), ' ').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim()
+  return q.length < 60 && PRICE_ASK.test(q)
+}
+async function tgjuBoard() {
+  try {
+    const r = await fetch('https://call1.tgju.org/ajax.json', { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.tgju.org/' }, signal: AbortSignal.timeout(4000), cf: { cacheTtl: 120 } })
+    if (!r.ok) return null
+    const j = await r.json(), c = j && j.current; if (!c) return null
+    const v = k => { const x = c[k]; const n = x && +String(x.p || '').replace(/,/g, ''); return n > 0 ? { t: n / 10, dp: +x.dp || 0, dt: x.dt || '' } : null }
+    const o = { g18: v('geram18'), g24: v('geram24'), mesghal: v('mesghal'), emami: v('sekee'), bahar: v('sekeb'), nim: v('nim'), rob: v('rob'), gerami: v('gerami'), usd: v('price_dollar_rl'), eur: v('price_eur'), gbp: v('price_gbp'), aed: v('price_aed'), try: v('price_try') }
+    // sanity: a gram of 18k gold and a dollar in a believable range (toman); a bad board is not shown
+    if (o.g18 && (o.g18.t < 1e6 || o.g18.t > 1e9)) o.g18 = null
+    if (o.usd && (o.usd.t < 2e4 || o.usd.t > 1e7)) o.usd = null
+    return Object.values(o).some(Boolean) ? o : null
+  } catch (e) { return null }
+}
+export async function priceCard(text) {
+  const q = String(text || ''), wantGold = /طلا|سکه|مثقال|gold/i.test(q), wantFx = /دلار|ارز|یورو|dollar|usd|بازار/i.test(q) || !wantGold
+  const [b, tt, oz] = await Promise.all([tgjuBoard(), tetherToman().catch(() => null), wantGold ? ounceUsd().catch(() => 0) : 0])
+  const T = n => Math.round(n).toLocaleString('fa-IR'), ch = x => x && x.dp ? ` (${x.dt === 'low' ? '🔻' : '🔺'}${Math.abs(x.dp).toLocaleString('fa-IR')}٪)` : ''
+  const L = [], t = new Date(Date.now() + 12600000), hm = t.toISOString().slice(11, 16).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
+  if (wantGold) {
+    L.push('🟡 <b>طلا و سکه</b>')
+    if (b && (b.g18 || b.emami)) {
+      for (const [k, n] of [['g18', 'هر گرم طلای ۱۸ عیار'], ['g24', 'هر گرم ۲۴ عیار'], ['mesghal', 'هر مثقال'], ['emami', 'سکه امامی'], ['bahar', 'سکه بهار آزادی'], ['nim', 'نیم سکه'], ['rob', 'ربع سکه'], ['gerami', 'سکه گرمی']]) if (b[k]) L.push(`• ${n}: <b>${T(b[k].t)}</b> تومان${ch(b[k])}`)
+    } else if (tt && oz) {
+      const g24 = oz / 31.1035 * tt.t, r = v => Math.round(v / 1000) * 1000
+      L.push(`• هر گرم ۱۸ عیار ≈ <b>${T(r(g24 * 0.75))}</b> تومان`, `• هر مثقال ≈ <b>${T(r(g24 * 0.75 * 4.608))}</b> تومان`, `• ارزش طلای سکه‌ی امامی ≈ <b>${T(r(g24 * 0.9 * 8.133))}</b> تومان`, '<i>قیمت بازار الان در دسترس نبود؛ این‌ها از انس جهانی × دلار حساب شده و حباب و اجرت ندارند (قیمت مغازه بیشتر است).</i>')
+    } else L.push('• الان به منبع قیمت طلا نرسیدم؛ چند دقیقه‌ی دیگر دوباره بپرس.')
+    if (oz) L.push(`• انس جهانی: <b>${(+oz.toFixed(1)).toLocaleString('fa-IR')}</b> دلار`)
+  }
+  if (wantFx) {
+    if (L.length) L.push('')
+    L.push('💵 <b>ارز</b>')
+    if (b && b.usd) L.push(`• دلار آزاد: <b>${T(b.usd.t)}</b> تومان${ch(b.usd)}`)
+    if (tt) L.push(`• تتر (${tt.src.replace(/ \(.+\)/, '')}): <b>${T(tt.t)}</b> تومان`)
+    for (const [k, n] of [['eur', 'یورو'], ['gbp', 'پوند'], ['aed', 'درهم امارات'], ['try', 'لیر ترکیه']]) if (b && b[k]) L.push(`• ${n}: <b>${T(b[k].t)}</b> تومان${ch(b[k])}`)
+    if (!(b && b.usd) && !tt) L.push('• الان به منبع قیمت ارز نرسیدم؛ چند دقیقه‌ی دیگر دوباره بپرس.')
+  }
+  L.push('', `🕒 ${hm} به وقت تهران · منبع: ${b ? 'tgju (بازار آزاد)' : ''}${b && tt ? '، ' : ''}${tt ? 'نوبیتکس' : ''}${oz ? '، انس جهانی' : ''}`, '<i>فقط اطلاع است، نه توصیه‌ی خرید و فروش.</i>')
+  return L.join('\n')
+}
 export async function ounceUsd() {
   const j = await jget('https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=1d&interval=1d')
   const m = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta
