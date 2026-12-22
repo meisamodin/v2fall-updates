@@ -569,10 +569,15 @@ export function dailyDue(s) {
 }
 
 // ---- spam: config links and sales ads from people who are not admins ----
+// never touched by the anti-spam: posts of the group's own linked channel (Telegram forwards them by itself, from
+// «Telegram»), anything posted as a channel, and anything about V2Fall / VFall or ArvanPing, in any spelling
+const OWN_AD = /arvan[\s_-]*ping|[اآ]روان[\s\u200c]*پ[یي]نگ|v[\s_-]*2[\s_-]*fall|vfall|وی[\s\u200c]*(?:تو|۲|2|٢)[\s\u200c]*فال|ویتوفال|@v2fall/i
 export function isSpam(m) {
+  if (m.is_automatic_forward || m.sender_chat || (m.from && m.from.id === 777000)) return ''
   const t = String(m.text || m.caption || '')
-  if (LINK.test(t)) { LINK.lastIndex = 0; return 'config' }
+  if (LINK.test(t)) { LINK.lastIndex = 0; return 'config' } // a config link still goes, whatever the text around it
   LINK.lastIndex = 0
+  if (OWN_AD.test(t)) return ''
   if (/(فروش|خرید|تمدید|ارزان|تخفیف|پنل).{0,40}(کانفیگ|vpn|فیلترشکن|اشتراک|v2ray)|(کانفیگ|v2ray|فیلترشکن).{0,40}(فروش|قیمت|تومان|ارزان)/i.test(t) && /t\.me\/|@\w{4,}|\d{4,}/i.test(t)) return 'ad'
   return ''
 }
