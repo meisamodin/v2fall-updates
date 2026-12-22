@@ -121,7 +121,7 @@ async function hop(ctx, job, at) {
   const host = /pages\.dev$/.test(ctx.host || '') ? 'https://dl.v2fall.com' : 'https://multiap-files.pages.dev'
   try { await fetch(host + '/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': await tickKey(ctx.env) }, body: JSON.stringify({ job, at }) }) } catch (e) {}
 }
-function later(ctx, job, at) { if (ctx.waitUntil) ctx.waitUntil(hop(ctx, job, at)); else if (ctx.jobs) ctx.jobs.push([job, at]) }
+export function later(ctx, job, at) { if (ctx.waitUntil) ctx.waitUntil(hop(ctx, job, at)); else if (ctx.jobs) ctx.jobs.push([job, at]) }
 // called by functions/gtick.js
 export async function gameTick(ctx, job, at) {
   const wait = at - now()

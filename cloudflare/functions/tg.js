@@ -12,6 +12,7 @@ import { PV, DC } from '../lib/radar2.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText } from '../lib/games.js';
+import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
 
 const SITE = 'https://v2fall.com', APP = 'https://dl.v2fall.com/app/';
 // which build a file is, from its name (as the release names them)
@@ -408,6 +409,7 @@ export async function onRequestPost(ctx) {
     }
     if (u.callback_query && u.callback_query.message && /group/.test(u.callback_query.message.chat.type || '')) { // buttons in groups (groupbot.js)
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
+      if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
       if (await gameCb(gctx, c)) return new Response('ok') // games (games.js)
       if (/^gop:\d{1,7}$/.test(d)) {
         const a = +d.slice(4)
@@ -576,7 +578,9 @@ export async function onRequestPost(ctx) {
         return r
       }
       ctx.waitUntil((async () => { for (const id of await delDue(gch)) await tg(env, 'deleteMessage', { chat_id: gch, message_id: id }) })())
-      // a welcome for new members (deleted after a minute)
+      if (gm.left_chat_member) { await ghLeft(gctx, gm); return new Response('ok') }
+      // a welcome for new members (deleted after a minute); captcha, custom welcome and the bots lock first (ghelp.js)
+      if (gm.new_chat_members && gm.new_chat_members.length && await ghJoin(gctx, gm)) return new Response('ok')
       if (gm.new_chat_members && gm.new_chat_members.length) {
         if (s.welcome && !gm.new_chat_members.every(x => x.is_bot)) {
           const names = gm.new_chat_members.filter(x => !x.is_bot).map(x => x.first_name).filter(Boolean).slice(0, 5).join('، ')
@@ -585,6 +589,7 @@ export async function onRequestPost(ctx) {
         }
         return new Response('ok')
       }
+      if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       if (!gt && !gm.photo && !gm.voice && !gm.audio && !gm.document) return new Response('ok')
       const admins = (s.spam || (gm.reply_to_message && !reply && gt.length >= 8)) && gf.id ? await gIsAdmin(env, gch, gf.id) : false
       // anti-spam (a switch, off unless an admin turns it on)
@@ -634,6 +639,11 @@ export async function onRequestPost(ctx) {
       if (cm && cm[2] && !/^@v2fallbot$/i.test(cm[2])) return new Response('ok') // another bot's command
       const cmd = cm ? cm[1].toLowerCase() : ''
       const mentioned = /@v2fallbot/i.test(gt)
+      { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
+        const fc = !cmd ? faCmd(gt) : null
+        if (GH_CMDS.includes(cmd)) { if (await ghCmd(gctx, gm, cmd, cm[3] || '')) return new Response('ok') }
+        else if (fc && (fc[0] === 'rules' || fc[0] === 'id' || await gIsAdmin(env, gch, gf.id)) && (gm.reply_to_message || ['rules', 'id', 'panel', 'admins'].includes(fc[0]))) { if (await ghCmd(gctx, gm, fc[0], fc[1])) return new Response('ok') }
+      }
       if (GAME_CMDS.includes(cmd) || (mentioned && GAME_WORD.test(gt.replace(/@v2fallbot/ig, '').trim()))) { // games (games.js)
         if (await gameCmd(gctx, gm, GAME_CMDS.includes(cmd) ? cmd : 'games', cm ? cm[3] || '' : '')) return new Response('ok')
       }
