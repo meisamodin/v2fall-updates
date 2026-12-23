@@ -103,6 +103,27 @@ jobs:
           strip b/slipstream-server b/slipstream-client; mkdir -p ../out
           cp b/slipstream-server ../out/slipstream-server-linux-${{ matrix.arch }}; cp b/slipstream-client ../out/slipstream-client-linux-${{ matrix.arch }}
           ldd b/slipstream-server || true
+      - name: End-to-end (server ↔ client on this machine, 2 MB through the tunnel)
+        if: matrix.arch == 'amd64'
+        run: |
+          cd out && head -c 2000000 /dev/urandom > blob
+          python3 -c "
+          import socket,threading
+          s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',5201));s.listen(1)
+          c,_=s.accept();d=open('blob','rb').read();c.sendall(d);c.close()" &
+          sleep 1
+          ./slipstream-server-linux-amd64 --dns-listen-port 8853 --target-address 127.0.0.1:5201 --domain t.example.com --cert ../s/certs/cert.pem --key ../s/certs/key.pem > srv.log 2>&1 &
+          sleep 1
+          ./slipstream-client-linux-amd64 --tcp-listen-port 7000 --resolver 127.0.0.1:8853 --domain t.example.com > cli.log 2>&1 &
+          sleep 3
+          timeout 90 python3 -c "
+          import socket,time;t=time.time();c=socket.create_connection(('127.0.0.1',7000));b=b''
+          while True:
+            x=c.recv(65536)
+            if not x: break
+            b+=x
+          print(len(b),'bytes in',round(time.time()-t,1),'s');assert b==open('blob','rb').read()" || { tail -20 srv.log cli.log; exit 1; }
+          rm -f blob *.log
       - uses: actions/upload-artifact@v4
         with:
           name: slip-linux-${{ matrix.arch }}
@@ -119,4 +140,4 @@ jobs:
       - run: |
           mkdir -p tools/slip && cp a/*/* tools/slip/ && chmod +x tools/slip/*
           (cd tools/slip && sha256sum * > SHA256SUMS && ls -la)
-          git add tools/slip && git -c user.name=odin -c user.email=odin@users.noreply.github.com commit -qm "Slipstream binaries (${{ inputs.commit }})" && git push -q || echo nothing
+          git add tools/slip && git -c user.name=odin -c user.email=odin@users.noreply.github.com commit -qm "Slipstream binaries (${{ inputs.commit }})" && { git pull -q --rebase && git push -q || { sleep 5; git pull -q --rebase && git push -q; }; } || echo nothing
