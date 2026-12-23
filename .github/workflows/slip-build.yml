@@ -63,6 +63,14 @@ jobs:
           endian = 'little'
           EOF
           cd s
+          # meson passes these to picoquic's CMake (OpenSSL built above for Android)
+          python3 - "$O" "$L" <<'PY'
+          import sys; o, l = sys.argv[1:]
+          s = open('meson.build').read()
+          s = s.replace("{'BUILD_TESTING': 'OFF'},", "{'BUILD_TESTING': 'OFF'},\n    {'OPENSSL_ROOT_DIR': '%s'}, {'OPENSSL_INCLUDE_DIR': '%s/include'}, {'OPENSSL_CRYPTO_LIBRARY': '%s/libcrypto.a'}, {'OPENSSL_SSL_LIBRARY': '%s/libssl.a'}, {'OPENSSL_USE_STATIC_LIBS': 'TRUE'}, {'CMAKE_FIND_ROOT_PATH_MODE_LIBRARY': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_INCLUDE': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_PACKAGE': 'BOTH'}," % (o, o, l, l), 1)
+          open('meson.build', 'w').write(s)
+          PY
+          grep -n OPENSSL meson.build | head -3
           meson setup --cross-file ../cross.txt --buildtype=release --warnlevel=0 -Ddefault_library=static -Dc_args="-I$O/include" -Dcpp_args="-I$O/include" -Dc_link_args="-L$L" -Dcpp_link_args="-L$L -lssl -lcrypto -ldl" b || { cat b/meson-logs/meson-log.txt | tail -80; exit 1; }
           ninja -C b slipstream-client
           $T/llvm-strip b/slipstream-client; file b/slipstream-client; ls -la b/slipstream-client
