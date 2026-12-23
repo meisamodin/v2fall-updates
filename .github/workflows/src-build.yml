@@ -452,6 +452,10 @@ jobs:
             cp dnstt-bin/android-arm64/$h.so android/app/src/main/jniLibs/arm64-v8a/$h.so
             cp dnstt-bin/android-arm/$h.so android/app/src/main/jniLibs/armeabi-v7a/$h.so
           done
+          # Slipstream client (built by slip-build.yml into tools/slip of this repository)
+          for abi in arm64-v8a armeabi-v7a; do
+            curl -fsSL -o android/app/src/main/jniLibs/$abi/libslip.so "https://github.com/${{ github.repository }}/raw/main/tools/slip/libslip-$abi.so" && file android/app/src/main/jniLibs/$abi/libslip.so | grep -q ELF || { rm -f android/app/src/main/jniLibs/$abi/libslip.so; echo "::warning::no Slipstream for $abi"; }
+          done
           bash tools/helpers/tor-package.sh android dnstt-bin android/app
           chmod +x android/app/src/main/jniLibs/*/*.so
           ls -la android/app/src/main/jniLibs/*/
@@ -580,6 +584,10 @@ jobs:
           for h in libmieru libwarp libawg libusque libmdv libsoar libv2frelay libpsiphon libvfall; do
             cp dnstt-bin/android-arm64/$h.so android/app/src/main/jniLibs/arm64-v8a/$h.so
             cp dnstt-bin/android-arm/$h.so android/app/src/main/jniLibs/armeabi-v7a/$h.so
+          done
+          # Slipstream client (built by slip-build.yml into tools/slip of this repository)
+          for abi in arm64-v8a armeabi-v7a; do
+            curl -fsSL -o android/app/src/main/jniLibs/$abi/libslip.so "https://github.com/${{ github.repository }}/raw/main/tools/slip/libslip-$abi.so" && file android/app/src/main/jniLibs/$abi/libslip.so | grep -q ELF || { rm -f android/app/src/main/jniLibs/$abi/libslip.so; echo "::warning::no Slipstream for $abi"; }
           done
           bash tools/helpers/tor-package.sh android dnstt-bin android/app
           chmod +x android/app/src/main/jniLibs/*/*.so
