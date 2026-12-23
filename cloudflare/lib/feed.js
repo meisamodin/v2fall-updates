@@ -69,7 +69,10 @@ async function readChannel(name) {
     // the web page can carry one clip in two <video> tags (and one picture twice): each file counts once
     const seenU = new Set(), md = pics.concat(vids).filter(x => { const k = String(x.u).split('?')[0].replace(/^https?:\/\/[^/]+/, ''); if (seenU.has(k)) return false; seenU.add(k); return true }).slice(0, 10)
     const thumb = (part.match(/tgme_widget_message_video_thumb[^>]*background-image:url\('([^']+)'/) || [])[1] || ''
-    const ph = md.length > 1 || (md[0] && md[0].t === 'video') ? md : md[0] ? md[0].u : ''
+    const post = (part.match(/^([\w]+\/\d+)"/) || [])[1] || ''
+    // a clip too big for the web page: no file here, so the bot copies the post's clip from the channel itself (its cover picture if that fails)
+    const big = !vids.length && thumb && /tgme_widget_message_video/.test(part) ? [{ t: 'copy', u: post, th: thumb }] : null
+    const ph = big && !pics.length ? big : md.length > 1 || (md[0] && md[0].t === 'video') ? md : md[0] ? md[0].u : ''
     const fwd = /tgme_widget_message_forwarded_from/.test(part.slice(0, 3000))
     const rep = /tgme_widget_message_reply/.test(part.slice(0, 3000)) // a reply to an earlier post: no sense on its own
     const links = (part.match(/tgme_widget_message_text[\s\S]*?<\/div>/) || [''])[0].match(/href="[^"]+"/g) || []
@@ -194,6 +197,11 @@ async function upload(env, method, form) {
 }
 const kindOf = t => t === 'video' ? 'video' : t === 'animation' ? 'animation' : 'photo'
 async function sendOne(env, chat, x, caption) {
+  if (x.t === 'copy') { // the clip itself from the source channel, without its caption; else its cover picture
+    const [ch, id] = String(x.u).split('/'), r = await call(env, 'copyMessage', { chat_id: chat, from_chat_id: '@' + ch, message_id: +id, caption: caption || '' })
+    if (r && r.ok) return r
+    return x.th ? sendOne(env, chat, { t: 'photo', u: x.th }, caption) : r
+  }
   const k = kindOf(x.t), method = 'send' + k[0].toUpperCase() + k.slice(1)
   const blob = await grab(x.u, k === 'photo' ? 10e6 : 45e6)
   if (blob) { const f = new FormData(); f.append('chat_id', String(chat)); if (caption) f.append('caption', caption); if (k === 'video') f.append('supports_streaming', 'true'); f.append(k, blob, k === 'photo' ? 'p.jpg' : k === 'video' ? 'v.mp4' : 'a.mp4'); const r = await upload(env, method, f); if (r && r.ok) return r }
@@ -364,7 +372,7 @@ export async function feedCron(env) {
 async function suggest(env, admin, s, p, text, note, c, mark) {
       const k = Math.random().toString(36).slice(2, 12)
       await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
-      await say(env, admin, (note ? note + '\n' : '') + `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}${mark ? `\n⚠️ روی عکس/کلیپ نوشته: «${esc(mark)}» — با «📝 فقط متن» بدون عکس منتشر کن` : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]].concat(p.ph ? [[{ text: '📝 فقط متن (بدون عکس و کلیپ)', callback_data: 'fd:t:' + k }]] : []))
+      await say(env, admin, (note ? note + '\n' : '') + `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video' || x.t === 'copy') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video' || x.t === 'copy').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}${mark ? `\n⚠️ روی عکس/کلیپ نوشته: «${esc(mark)}» — با «📝 فقط متن» بدون عکس منتشر کن` : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]].concat(p.ph ? [[{ text: '📝 فقط متن (بدون عکس و کلیپ)', callback_data: 'fd:t:' + k }]] : []))
 }
 export async function feedCb(env, c) {
   if (!/^fd:/.test(c.data || '')) return false
