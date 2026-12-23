@@ -5,6 +5,7 @@ import { healthText } from '../../lib/health.js'
 import { cfgGet, cfgSave, feedCmd } from '../../lib/feed.js'
 import { gset, gsetSave } from '../../lib/groupbot.js'
 import { secretOf } from '../tg.js'
+import { currentAlert } from '../alert.js'
 
 const J = (o, st = 200, h = {}) => new Response(JSON.stringify(o), { status: st, headers: Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, h) })
 const tehDay = () => Math.floor((Date.now() + 12600000) / 864e5)
@@ -102,6 +103,12 @@ export async function onRequestPost({ request, env, waitUntil }) {
     await env.CODES.put('tg:bc', JSON.stringify({ from: +admin, msg: m.result.message_id, cursor: '', sent: 0, failed: 0, t: Date.now() }))
     waitUntil(fetch(new URL('/tgbc', request.url), { method: 'POST', headers: { 'X-Bc': await secretOf(env.TELEGRAM_BOT_TOKEN) } }))
     return J({ ok: true })
+  }
+  if (a === 'alert') return J({ alert: await currentAlert(env) })
+  if (a === 'alertSet') { // manual early warning shown in every app (lvl 0 clears it)
+    const lvl = Math.max(0, Math.min(2, +b.lvl || 0))
+    if (!lvl) await env.CODES.delete('alert:manual'); else await env.CODES.put('alert:manual', JSON.stringify({ lvl, fa: String(b.fa || '').slice(0, 400), en: String(b.en || '').slice(0, 400), t: Date.now() }), { expirationTtl: 3 * 86400 })
+    return J({ ok: true, alert: await currentAlert(env) })
   }
   if (a === 'bcStatus') return J({ job: JSON.parse(await env.CODES.get('tg:bc') || 'null') })
   return J({ error: 'unknown action' }, 400)
