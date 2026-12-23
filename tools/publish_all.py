@@ -208,7 +208,7 @@ for k in ('macos', 'macos_intel', 'linux', 'linux_tar', 'android_arm64', 'androi
     if K[k]: m[k] = ent(k, K[k])
     elif k in old: m[k] = old[k]; print('kept old', k)
 for k in ('android', 'android_arm64', 'android_armv7', 'android6', 'windows', 'linux_tar'): addd(k)
-m['vcode'] = vcode; m['min'] = os.environ.get('V2F_MIN', '')
+m['vcode'] = vcode; m['min'] = os.environ.get('V2F_MIN') or (old.get('min', '') if isinstance(old, dict) else '')  # a set minimum stays until changed
 json.dump(m, open(f'{U}/latest.json', 'w'), ensure_ascii=False, indent=2)
 e = dict(m); e['stable'] = True
 os.makedirs(f'{U}/experimental', exist_ok=True)
