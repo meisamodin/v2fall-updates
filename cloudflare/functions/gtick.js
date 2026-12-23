@@ -18,6 +18,7 @@ import { alert2Cron } from '../lib/galert.js'
 import { bizCron } from '../lib/gbiz.js'
 import { n3Cron } from '../lib/gnext3.js'
 import { n4Cron } from '../lib/gnext4.js'
+import { radarSubCron } from '../lib/gnext7.js'
 
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
@@ -29,7 +30,7 @@ export async function onRequestPost(ctx) {
   const hop = kind => fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify({ cron: kind }) }).catch(e => oops(env, 'cron hop ' + kind, e))
   if (b && b.cron === 'feed') { ctx.waitUntil(feedCron(env).catch(e => oops(env, 'feedCron', e))); return new Response('ok') }
   if (b && b.cron === 'more') {
-    for (const [n, f] of [['watchCron', watchCron], ['smartCron', smartCron], ['plusCron', plusCron], ['workCron', workCron], ['alert2Cron', alert2Cron], ['bizCron', bizCron], ['n3Cron', n3Cron], ['n4Cron', n4Cron]]) ctx.waitUntil(f(env).catch(e => oops(env, n, e)))
+    for (const [n, f] of [['watchCron', watchCron], ['smartCron', smartCron], ['plusCron', plusCron], ['workCron', workCron], ['alert2Cron', alert2Cron], ['bizCron', bizCron], ['n3Cron', n3Cron], ['radarSubCron', radarSubCron], ['n4Cron', n4Cron]]) ctx.waitUntil(f(env).catch(e => oops(env, n, e)))
     return new Response('ok')
   }
   if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml) or the bot's own traffic (tg.js selfTick): scheduled messages, giveaways, birthdays
