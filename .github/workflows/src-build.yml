@@ -14,6 +14,10 @@ permissions:
   contents: write
 
 env:
+  # no git commit stamped into Go binaries: helper cores whose source did not change now come out byte-identical, so
+  # small updates copy them from the installed APK (before: libawg, libsoar, libv2frelay differed only by vcs.revision
+  # and made every arm64 patch ~18 MB and the armv7 one too big to ship)
+  GOFLAGS: "-buildvcs=false"
   SING_BOX_VERSION: "1.14.4"
   XRAY_VERSION: "26.9.9"
   APP_VERSION: "22.7"
