@@ -978,9 +978,10 @@ export async function onRequestPost(ctx) {
         })())
         return new Response('ok')
       }
-      if (qc === 'web' && String(m.from.id) === admin && m.chat.type === 'private') { // one-time login link for the web panel (functions/adm)
+      let webHelp = false; if (qc === 'web' && String(m.from.id) !== admin && m.chat.type === 'private') { try { webHelp = (JSON.parse(await kv.get('adm:help') || '[]') || []).some(h => String(h.id) === String(m.from.id)) } catch (e) {} } // a support helper added by the owner
+      if (qc === 'web' && (String(m.from.id) === admin || webHelp) && m.chat.type === 'private') { // one-time login link for the web panel (functions/adm)
         const t = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
-        await kv.put('adm:t:' + t, '1', { expirationTtl: 600 })
+        await kv.put('adm:t:' + t, JSON.stringify({ uid: String(m.from.id), role: webHelp ? 'help' : 'owner' }), { expirationTtl: 600 })
         await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: new URL(request.url).origin + '/adm?t=' + t }]] } })
         return new Response('ok')
       }

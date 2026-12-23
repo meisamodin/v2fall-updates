@@ -1,6 +1,7 @@
 // /adm/api — the owner's web panel for the bot. Login: the owner sends /web to the bot and gets a one-time link
 // (adm:t:<token>, 10 minutes). The link starts a session cookie (adm:s:<sid>, 7 days, HttpOnly, path /adm).
-// Every action is owner only; secret values are never returned.
+// Every action is owner only, except for helpers (support people the owner adds in «مدیرها»): they see the dashboard,
+// the reports (and answer them) and the errors. Secret values are never returned.
 import { healthText } from '../../lib/health.js'
 import { cfgGet, cfgSave, feedCmd } from '../../lib/feed.js'
 import { gset, gsetSave } from '../../lib/groupbot.js'
@@ -26,11 +27,38 @@ export async function onRequestPost({ request, env, waitUntil }) {
   if (a === 'login') {
     const t = String(b.t || ''); if (!/^[0-9a-f]{32}$/.test(t)) return J({ error: 'bad link' }, 400)
     const k = 'adm:t:' + t, ok = await env.CODES.get(k); if (!ok) return J({ error: 'expired' }, 403)
+    let who = { uid: admin, role: 'owner' }; try { const o = JSON.parse(ok); if (o && o.uid) who = { uid: String(o.uid), role: o.role === 'help' ? 'help' : 'owner' } } catch (e) {}
     await env.CODES.delete(k); const sid = rnd(24)
-    await env.CODES.put('adm:s:' + sid, JSON.stringify({ uid: admin, at: Date.now(), ua: (request.headers.get('user-agent') || '').slice(0, 120) }), { expirationTtl: 7 * 86400 })
+    await env.CODES.put('adm:s:' + sid, JSON.stringify({ uid: who.uid, role: who.role, at: Date.now(), ua: (request.headers.get('user-agent') || '').slice(0, 120) }), { expirationTtl: 7 * 86400 })
     return J({ ok: true }, 200, { 'set-cookie': `adm=${sid}; Path=/adm; Max-Age=${7 * 86400}; HttpOnly; Secure; SameSite=Strict` })
   }
   const s = await session(env, request); if (!s) return J({ error: 'login' }, 401)
+  // a helper: only these; and a helper removed by the owner is out at once
+  const HELP_OK = ['logout', 'me', 'overview', 'logs', 'reports', 'reportReply']
+  if (s.role === 'help') {
+    let hl = []; try { hl = JSON.parse(await env.CODES.get('adm:help') || '[]') } catch (e) {}
+    if (!hl.some(h => String(h.id) === String(s.uid))) return J({ error: 'login' }, 401)
+    if (!HELP_OK.includes(a)) return J({ error: 'not allowed' }, 403)
+  }
+  if (a === 'me') return J({ role: s.role || 'owner' })
+  if (a === 'helpers') { let hl = []; try { hl = JSON.parse(await env.CODES.get('adm:help') || '[]') } catch (e) {} return J({ helpers: hl }) }
+  if (a === 'helperSet') {
+    let hl = []; try { hl = JSON.parse(await env.CODES.get('adm:help') || '[]') } catch (e) {}
+    const id = String(b.id || '').trim()
+    if (!/^\d{4,15}$/.test(id) || id === admin) return J({ error: 'bad id' }, 400)
+    if (b.del) hl = hl.filter(h => String(h.id) !== id)
+    else if (!hl.some(h => String(h.id) === id)) { if (hl.length >= 10) return J({ error: 'max 10' }, 400); const r = await tg(env, 'getChat', { chat_id: id }); hl.push({ id, name: r.ok ? ((r.result.first_name || '') + (r.result.username ? ' @' + r.result.username : '')).trim() : '', at: Date.now() }) }
+    await env.CODES.put('adm:help', JSON.stringify(hl)); return J({ ok: true, helpers: hl })
+  }
+  if (a === 'reportReply') { // the same as answering «🐞 R-…» in Telegram: shown in that user's app
+    const id = String(b.id || '').toUpperCase(), text = String(b.text || '').trim().slice(0, 2000)
+    if (!/^[A-Z0-9]{6}$/.test(id) || !text) return J({ error: 'bad' }, 400)
+    if (!(await env.CODES.get('r:' + id))) return J({ error: 'not found' }, 404)
+    let r = []; try { r = JSON.parse(await env.CODES.get('ra:' + id) || '[]') } catch (e) {}
+    r.push({ t: Date.now(), text, by: s.role === 'help' ? 'help:' + s.uid : 'owner' }); await env.CODES.put('ra:' + id, JSON.stringify(r.slice(-10)), { expirationTtl: 30 * 86400 })
+    if (s.role === 'help') waitUntil(tg(env, 'sendMessage', { chat_id: admin, text: '💬 جواب گزارش R-' + id + ' از پشتیبان ' + s.uid + ':\n' + text.slice(0, 1000) }))
+    return J({ ok: true, answers: r })
+  }
   if (a === 'logout') { await env.CODES.delete('adm:s:' + cookieOf(request, 'adm')); return J({ ok: true }, 200, { 'set-cookie': 'adm=; Path=/adm; Max-Age=0; HttpOnly; Secure; SameSite=Strict' }) }
 
   if (a === 'overview') {
@@ -43,8 +71,9 @@ export async function onRequestPost({ request, env, waitUntil }) {
       q(env, 'SELECT v, p, m, n, last FROM crash ORDER BY last DESC LIMIT 8'),
       q(env, 'SELECT t, w, m FROM botlog ORDER BY t DESC LIMIT 12')])
     const top = await q(env, 'SELECT k, SUM(n) n FROM bot_stats WHERE d >= ? GROUP BY k ORDER BY n DESC LIMIT 15', d - 6)
-    let health = ''; try { health = await healthText(env) } catch (e) { health = 'health: ' + e.message }
-    return J({ day: d, users: { total: tot && tot.n || 0, today: today && today.n || 0, week: wk && wk.n || 0, month: mo && mo.n || 0 }, newUsers: nw, actions: st, top, installs: inst, crashes: cr, logs: lg, health })
+    let health = ''; if (s.role !== 'help') try { health = await healthText(env) } catch (e) { health = 'health: ' + e.message }
+    let inv = 0, invBy = 0; try { const l = await env.CODES.list({ prefix: 'ref:n:', limit: 1000 }); invBy = l.keys.length; for (const k of l.keys.slice(0, 300)) inv += +(await env.CODES.get(k.name)) || 0 } catch (e) {}
+    return J({ invites: { n: inv, by: invBy }, day: d, users: { total: tot && tot.n || 0, today: today && today.n || 0, week: wk && wk.n || 0, month: mo && mo.n || 0 }, newUsers: nw, actions: st, top, installs: inst, crashes: cr, logs: lg, health })
   }
   if (a === 'logs') return J({ logs: await q(env, 'SELECT t, w, m FROM botlog ORDER BY t DESC LIMIT 200') })
 
@@ -69,6 +98,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
   if (a === 'reports') {
     const l = await env.CODES.list({ prefix: 'r:', limit: 60 }), out = []
     for (const k of l.keys.slice(0, 40)) { try { const r = JSON.parse(await env.CODES.get(k.name) || 'null'); if (r) out.push({ id: k.name.slice(2), t: r.t || r.at || 0, v: r.v || r.ver || '', p: r.p || r.platform || '', dev: String(r.dev || r.device || '').slice(0, 60), msg: String(r.msg || r.text || r.note || '').slice(0, 400), log: String(r.log || '').slice(-1500) }) } catch (e) {} }
+    await Promise.all(out.map(async r => { try { r.ans = JSON.parse(await env.CODES.get('ra:' + r.id) || '[]') } catch (e) { r.ans = [] } }))
     out.sort((x, y) => (y.t || 0) - (x.t || 0)); return J({ reports: out })
   }
 
