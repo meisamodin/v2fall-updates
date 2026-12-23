@@ -1,3 +1,4 @@
+import { postWithChart } from './radarchart.js';
 // Filter Radar for the bot and the channel: one summary of the last 24 h per operator (from the D1 table that
 // functions/radar.js fills), the /radar answer of @v2fallbot, and the automatic channel post when one operator
 // suddenly gets much worse (and a second post when it is back). Nothing here is per user: only the counters.
@@ -282,8 +283,8 @@ export async function alertCheck(env) {
       }
     }
     if (text) {
-      await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chat, text, link_preview_options: { is_disabled: true } }) });
+      // the channel gets a picture with it (all operators over 3 days, this one bold: lib/radarchart.js)
+      await postWithChart(env, chat, text, o.a, o.drop ? `${ispName(o.a, true)}: ${Math.round(o.exp * 100)}% -> ${Math.round(o.rr * 100)}% in the last 2 hours` : ispName(o.a, true)).catch(() => {});
       // people who asked the bot for this operator's alerts get it directly too (tgsub:<operator>:<chat>)
       try {
         let cur; do {

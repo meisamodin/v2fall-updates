@@ -12,6 +12,7 @@ import { PV, DC } from '../lib/radar2.js';
 import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
+import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
@@ -924,6 +925,7 @@ export async function onRequestPost(ctx) {
       { const w5 = qt.startsWith('/') ? null : n5Word(qt); if (w5 && await n5Cmd(gctx, m, w5[0], w5[1])) return new Response('ok') } // gnext5.js in private
       { const w4 = qt.startsWith('/') ? (['every', 'pantry', 'grow', 'stars'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n4Word(qt); if (w4 && await n4Cmd(gctx, m, w4[0], w4[1])) return new Response('ok') } // gnext4.js in private // «three good things» answers (gnext3.js)
       { const w7 = qt.startsWith('/') ? null : n7Word(qt); if (w7) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await tonight(env, w7[1]) }); return new Response('ok') } }
+      if (qc === 'radarpic' && String(m.from.id) === admin) { await postWithChart(env, m.chat.id, '🖼 نمونهٔ تصویر هشدار رادار (فقط برای تو)', 44244, 'preview'); return new Response('ok') } // a look at the alert picture
       if (qc === 'invitetop' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await inviteTop(env) }); return new Response('ok') }
       { const w3 = qt.startsWith('/') ? (['med', 'water', 'stretch', 'eyes', 'quit'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n3Word(qt); if (w3 && await n3Cmd(gctx, m, w3[0], w3[1])) return new Response('ok') } // gnext3.js in private
       { const w2 = qt.startsWith('/') ? null : n2Word(qt); if (w2 && ['buyop', 'dlnow', 'data', 'radarmonth', 'fake', 'mathkid'].includes(w2[0]) && await n2Cmd(gctx, m, w2[0], w2[1])) return new Response('ok') } // gnext2.js in private // forms and exams in private (gbiz.js)

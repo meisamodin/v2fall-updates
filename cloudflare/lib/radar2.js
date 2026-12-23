@@ -1,3 +1,4 @@
+import { postWithChart } from './radarchart.js'
 // Filter Radar, second layer: datacenters, cover sites (SNI), provinces, unusual-hour detection and the daily
 // report. Same rule as the rest of the radar: only counters per hour/operator, never an address or an id.
 //   datacenter  which hosting provider a server sits in, found ON THE PHONE from lib/dclist.js (the number only),
@@ -186,15 +187,15 @@ export async function quickAlerts(env, sign) {
       if (await kv.get('rad:al:' + x.a) || await kv.get('rad:mn:' + x.a)) continue; // a bigger post about it is already out
       await kv.put(st, JSON.stringify({ t: Date.now(), p0 }), { expirationTtl: 6 * 3600 });
       const sure = z <= -3.3 ? 'خیلی مطمئن' : z <= -2.6 ? 'مطمئن' : 'نسبتاً مطمئن';
-      posts.push(`🟠 اختلال روی ${name}\n\nهمین حالا: در حدود یک ساعت گذشته ${FAp(p1)} اتصال‌ها روی ${name} وصل شده؛ در ۶ ساعت قبلش ${FAp(p0)} (${FA(x.n1)} اتصال، ${sure}).\n\n💡 اگر وصل نمی‌شوی: در برنامه «تست همه» بزن تا سرورِ سالم پیدا شود، یا کارت رادار را ببین که چه نوعی الان جواب می‌دهد.${tail}\n\n#رادار_فیلترینگ #اختلال ${tg(name)}`);
+      posts.push([x.a, `${ISP[x.a][1]}: ${Math.round(p0 * 100)}% -> ${Math.round(p1 * 100)}% in about the last hour`, `🟠 اختلال روی ${name}\n\nهمین حالا: در حدود یک ساعت گذشته ${FAp(p1)} اتصال‌ها روی ${name} وصل شده؛ در ۶ ساعت قبلش ${FAp(p0)} (${FA(x.n1)} اتصال، ${sure}).\n\n💡 اگر وصل نمی‌شوی: در برنامه «تست همه» بزن تا سرورِ سالم پیدا شود، یا کارت رادار را ببین که چه نوعی الان جواب می‌دهد.${tail}\n\n#رادار_فیلترینگ #اختلال ${tg(name)}`]);
     } else if (was && x.n1 >= 12 && p1 >= JSON.parse(was).p0 - 0.05) {
       await kv.delete(st); const w = JSON.parse(was), mins = Math.max(10, Math.round((Date.now() - w.t) / 60000));
-      posts.push(`🟢 ${name} دوباره عادی شد\n\nاتصال‌ها روی ${name} دوباره ${FAp(p1)} وصل می‌شوند. اختلال حدود ${FA(mins >= 90 ? Math.round(mins / 60) + ' ساعت' : mins + ' دقیقه')} طول کشید.${tail}\n\n#رادار_فیلترینگ ${tg(name)}`);
+      posts.push([x.a, `${ISP[x.a][1]}: back to ${Math.round(p1 * 100)}%`, `🟢 ${name} دوباره عادی شد\n\nاتصال‌ها روی ${name} دوباره ${FAp(p1)} وصل می‌شوند. اختلال حدود ${FA(mins >= 90 ? Math.round(mins / 60) + ' ساعت' : mins + ' دقیقه')} طول کشید.${tail}\n\n#رادار_فیلترینگ ${tg(name)}`]);
     }
   }
-  if (posts.length) await changeLog(kv, posts.map(t => String(t).split('\n')[0])).catch(() => {});
-  for (const t of posts.slice(0, 4)) await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chat, text: t + (sign ? '\n\n' + sign : ''), link_preview_options: { is_disabled: true } }) }).catch(() => {});
+  if (posts.length) await changeLog(kv, posts.map(t => String(t[2]).split('\n')[0])).catch(() => {});
+  // with a NetBlocks-style picture of every operator over 3 days, this one drawn bold (lib/radarchart.js)
+  for (const [a, sub, t] of posts.slice(0, 4)) await postWithChart(env, chat, t + (sign ? '\n\n' + sign : ''), a, sub).catch(() => {});
 }
 export async function minorAlerts(env, sign) {
   const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
