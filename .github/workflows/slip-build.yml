@@ -16,8 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { abi: arm64-v8a, ossl: android-arm64, tgt: aarch64-linux-android, cpu: aarch64 }
-          - { abi: armeabi-v7a, ossl: android-arm, tgt: armv7a-linux-androideabi, cpu: arm }
+          - { abi: arm64-v8a, ossl: android-arm64, tgt: aarch64-linux-android, cpu: aarch64, proc: aarch64 }
+          - { abi: armeabi-v7a, ossl: android-arm, tgt: armv7a-linux-androideabi, cpu: arm, proc: armv7-a }
     steps:
       - name: Source
         run: |
@@ -59,10 +59,12 @@ jobs:
           [host_machine]
           system = 'android'
           cpu_family = '${{ matrix.cpu }}'
-          cpu = '${{ matrix.cpu }}'
+          cpu = '${{ matrix.proc }}'
           endian = 'little'
           EOF
           cd s
+          # the local port only on this phone (upstream listens on every interface: anyone on the same Wi-Fi could use it)
+          sed -i 's/listen_addr.sin_addr.s_addr = INADDR_ANY;/listen_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);/' src/slipstream_client.c && grep -q INADDR_LOOPBACK src/slipstream_client.c
           # meson passes these to picoquic's CMake (OpenSSL built above for Android)
           python3 - "$O" "$L" <<'PY'
           import sys; o, l = sys.argv[1:]
