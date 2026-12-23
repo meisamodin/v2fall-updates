@@ -110,14 +110,14 @@ jobs:
           python3 -c "
           import socket,threading
           s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',5201));s.listen(1)
-          c,_=s.accept();d=open('blob','rb').read();c.sendall(d);c.close()" &
+          c,_=s.accept();c.recv(10);d=open('blob','rb').read();c.sendall(d);c.close()" &
           sleep 1
           ./slipstream-server-linux-amd64 --dns-listen-port 8853 --target-address 127.0.0.1:5201 --domain t.example.com --cert ../s/certs/cert.pem --key ../s/certs/key.pem > srv.log 2>&1 &
           sleep 1
           ./slipstream-client-linux-amd64 --tcp-listen-port 7000 --resolver 127.0.0.1:8853 --domain t.example.com > cli.log 2>&1 &
           sleep 6
           timeout 90 python3 -c "
-          import socket,time;t=time.time();c=socket.create_connection(('127.0.0.1',7000));b=b''
+          import socket,time;t=time.time();c=socket.create_connection(('127.0.0.1',7000));c.sendall(b'hello');b=b''
           while True:
             x=c.recv(65536)
             if not x: break
