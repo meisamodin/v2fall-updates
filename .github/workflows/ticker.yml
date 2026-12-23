@@ -21,6 +21,10 @@ jobs:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           cd tools/ticker
+          # a cron needs the account's workers.dev subdomain; make one when there is none
+          A=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain
+          sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $A | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' $A --data "{\"subdomain\":\"v2f-$(date +%s | tail -c 7)\"}" | jq -c '{success,errors}'; fi
           npx --yes wrangler@4 deploy
           printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32 | tr -d '\n' | npx --yes wrangler@4 secret put TICK_KEY
           echo "deployed: every minute"
