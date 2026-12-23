@@ -1,0 +1,103 @@
+name: Slipstream build
+# Builds Slipstream (Apache-2.0, github.com/EndPositive/slipstream: QUIC over DNS) for the app (Android client as an
+# executable named libslip.so, like the other helpers) and for servers (Linux amd64/arm64). The binaries are pushed
+# to tools/slip/ of this repository; src-build.yml copies the Android ones into the APK.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "slipstream commit"
+        default: "e158a681f1cc5cb000a92274371e67237d2a6493"
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { abi: arm64-v8a, ossl: android-arm64, tgt: aarch64-linux-android, cpu: aarch64 }
+          - { abi: armeabi-v7a, ossl: android-arm, tgt: armv7a-linux-androideabi, cpu: arm }
+    steps:
+      - name: Source
+        run: |
+          git init -q s && cd s && git remote add origin https://github.com/EndPositive/slipstream
+          git fetch -q --depth 1 origin ${{ inputs.commit }} && git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ninja-build cmake pkg-config
+          pip3 install --break-system-packages meson
+      - name: OpenSSL for Android
+        run: |
+          NDK=$ANDROID_NDK_LATEST_HOME; echo "NDK=$NDK" >> $GITHUB_ENV
+          curl -sL https://github.com/openssl/openssl/releases/download/openssl-3.0.15/openssl-3.0.15.tar.gz | tar xz
+          cd openssl-3.0.15
+          export ANDROID_NDK_ROOT=$NDK PATH=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH
+          ./Configure ${{ matrix.ossl }} -D__ANDROID_API__=23 no-shared no-tests no-engine no-ui-console --prefix=$PWD/../ossl >/dev/null
+          make -j4 build_libs >/dev/null && make install_dev >/dev/null
+          ls ../ossl/lib*
+      - name: Build
+        run: |
+          T=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin; O=$PWD/ossl; L=$(ls -d $O/lib* | head -1)
+          cat > cross.txt <<EOF
+          [binaries]
+          c = '$T/${{ matrix.tgt }}23-clang'
+          cpp = '$T/${{ matrix.tgt }}23-clang++'
+          ar = '$T/llvm-ar'
+          strip = '$T/llvm-strip'
+          cmake = 'cmake'
+          [properties]
+          sys_root = '$T/../sysroot'
+          [cmake]
+          OPENSSL_ROOT_DIR = '$O'
+          OPENSSL_INCLUDE_DIR = '$O/include'
+          OPENSSL_CRYPTO_LIBRARY = '$L/libcrypto.a'
+          OPENSSL_SSL_LIBRARY = '$L/libssl.a'
+          OPENSSL_USE_STATIC_LIBS = 'TRUE'
+          CMAKE_ANDROID_NDK = '$NDK'
+          [host_machine]
+          system = 'android'
+          cpu_family = '${{ matrix.cpu }}'
+          cpu = '${{ matrix.cpu }}'
+          endian = 'little'
+          EOF
+          cd s
+          meson setup --cross-file ../cross.txt --buildtype=release --warnlevel=0 -Ddefault_library=static -Dc_args="-I$O/include" -Dcpp_args="-I$O/include" -Dc_link_args="-L$L" -Dcpp_link_args="-L$L -lssl -lcrypto -ldl" b || { cat b/meson-logs/meson-log.txt | tail -80; exit 1; }
+          ninja -C b slipstream-client
+          $T/llvm-strip b/slipstream-client; file b/slipstream-client; ls -la b/slipstream-client
+          mkdir -p ../out && cp b/slipstream-client ../out/libslip-${{ matrix.abi }}.so
+      - uses: actions/upload-artifact@v4
+        with: { name: slip-${{ matrix.abi }}, path: out/ }
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: amd64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ninja-build cmake pkg-config libssl-dev
+          pip3 install meson || pip3 install --break-system-packages meson
+          git init -q s && cd s && git remote add origin https://github.com/EndPositive/slipstream
+          git fetch -q --depth 1 origin ${{ inputs.commit }} && git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1
+          meson setup --buildtype=release --warnlevel=0 -Ddefault_library=static b && ninja -C b
+          strip b/slipstream-server b/slipstream-client; mkdir -p ../out
+          cp b/slipstream-server ../out/slipstream-server-linux-${{ matrix.arch }}; cp b/slipstream-client ../out/slipstream-client-linux-${{ matrix.arch }}
+          ldd b/slipstream-server || true
+      - uses: actions/upload-artifact@v4
+        with: { name: slip-linux-${{ matrix.arch }}, path: out/ }
+  save:
+    needs: [android, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - run: |
+          mkdir -p tools/slip && cp a/*/* tools/slip/ && chmod +x tools/slip/*
+          (cd tools/slip && sha256sum * > SHA256SUMS && ls -la)
+          git add tools/slip && git -c user.name=odin -c user.email=odin@users.noreply.github.com commit -qm "Slipstream binaries (${{ inputs.commit }})" && git push -q || echo nothing
