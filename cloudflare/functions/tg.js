@@ -11,6 +11,7 @@ import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
 import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
+import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
@@ -787,6 +788,8 @@ export async function onRequestPost(ctx) {
         if (aw && (mentioned || !['fact', 'pic', 'reply'].includes(aw))) { if (await aiHelp(gctx, gm, aw)) return new Response('ok') } }
       { const w5 = !cmd ? n5Word(gt) : null; if (N5_CMDS.includes(cmd) || w5) { if (await n5Cmd(gctx, gm, w5 ? w5[0] : cmd, w5 ? w5[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // round 34 offline tools (gnext5.js)
       { const w4 = !cmd ? n4Word(gt) : null; if (N4_CMDS.includes(cmd) || w4) { if (await n4Cmd(gctx, gm, w4 ? w4[0] : cmd, w4 ? w4[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 401–700 (gnext4.js)
+      if (cmd === 'radar' && /^(on|off|روشن|خاموش)$/i.test((cm && cm[3] || '').trim())) { const on = /^(on|روشن)$/i.test(cm[3].trim()); if (!(await gIsAdmin(env, gch, gf.id))) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: '⛔ فقط ادمین‌های گروه' }); return new Response('ok') } await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: await radarSubCmd(env, gch, on) }); return new Response('ok') } // daily radar report in this group (gnext7.js)
+      { const w7 = !cmd ? n7Word(gt) : null; if (w7) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await tonight(env, w7[1]) }); return new Response('ok') } }
       { const w3 = !cmd ? n3Word(gt) : null; if (N3_CMDS.includes(cmd) || w3) { if (await n3Cmd(gctx, gm, w3 ? w3[0] : cmd, w3 ? w3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 101–400 (gnext3.js)
       { const w2 = !cmd ? n2Word(gt) : null; if (N2_CMDS.includes(cmd) || w2) { if (await n2Cmd(gctx, gm, w2 ? w2[0] : cmd, w2 ? w2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 51–100 (gnext2.js)
       { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
@@ -920,6 +923,8 @@ export async function onRequestPost(ctx) {
       if (await n3Private(gctx, m)) return new Response('ok');
       { const w5 = qt.startsWith('/') ? null : n5Word(qt); if (w5 && await n5Cmd(gctx, m, w5[0], w5[1])) return new Response('ok') } // gnext5.js in private
       { const w4 = qt.startsWith('/') ? (['every', 'pantry', 'grow', 'stars'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n4Word(qt); if (w4 && await n4Cmd(gctx, m, w4[0], w4[1])) return new Response('ok') } // gnext4.js in private // «three good things» answers (gnext3.js)
+      { const w7 = qt.startsWith('/') ? null : n7Word(qt); if (w7) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await tonight(env, w7[1]) }); return new Response('ok') } }
+      if (qc === 'invitetop' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await inviteTop(env) }); return new Response('ok') }
       { const w3 = qt.startsWith('/') ? (['med', 'water', 'stretch', 'eyes', 'quit'].includes(qc) ? [qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')] : null) : n3Word(qt); if (w3 && await n3Cmd(gctx, m, w3[0], w3[1])) return new Response('ok') } // gnext3.js in private
       { const w2 = qt.startsWith('/') ? null : n2Word(qt); if (w2 && ['buyop', 'dlnow', 'data', 'radarmonth', 'fake', 'mathkid'].includes(w2[0]) && await n2Cmd(gctx, m, w2[0], w2[1])) return new Response('ok') } // gnext2.js in private // forms and exams in private (gbiz.js)
       if (!qt.startsWith('/') && bizWord(qt) === 'calls') { await bizCmd(gctx, m, 'calls', ''); return new Response('ok') }
