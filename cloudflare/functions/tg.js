@@ -9,7 +9,8 @@
 import { botText, botOpText, ISP } from '../lib/radar.js';
 import { rvList, rvSave, rvClean } from '../lib/reviews.js';
 import { PV, DC } from '../lib/radar2.js';
-import { priceAsk, priceCard } from '../lib/groupbot.js';
+import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
+import { rlOver } from '../lib/rl.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
@@ -444,6 +445,18 @@ export async function onRequestPost(ctx) {
     // forced join: the bot works for members of the Telegram channel; YouTube cannot be checked by a bot, so the
     // button asks for it and the «I joined» check counts the Telegram channel only. Payments, the admin and group
     // chats are never stopped, and if Telegram cannot answer the check the person is let through.
+    // invite link (/start ref_<uid>): counted here, before the join check, so it is not lost while they join
+    if (u.message && u.message.chat && u.message.chat.type === 'private' && /^\/start\s+ref_\d{3,15}$/.test(String(u.message.text || '').trim()) && from.id) {
+      const by = String(u.message.text).trim().split('ref_')[1], me = String(from.id)
+      if (by !== me && !(await kv.get('ref:by:' + me))) {
+        let fresh = false; try { const r = await env.STATS.prepare('SELECT n FROM bot_users WHERE uid = ?').bind(+me).first(); fresh = !r || (r.n || 0) <= 2 } catch (e) {}
+        if (fresh) {
+          await kv.put('ref:by:' + me, by); const n = +(await kv.get('ref:n:' + by) || 0) + 1; await kv.put('ref:n:' + by, String(n))
+          const lv = { 3: '🥉 سفیر برنزی', 10: '🥈 سفیر نقره‌ای', 25: '🥇 سفیر طلایی' }[n]
+          ctx.waitUntil(tg(env, 'sendMessage', { chat_id: +by, text: `🎉 یک نفر با لینک دعوتت به ربات آمد (حالا ${String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])} نفر)${lv ? '\n🏅 نشان تازه: ' + lv : ''}` }).catch(() => {}))
+        }
+      }
+    }
     {
       const chatType = (u.message && u.message.chat && u.message.chat.type) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.type) || '';
       const chatId = (u.message && u.message.chat.id) || (u.callback_query && u.callback_query.message && u.callback_query.message.chat.id);
@@ -900,7 +913,7 @@ export async function onRequestPost(ctx) {
     }
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
-      const qt = String(m.text || ''), qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
+      let qt = String(m.text || ''); const qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (await commPrivate(gctx, m)) return new Response('ok');
       if (await bizPrivate(gctx, m)) return new Response('ok');
@@ -925,6 +938,14 @@ export async function onRequestPost(ctx) {
           await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
       { const wt = qt.startsWith('/') ? null : watchWord(qt); if (wt) { await sendAnswer(env, m.chat.id, { text: await watchAdd(env, m.from.id, wt) }); return new Response('ok') } } // «وقتی اینستا باز شد خبرم کن» (gwho.js)
       { const ww = qt.startsWith('/') ? '' : whoWord(qt); if (ww) { const r = ww === 'me' ? await whoMe(env, m.from.id) : await whoSite(env, +ww.slice(5)); await sendAnswer(env, m.chat.id, { text: r.text, md: true }, { rows: r.rows }); return new Response('ok'); } } // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js)
+      // invite friends to the bot: /invite gives a personal link; a new user who starts with it counts for the inviter
+      if (m.chat.type === 'private' && (qc === 'invite' || /^(دعوت|لینک دعوت|دعوت دوستان)$/.test(qt.trim()))) {
+        const n = +(await kv.get('ref:n:' + m.from.id) || 0), badge = n >= 25 ? '🥇 سفیر طلایی' : n >= 10 ? '🥈 سفیر نقره‌ای' : n >= 3 ? '🥉 سفیر برنزی' : ''
+        const link = 'https://t.me/v2fallbot?start=ref_' + m.from.id
+        await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: `🤝 <b>دوستانت را دعوت کن</b>\n\nلینک مخصوص تو:\n${link}\n\n👥 تا حالا ${String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])} نفر با لینک تو آمده‌اند${badge ? '\n🏅 ' + badge : ''}\n\n🥉 ۳ نفر: سفیر برنزی · 🥈 ۱۰ نفر: سفیر نقره‌ای · 🥇 ۲۵ نفر: سفیر طلایی`, reply_markup: { inline_keyboard: [[{ text: '📤 فرستادن برای دوستان', url: 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent('🤖 ربات V2Fall: فیلترشکن رایگان، رادار فیلترینگ و کلی ابزار') }]] } })
+        return new Response('ok')
+      }
+      if (m.chat.type === 'private' && /^\/start\s+ref_\d{3,15}$/.test(qt.trim())) { m.text = '/start'; qt = '/start' } // counted before the join check (above)
       if (/^\/start\s+wdl_/.test(qt)) { await wordleStart(env, m, qt.split(/\s+/)[1]); return new Response('ok'); } // Persian wordle (gparty.js)
       if (CLUB_CMDS.includes(qc)) { await clubCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); } // gclub.js in private (catchup, azan, club)
       if (qc === 'dnd') { await modCmd(gctx, m, 'dnd', qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok') } // quiet hours for mention alerts (gmod.js)
@@ -938,6 +959,20 @@ export async function onRequestPost(ctx) {
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
       if (String(m.from.id) === admin && m.forward_origin && !m.document && await feedForward(env, m)) return new Response('ok'); // the owner forwards a post for his channel (feed.js)
+      // a V2Fall log file sent to the bot in private: the support assistant reads it and says what went wrong and what to do
+      // (the same as «report a problem» in the app; secrets are scrubbed in diagnoseReport)
+      if (m.chat.type === 'private' && m.document && /\.(log|txt)$/i.test(m.document.file_name || '') && (m.document.file_size || 0) < 2e6) {
+        if (await rlOver('logdx:' + m.from.id, 4, 3600)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ برای هر نفر ساعتی ۴ لاگ بررسی می‌شود؛ کمی بعد دوباره بفرست.' }); return new Response('ok') }
+        await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔎 لاگ رسید؛ دارم بررسی می‌کنم… (حدود یک دقیقه)' })
+        ctx.waitUntil((async () => {
+          let log = ''; try { const f = await tg(env, 'getFile', { file_id: m.document.file_id }); if (f && f.ok) log = await (await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.result.file_path}`)).text() } catch (e) {}
+          if (!log) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⚠️ فایل خوانده نشد؛ دوباره بفرست یا از اپ «گزارش مشکل» را بزن.' }); return }
+          const v = (log.match(/V2Fall[ /v]*(\d+\.\d+(?:\.\d+)?)/i) || [])[1] || ''
+          const a = await diagnoseReport(env, { log: log.slice(-60000), msg: m.caption || '', ver: v, plat: /android/i.test(log) ? 'android' : /windows/i.test(log) ? 'windows' : '', state: '', proto: '', asn: '', cc: '' }).catch(() => '')
+          await tg(env, 'sendMessage', { chat_id: m.chat.id, text: a ? '🤖 ' + a : '⚠️ الان نتوانستم بررسی کنم؛ لاگ را در گروه پشتیبانی بفرست.', link_preview_options: { is_disabled: true } })
+        })())
+        return new Response('ok')
+      }
       if (qc === 'web' && String(m.from.id) === admin && m.chat.type === 'private') { // one-time login link for the web panel (functions/adm)
         const t = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
         await kv.put('adm:t:' + t, '1', { expirationTtl: 600 })
