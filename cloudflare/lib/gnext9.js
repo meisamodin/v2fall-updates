@@ -86,3 +86,28 @@ export async function themeMake(env, text, uid) {
     return `🎨 تم «${t.name || 'تم من'}»\n${t.note || ''}\n\nرنگ اصلی ${t.accent} · وصل ${t.accent2 || t.ok} · پس‌زمینه ${t.bg}\n\nکد تم (کپی کن، بعد در اپ: تنظیمات ← ظاهر و زبان ← ساخت تم دلخواه ← «وارد کردن کد تم»):\n<code>${code}</code>\n\nیا در خود اپ: آزمایشگاه تم 🧪`
   } catch (e) { return '🎨 الان ساخته نشد؛ دوباره امتحان کن.' }
 }
+
+// ---- «گزارش صبح ایرانسل»: every morning at 8 (Tehran) a short private note — the operator's state now and the usual
+// bad hours today; «گزارش صبح خاموش» stops it. Kept as mrn:<chat> = operator.
+export function mornWord(t) {
+  t = clean(t); const m = t.match(/^(گزارش|خلاصه)[ ‌]?(ی|ٔ)?\s*صبح\s*(.*)$/); if (!m) return null
+  if (/خاموش|off|لغو/.test(m[3])) return { off: true }
+  const o = OPN.find(([re]) => re.test(m[3])); return { a: o ? o[1] : 0 }
+}
+export async function mornSet(env, chat, w) {
+  if (w.off) { await env.CODES.delete('mrn:' + chat); return '🌅 گزارش صبح خاموش شد.' }
+  if (!w.a) return '🌅 اپراتورت را هم بنویس؛ مثلاً «گزارش صبح ایرانسل» یا «گزارش صبح همراه اول».'
+  await env.CODES.put('mrn:' + chat, String(w.a)); return `🌅 از فردا هر روز ساعت ۸ صبح وضعیت ${(ISP[w.a] || [])[0] || 'اپراتورت'} و ساعت‌های پراختلال همان روز را برایت می‌فرستم.\nخاموش کردن: «گزارش صبح خاموش»`
+}
+export async function mornCron(env) {
+  const kv = env.CODES, t = new Date(Date.now() + 12600000), day = t.toISOString().slice(0, 10)
+  if (!kv || t.getUTCHours() !== 8 || await kv.get('mrn:done:' + day)) return
+  await kv.put('mrn:done:' + day, '1', { expirationTtl: 3 * 86400 })
+  const { tonight } = await import('./gnext7.js'), l = await kv.list({ prefix: 'mrn:', limit: 1000 }), cache = {}
+  for (const k of l.keys.filter(k => /^mrn:\d+$/.test(k.name)).slice(0, 600)) {
+    const a = +(await kv.get(k.name) || 0); if (!a) continue
+    if (!cache[a]) { const now = env.STATS ? await botOpText(env.STATS, a, false).catch(() => '') : ''; const fc = await tonight(env, a).catch(() => ''); cache[a] = `🌅 صبح بخیر! گزارش امروز ${(ISP[a] || [])[0] || ''}\n\n` + String(now).split('\n').slice(0, 6).join('\n') + '\n\n' + String(fc).replace(/<[^>]+>/g, '').split('\n').slice(1, 6).join('\n') + '\n\n🔕 خاموش: «گزارش صبح خاموش»' }
+    const r = await tg(env, 'sendMessage', { chat_id: k.name.slice(4), text: cache[a].slice(0, 3900), link_preview_options: { is_disabled: true } })
+    if (!r.ok && /blocked|not found|deactivated/i.test(r.description || '')) await kv.delete(k.name)
+  }
+}

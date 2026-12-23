@@ -13,7 +13,7 @@ import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
-import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake } from '../lib/gnext9.js';
+import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake, mornWord, mornSet } from '../lib/gnext9.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
@@ -963,6 +963,7 @@ export async function onRequestPost(ctx) {
       { const lk = qt.startsWith('/') ? '' : linkWord(qt); if (lk) { const r0 = m.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : qt
           await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
       if (m.chat.type === 'private' && !qt.startsWith('/')) { // round 37 in private (gnext9.js)
+        const mw = mornWord(qt); if (mw) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await mornSet(env, m.chat.id, mw) }); return new Response('ok') }
         const cl = cfgWord(qt); if (cl) { await tg(env, 'sendMessage', { chat_id: m.chat.id, link_preview_options: { is_disabled: true }, text: cfgCheck(cl) }); return new Response('ok') }
         const ow = opWord(qt); if (ow) { await opStatus(env, m.chat.id, ow); return new Response('ok') }
         const tw = themeWord(qt); if (tw) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: await themeMake(env, tw, m.from.id) }); return new Response('ok') }
