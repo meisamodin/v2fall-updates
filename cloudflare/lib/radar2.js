@@ -59,6 +59,16 @@ export async function apReport(db, d) {
 const lo = (ok, n) => Math.round(wilson(ok, n) * 100);
 // the datacenter radar: per operator and provider, from servers people really used (u) and from the direct checks (t),
 // the last 3 days; a = 0 every named operator (the matrix), else one
+// datacenter timeline: success of reaching each provider, hour by hour, last 24 h (every operator, or one)
+// → {now: hour, p: [{i, fa, en, dom}], rows: [[hoursAgo, dc, n, ok], …]}; dom = Iranian datacenter (ids 40+)
+export async function dcTimeline(db, a) {
+  await init2(db);
+  const h = Math.floor(Date.now() / 3600000);
+  const r = await db.prepare(`SELECT h, dc, SUM(n) AS n, SUM(ok) AS ok FROM radar_dc WHERE h > ?${a ? ' AND a = ?' : ''} GROUP BY h, dc`).bind(...(a ? [h - 24, a] : [h - 24])).all();
+  const rows = (r.results || []).map(x => [h - x.h, x.dc, x.n, x.ok]);
+  const ids = [...new Set(rows.map(x => x[1]))];
+  return { now: h, p: ids.map(i => ({ i, fa: (DC[i] || [])[0] || '#' + i, en: (DC[i] || [])[1] || '#' + i, dom: i >= 40 })), rows };
+}
 export async function dcSummary(db, a) {
   await init2(db);
   const h = Math.floor(Date.now() / 3600000);
