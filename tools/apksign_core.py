@@ -74,6 +74,12 @@ def mf_wrap(line):
     while b: out.append(b' ' + b[:71]); b = b[71:]
     return b'\r\n'.join(out) + b'\r\n'
 
+# Kept uncompressed in the APK: the two files that change in every release. A small update can then copy most of
+# them from the APK on the phone, piece by piece (v2delta.py), instead of sending them whole (about 9 MB of an
+# update was these two). The APK grows by about 14 MB; the in-app updates shrink to a few MB.
+STORE = {'assets/index.html'} | {f'lib/{a}/libvfall.so' for a in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86')}
+
+
 def build(orig, html, keyf, certf, out, ref=None):
     """ref: the previous release's signed APK of the same variant. Entries whose content did not change are
     copied from it compressed byte for byte, so the result does not depend on this machine's zlib (zlib vs
@@ -114,6 +120,7 @@ def build(orig, html, keyf, certf, out, ref=None):
         buf.write(struct.pack('<IHHHHHIIIHH', 0x04034b50, 20, flag, method, 0x0821, 0x0221, crc, csize, usize, len(nb), len(extra)) + nb + extra + raw)
         cdir.append(struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, 20, 20, flag, method, 0x0821, 0x0221, crc, csize, usize, len(nb), 0, 0, 0, 0, 0, off) + nb)
     for name, data, ct in entries:
+        if name in STORE: ct = zipfile.ZIP_STORED
         crc = zlib.crc32(data)
         ri = rmap.get(name)
         if ri is not None and ri.compress_type == ct == zipfile.ZIP_DEFLATED and ri.CRC == crc and ri.file_size == len(data) and rz.read(name) == data:
