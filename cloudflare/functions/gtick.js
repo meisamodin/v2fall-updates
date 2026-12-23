@@ -24,6 +24,14 @@ export async function onRequestPost(ctx) {
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
+  // the feed and the newer jobs each get a request of their own: one request may open only ~50 connections, and the
+  // feed alone reads up to 24 channel pages; sharing one request starved it (posts stopped being collected)
+  const hop = kind => fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify({ cron: kind }) }).catch(e => oops(env, 'cron hop ' + kind, e))
+  if (b && b.cron === 'feed') { ctx.waitUntil(feedCron(env).catch(e => oops(env, 'feedCron', e))); return new Response('ok') }
+  if (b && b.cron === 'more') {
+    for (const [n, f] of [['watchCron', watchCron], ['smartCron', smartCron], ['plusCron', plusCron], ['workCron', workCron], ['alert2Cron', alert2Cron], ['bizCron', bizCron], ['n3Cron', n3Cron], ['n4Cron', n4Cron]]) ctx.waitUntil(f(env).catch(e => oops(env, n, e)))
+    return new Response('ok')
+  }
   if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml) or the bot's own traffic (tg.js selfTick): scheduled messages, giveaways, birthdays
     const lk = new Request('https://mem.v2fall.internal/cronlock/' + Math.floor(Date.now() / 55e3)) // one run a minute, whoever calls
     if (await caches.default.match(lk)) return new Response('ok')
@@ -31,19 +39,12 @@ export async function onRequestPost(ctx) {
     await proCron({ env, waitUntil: p => ctx.waitUntil(p) }).catch(e => oops(env, 'proCron', e))
     ctx.waitUntil(vocabCron(env).catch(e => oops(env, 'vocabCron', e)))
     ctx.waitUntil(leagueCron(env).catch(e => oops(env, 'leagueCron', e)))
-    ctx.waitUntil(feedCron(env).catch(e => oops(env, 'feedCron', e)))
+    ctx.waitUntil(hop('feed'))
+    ctx.waitUntil(hop('more'))
     ctx.waitUntil(alertCron(env).catch(e => oops(env, 'alertCron', e)))
     ctx.waitUntil(healthClean(env))
     ctx.waitUntil(clubCron(env).catch(e => oops(env, 'clubCron', e)))
     ctx.waitUntil(modCron(env).catch(e => oops(env, 'modCron', e)))
-    ctx.waitUntil(watchCron(env).catch(e => oops(env, 'watchCron', e)))
-    ctx.waitUntil(smartCron(env).catch(e => oops(env, 'smartCron', e)))
-    ctx.waitUntil(plusCron(env).catch(e => oops(env, 'plusCron', e)))
-    ctx.waitUntil(workCron(env).catch(e => oops(env, 'workCron', e)))
-    ctx.waitUntil(alert2Cron(env).catch(e => oops(env, 'alert2Cron', e)))
-    ctx.waitUntil(bizCron(env).catch(e => oops(env, 'bizCron', e)))
-    ctx.waitUntil(n3Cron(env).catch(e => oops(env, 'n3Cron', e)))
-    ctx.waitUntil(n4Cron(env).catch(e => oops(env, 'n4Cron', e)))
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     return new Response('ok')
   }
