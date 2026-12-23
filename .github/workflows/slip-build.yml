@@ -68,7 +68,9 @@ jobs:
           $T/llvm-strip b/slipstream-client; file b/slipstream-client; ls -la b/slipstream-client
           mkdir -p ../out && cp b/slipstream-client ../out/libslip-${{ matrix.abi }}.so
       - uses: actions/upload-artifact@v4
-        with: { name: slip-${{ matrix.abi }}, path: out/ }
+        with:
+          name: slip-${{ matrix.abi }}
+          path: out/
   linux:
     strategy:
       matrix:
@@ -89,14 +91,17 @@ jobs:
           cp b/slipstream-server ../out/slipstream-server-linux-${{ matrix.arch }}; cp b/slipstream-client ../out/slipstream-client-linux-${{ matrix.arch }}
           ldd b/slipstream-server || true
       - uses: actions/upload-artifact@v4
-        with: { name: slip-linux-${{ matrix.arch }}, path: out/ }
+        with:
+          name: slip-linux-${{ matrix.arch }}
+          path: out/
   save:
     needs: [android, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: a }
+        with:
+          path: a
       - run: |
           mkdir -p tools/slip && cp a/*/* tools/slip/ && chmod +x tools/slip/*
           (cd tools/slip && sha256sum * > SHA256SUMS && ls -la)
