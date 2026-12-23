@@ -115,14 +115,14 @@ jobs:
           ./slipstream-server-linux-amd64 --dns-listen-port 8853 --target-address 127.0.0.1:5201 --domain t.example.com --cert ../s/certs/cert.pem --key ../s/certs/key.pem > srv.log 2>&1 &
           sleep 1
           ./slipstream-client-linux-amd64 --tcp-listen-port 7000 --resolver 127.0.0.1:8853 --domain t.example.com > cli.log 2>&1 &
-          sleep 3
+          sleep 6
           timeout 90 python3 -c "
           import socket,time;t=time.time();c=socket.create_connection(('127.0.0.1',7000));b=b''
           while True:
             x=c.recv(65536)
             if not x: break
             b+=x
-          print(len(b),'bytes in',round(time.time()-t,1),'s');assert b==open('blob','rb').read()" || { tail -20 srv.log cli.log; exit 1; }
+          print(len(b),'bytes in',round(time.time()-t,1),'s');assert b==open('blob','rb').read()" || { echo SERVER; tail -n 30 srv.log; echo CLIENT; tail -n 30 cli.log; exit 1; }
           rm -f blob *.log
       - uses: actions/upload-artifact@v4
         with:
