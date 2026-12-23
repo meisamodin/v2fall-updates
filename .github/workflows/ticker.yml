@@ -1,0 +1,26 @@
+name: Bot ticker (Worker cron)
+# Deploys tools/ticker: a Cloudflare Worker that calls /gtick every minute (the feed and the bot's timers).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/ticker/**']
+permissions: {}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: tools/ticker }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          cd tools/ticker
+          npx --yes wrangler@4 deploy
+          printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32 | tr -d '\n' | npx --yes wrangler@4 secret put TICK_KEY
+          echo "deployed: every minute"
