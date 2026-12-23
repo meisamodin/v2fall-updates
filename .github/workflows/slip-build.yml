@@ -14,6 +14,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { abi: arm64-v8a, ossl: android-arm64, tgt: aarch64-linux-android, cpu: aarch64, proc: aarch64 }
@@ -56,6 +57,8 @@ jobs:
           OPENSSL_SSL_LIBRARY = '$L/libssl.a'
           OPENSSL_USE_STATIC_LIBS = 'TRUE'
           CMAKE_ANDROID_NDK = '$NDK'
+          CMAKE_SYSTEM_PROCESSOR = '${{ matrix.proc }}'
+          CMAKE_ANDROID_ARCH_ABI = '${{ matrix.abi }}'
           [host_machine]
           system = 'android'
           cpu_family = '${{ matrix.cpu }}'
@@ -66,10 +69,10 @@ jobs:
           # the local port only on this phone (upstream listens on every interface: anyone on the same Wi-Fi could use it)
           sed -i 's/listen_addr.sin_addr.s_addr = INADDR_ANY;/listen_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);/' src/slipstream_client.c && grep -q INADDR_LOOPBACK src/slipstream_client.c
           # meson passes these to picoquic's CMake (OpenSSL built above for Android)
-          python3 - "$O" "$L" <<'PY'
-          import sys; o, l = sys.argv[1:]
+          python3 - "$O" "$L" "${{ matrix.proc }}" "${{ matrix.abi }}" <<'PY'
+          import sys; o, l, pr, abi = sys.argv[1:]
           s = open('meson.build').read()
-          s = s.replace("{'BUILD_TESTING': 'OFF'},", "{'BUILD_TESTING': 'OFF'},\n    {'OPENSSL_ROOT_DIR': '%s'}, {'OPENSSL_INCLUDE_DIR': '%s/include'}, {'OPENSSL_CRYPTO_LIBRARY': '%s/libcrypto.a'}, {'OPENSSL_SSL_LIBRARY': '%s/libssl.a'}, {'OPENSSL_USE_STATIC_LIBS': 'TRUE'}, {'CMAKE_FIND_ROOT_PATH_MODE_LIBRARY': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_INCLUDE': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_PACKAGE': 'BOTH'}," % (o, o, l, l), 1)
+          s = s.replace("{'BUILD_TESTING': 'OFF'},", "{'BUILD_TESTING': 'OFF'},\n    {'OPENSSL_ROOT_DIR': '%s'}, {'OPENSSL_INCLUDE_DIR': '%s/include'}, {'OPENSSL_CRYPTO_LIBRARY': '%s/libcrypto.a'}, {'OPENSSL_SSL_LIBRARY': '%s/libssl.a'}, {'OPENSSL_USE_STATIC_LIBS': 'TRUE'}, {'CMAKE_FIND_ROOT_PATH_MODE_LIBRARY': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_INCLUDE': 'BOTH'}, {'CMAKE_FIND_ROOT_PATH_MODE_PACKAGE': 'BOTH'}, {'CMAKE_SYSTEM_PROCESSOR': '%s'}, {'CMAKE_ANDROID_ARCH_ABI': '%s'}," % (o, o, l, l, pr, abi), 1)
           open('meson.build', 'w').write(s)
           PY
           grep -n OPENSSL meson.build | head -3
@@ -106,6 +109,7 @@ jobs:
           path: out/
   save:
     needs: [android, linux]
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
