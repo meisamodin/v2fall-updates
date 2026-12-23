@@ -117,6 +117,10 @@ const median = a => { const b = a.filter(x => x > 0).sort((x, y) => x - y); retu
 // post of that channel usually gets (the median of the older posts on its page); 'wait' or 'low'
 // a post that is doing much better than its channel's usual (twice the middle views of its older posts, after 20
 // minutes): sent even when the hour's quota is used up (up to 3 such a hour)
+// live sport (the owner asked): a goal, a final score, a red card… goes at once, outside the hourly 5 (up to 8 an hour)
+const LIVE = /(⚽|🥅|گل\s*(اول|دوم|سوم|چهارم|پنجم|تساوی|برتری|مساوی|زد|زدند|خورد)|گلزنی|نتیجه\s*(نهایی|بازی)|پایان\s*(بازی|نیمه|مسابقه)|نیمه\s*(اول|دوم)\s*(تمام|به پایان)|دقیقه\s*[\d۰-۹]{1,3}|کارت\s*قرمز|پنالتی|ضربات\s*پنالتی|سوت\s*(پایان|آغاز)|زنده\s*[:|]|#زنده|LIVE|FT\b|HT\b|[\d۰-۹]{1,2}\s*[-–]\s*[\d۰-۹]{1,2})/i
+const SPORT = /(فوتبال|لیگ|جام|بازی|تیم|پرسپولیس|استقلال|سپاهان|تراکتور|رئال|بارسا|بارسلونا|منچستر|لیورپول|آرسنال|چلسی|بایرن|اینتر|میلان|یوونتوس|پاری|سن ?ژرمن|والیبال|کشتی|فوتسال|بسکتبال|ملی|الهلال|النصر|⚽|🏆)/
+const isLive = (s, p) => LIVE.test(p.text || '') && (s.topic === 'sport' || SPORT.test(p.text || '')) && (!p.at || Date.now() - p.at < 90 * 60e3)
 function isHot(posts, p) {
   if (!p.at || !p.views || Date.now() - p.at < 20 * 60e3) return false
   const m = median(posts.filter(q => q.id < p.id && q.at && Date.now() - q.at > 3600e3).map(q => q.views))
@@ -299,6 +303,8 @@ export async function feedCron(env) {
     if (!last) { await FS(env).put('feed:last:' + s.name, String(Math.max(...posts.map(p => p.id)))); continue } // first look at a channel: start from now, not its history
     done[s.name] = last
     for (const p of posts.filter(p => p.id > last).sort((a, b) => a.id - b.id).slice(-6)) {
+      const live = c.live !== false && !p.fwd && isLive(s, p)
+      if (live) { if (whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue } cand.push({ s, p, live: true }); continue }
       const pop = c.top && !p.fwd && !whyNot(s, p) ? popular(posts, p) : ''
       if (pop === 'wait') break // too new to judge: this channel waits for the next run from here
       if (p.fwd || pop === 'low' || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
@@ -308,9 +314,12 @@ export async function feedCron(env) {
   if (cand.length) await FS(env).put('feed:found', String(Date.now()))
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
-  const norm = cand.filter(x => !x.hot).slice(0, Math.max(0, Math.min(5, c.rate - sent)))
-  const hotT = cand.filter(x => x.hot).slice(0, Math.max(0, 3 - hotN))
-  const take = hotT.concat(norm).slice(0, 6)
+  const liveKey = 'feed:live:' + hour, liveN = +(await FS(env).get(liveKey)) || 0
+  const liveT = cand.filter(x => x.live).slice(0, Math.max(0, 8 - liveN))
+  if (liveT.length) await FS(env).put(liveKey, String(liveN + liveT.length), { expirationTtl: 7200 })
+  const norm = cand.filter(x => !x.hot && !x.live).slice(0, Math.max(0, Math.min(5, c.rate - sent)))
+  const hotT = cand.filter(x => x.hot && !x.live).slice(0, Math.max(0, 3 - hotN))
+  const take = liveT.concat(hotT, norm).slice(0, 8)
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
@@ -324,7 +333,8 @@ export async function feedCron(env) {
     if (!text || same[i] || await seenBefore(env, text) || batch.some(b => overlap(b, text) >= 0.4)) continue
     batch.push(text); recent.push(text.replace(/\s+/g, ' ').slice(0, 220)); recent = recent.slice(-20); await FS(env).put('feed:recent', JSON.stringify(recent))
     await remember(env, p.text); await remember(env, text)
-    if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }, take[i].hot); if (!take[i].hot) sent++ }
+    if (c.mode === 'auto' && take[i].live) { await publish(env, c, text, p.ph) } // live sport: now, not after the queue
+    else if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }, take[i].hot); if (!take[i].hot) sent++ }
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
