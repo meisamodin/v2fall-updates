@@ -12,6 +12,7 @@ import { PV, DC } from '../lib/radar2.js';
 import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
+import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
@@ -952,6 +953,7 @@ export async function onRequestPost(ctx) {
       { const sw = qt.startsWith('/') ? null : smartWord(qt); if (sw || qc === 'capsule') { if (await smartCmd(gctx, m, sw ? sw[0] : 'capsule', sw ? sw[1] : qt.replace(/^\/\w+(@\w+)?\s*/, ''))) return new Response('ok') } } // gsmart.js in private
       { const lk = qt.startsWith('/') ? '' : linkWord(qt); if (lk) { const r0 = m.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : qt
           await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
+      { const fw = qt.startsWith('/') || m.chat.type !== 'private' ? 0 : fixWord(qt); if (fw) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await fixAdd(env, m.from.id, fw) }); return new Response('ok') } } // «خبرم کن ایرانسل درست شد» (gnext8.js)
       { const wt = qt.startsWith('/') ? null : watchWord(qt); if (wt) { await sendAnswer(env, m.chat.id, { text: await watchAdd(env, m.from.id, wt) }); return new Response('ok') } } // «وقتی اینستا باز شد خبرم کن» (gwho.js)
       { const ww = qt.startsWith('/') ? '' : whoWord(qt); if (ww) { const r = ww === 'me' ? await whoMe(env, m.from.id) : await whoSite(env, +ww.slice(5)); await sendAnswer(env, m.chat.id, { text: r.text, md: true }, { rows: r.rows }); return new Response('ok'); } } // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js)
       // invite friends to the bot: /invite gives a personal link; a new user who starts with it counts for the inviter
@@ -959,6 +961,7 @@ export async function onRequestPost(ctx) {
         const n = +(await kv.get('ref:n:' + m.from.id) || 0), badge = n >= 25 ? '🥇 سفیر طلایی' : n >= 10 ? '🥈 سفیر نقره‌ای' : n >= 3 ? '🥉 سفیر برنزی' : ''
         const link = 'https://t.me/v2fallbot?start=ref_' + m.from.id
         await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: `🤝 <b>دوستانت را دعوت کن</b>\n\nلینک مخصوص تو:\n${link}\n\n👥 تا حالا ${String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])} نفر با لینک تو آمده‌اند${badge ? '\n🏅 ' + badge : ''}\n\n🥉 ۳ نفر: سفیر برنزی · 🥈 ۱۰ نفر: سفیر نقره‌ای · 🥇 ۲۵ نفر: سفیر طلایی`, reply_markup: { inline_keyboard: [[{ text: '📤 فرستادن برای دوستان', url: 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent('🤖 ربات V2Fall: فیلترشکن رایگان، رادار فیلترینگ و کلی ابزار') }]] } })
+        await inviteCard(env, m.chat.id, m.from.id, n) // a QR card of the same link, for a story (gnext8.js)
         return new Response('ok')
       }
       if (m.chat.type === 'private' && /^\/start\s+ref_\d{3,15}$/.test(qt.trim())) { m.text = '/start'; qt = '/start' } // counted before the join check (above)
