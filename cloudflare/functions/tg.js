@@ -16,7 +16,7 @@ import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
 import { gameCmd, gameCb, GAME_CMDS, GAME_WORD, addqStart, addqText, tickKey } from '../lib/games.js';
-import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd } from '../lib/ghelp.js';
+import { ghMessage, ghJoin, ghLeft, ghCmd, ghCb, GH_CMDS, faCmd, ghGet, ghSave } from '../lib/ghelp.js';
 import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
@@ -669,6 +669,15 @@ export async function onRequestPost(ctx) {
     if (u.message && u.message.chat && (u.message.chat.type === 'group' || u.message.chat.type === 'supergroup')) {
       const gm = u.message, gt = String(gm.text || gm.caption || '').trim(), gch = gm.chat.id, gf = gm.from || {}
       const who = [gf.first_name, gf.last_name].filter(Boolean).join(' ') || gf.username || ''
+      // the owner's test group (Odin Club): every switch of the bot on, once, so everything can be tried there; /allon does the same in any group (owner only)
+      if ((gt === '/allon' || gt === '/allon@v2fallbot') && String(gf.id) === admin || (/odin|اودین/i.test(gm.chat.title || '') && !(await kv.get('allon:' + gch)))) {
+        await kv.put('allon:' + gch, '1')
+        const g0 = await gset(env, gch); Object.assign(g0, { auto: true, daily: true, welcome: true, spam: true, news: true, weekly: true }); await gsetSave(env, gch, g0)
+        const h0 = await ghGet(env, gch); h0.aiw = true; h0.nsfw = true; h0.flood = Object.assign({}, h0.flood, { on: true }); h0.guard = Object.assign({}, h0.guard, { cas: true }); await ghSave(env, gch, h0)
+        await kv.put('rdsub:' + gch, '1')
+        await tg(env, 'sendMessage', { chat_id: gch, text: '🧪 همه‌ی قابلیت‌های ربات در این گروه روشن شد: جواب خودکار، پیام صبحگاهی، خوش‌آمد (و خوش‌آمد هوشمند)، ضد اسپم و فلود، فیلتر مستهجن، خبر نسخه‌ی تازه، گزارش هفتگی و گزارش روزانه‌ی رادار ساعت ۹.\nبازی‌ها، صدا کردن اعضا و بقیه‌ی دستورها همیشه فعال‌اند؛ فهرستشان: /help\n(کپچای ورود و قفل‌ها روشن نشد تا جلوی عضوها را نگیرد؛ با /panel روشن می‌شود.)' })
+        if (gt.startsWith('/allon')) return new Response('ok')
+      }
       const reply = gm.reply_to_message && gm.reply_to_message.from && gm.reply_to_message.from.is_bot && /^v2fallbot$/i.test(gm.reply_to_message.from.username || '') ? gm.reply_to_message : null
       const send = async (t, rows, extra) => {
         if (!t) return null
