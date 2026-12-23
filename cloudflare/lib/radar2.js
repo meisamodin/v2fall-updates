@@ -193,6 +193,14 @@ export async function quickAlerts(env, sign) {
       posts.push([x.a, `${ISP[x.a][1]}: back to ${Math.round(p1 * 100)}%`, `🟢 ${name} دوباره عادی شد\n\nاتصال‌ها روی ${name} دوباره ${FAp(p1)} وصل می‌شوند. اختلال حدود ${FA(mins >= 90 ? Math.round(mins / 60) + ' ساعت' : mins + ' دقیقه')} طول کشید.${tail}\n\n#رادار_فیلترینگ ${tg(name)}`]);
     }
   }
+  // two or more operators at once: one «wide» post instead of several (the country-wide picture is what people need)
+  const drops = posts.filter(x => x[2].startsWith('🟠'))
+  if (drops.length >= 2) {
+    const names = drops.map(x => ISP[x[0]][0]), lines = drops.map(x => '• ' + x[2].split('\n')[2].replace(/^همین حالا: /, ''))
+    const wide = [drops[0][0], 'Several operators down at once: ' + drops.map(x => ISP[x[0]][1]).join(', '), `⚠️ اختلال هم‌زمان روی ${FA(drops.length)} اپراتور\n\n${names.join('، ')} در یک ساعت گذشته با هم افت کرده‌اند؛ این معمولاً اختلال گسترده است، نه مشکل یک اپراتور:\n${lines.join('\n')}\n\n💡 در برنامه «تست همه» بزن؛ اگر چیزی وصل نشد، حالت قطعی (تونل DNS، Ashflake) را امتحان کن.${tail}\n\n#رادار_فیلترینگ #اختلال_گسترده`]
+    for (const x of drops) posts.splice(posts.indexOf(x), 1)
+    posts.unshift(wide)
+  }
   if (posts.length) await changeLog(kv, posts.map(t => String(t[2]).split('\n')[0])).catch(() => {});
   // with a NetBlocks-style picture of every operator over 3 days, this one drawn bold (lib/radarchart.js)
   for (const [a, sub, t] of posts.slice(0, 4)) await postWithChart(env, chat, t + (sign ? '\n\n' + sign : ''), a, sub).catch(() => {});
