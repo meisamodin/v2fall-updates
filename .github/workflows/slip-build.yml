@@ -140,4 +140,5 @@ jobs:
       - run: |
           mkdir -p tools/slip && cp a/*/* tools/slip/ && chmod +x tools/slip/*
           (cd tools/slip && sha256sum * > SHA256SUMS && ls -la)
-          git add tools/slip && git -c user.name=odin -c user.email=odin@users.noreply.github.com commit -qm "Slipstream binaries (${{ inputs.commit }})" && { git pull -q --rebase && git push -q || { sleep 5; git pull -q --rebase && git push -q; }; } || echo nothing
+          git config user.name odin; git config user.email odin@users.noreply.github.com; export GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true
+          git add tools/slip && git commit -qm "Slipstream binaries (${{ inputs.commit }})" && { git pull -q --rebase && git push -q || { sleep 5; git pull -q --rebase && git push -q; }; } || echo nothing
