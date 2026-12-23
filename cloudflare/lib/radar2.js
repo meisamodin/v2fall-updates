@@ -168,10 +168,38 @@ export { tehHour };
 const zDrop = (ok1, n1, ok0, n0) => { if (!n1 || !n0) return 0; const p1 = ok1 / n1, p0 = ok0 / n0, p = (ok1 + ok0) / (n1 + n0), se = Math.sqrt(Math.max(1e-9, p * (1 - p) * (1 / n1 + 1 / n0))); return (p1 - p0) / se; };
 const FAp = v => FA(Math.round(v * 100)) + '٪';
 const tg = s => '#' + String(s).replace(/[\s‌]+/g, '_');
+// fast: the owner asked for every disruption, even a small one, to reach the channel within minutes. The last ~1-2
+// hours (this hour so far and the one before) against the 6 hours before them, per operator; a clear drop (z ≤ −2,
+// at least 12 points, 12+ connections) posts at once, its end posts again. Checked every minute from the ticker.
+export async function quickAlerts(env, sign) {
+  const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
+  if (await kv.get('rad:chk3')) return;
+  await kv.put('rad:chk3', '1', { expirationTtl: 120 });
+  const h = Math.floor(Date.now() / 3600000), chat = env.RADAR_CHANNEL || '@v2fall', posts = [];
+  const r = (await db.prepare('SELECT a, SUM(CASE WHEN h >= ? THEN n ELSE 0 END) AS n1, SUM(CASE WHEN h >= ? THEN ok ELSE 0 END) AS ok1, SUM(CASE WHEN h < ? THEN n ELSE 0 END) AS n0, SUM(CASE WHEN h < ? THEN ok ELSE 0 END) AS ok0 FROM radar WHERE h >= ? GROUP BY a')
+    .bind(h - 1, h - 1, h - 1, h - 1, h - 7).all().catch(() => ({ results: [] }))).results || [];
+  const tail = `\n\n📡 رادار زنده: v2fall.com/radar\n🔒 از گزارش ناشناس کاربران V2Fall؛ فقط شمارنده.`;
+  for (const x of r) {
+    if (!ISP[x.a] || x.n0 < 30) continue;
+    const name = ISP[x.a][0], st = 'rad:qk:' + x.a, was = await kv.get(st), p1 = x.n1 ? x.ok1 / x.n1 : 1, p0 = x.ok0 / x.n0, z = zDrop(x.ok1, x.n1, x.ok0, x.n0);
+    if (!was && x.n1 >= 12 && p0 - p1 >= 0.12 && z <= -2) {
+      if (await kv.get('rad:al:' + x.a) || await kv.get('rad:mn:' + x.a)) continue; // a bigger post about it is already out
+      await kv.put(st, JSON.stringify({ t: Date.now(), p0 }), { expirationTtl: 6 * 3600 });
+      const sure = z <= -3.3 ? 'خیلی مطمئن' : z <= -2.6 ? 'مطمئن' : 'نسبتاً مطمئن';
+      posts.push(`🟠 اختلال روی ${name}\n\nهمین حالا: در حدود یک ساعت گذشته ${FAp(p1)} اتصال‌ها روی ${name} وصل شده؛ در ۶ ساعت قبلش ${FAp(p0)} (${FA(x.n1)} اتصال، ${sure}).\n\n💡 اگر وصل نمی‌شوی: در برنامه «تست همه» بزن تا سرورِ سالم پیدا شود، یا کارت رادار را ببین که چه نوعی الان جواب می‌دهد.${tail}\n\n#رادار_فیلترینگ #اختلال ${tg(name)}`);
+    } else if (was && x.n1 >= 12 && p1 >= JSON.parse(was).p0 - 0.05) {
+      await kv.delete(st); const w = JSON.parse(was), mins = Math.max(10, Math.round((Date.now() - w.t) / 60000));
+      posts.push(`🟢 ${name} دوباره عادی شد\n\nاتصال‌ها روی ${name} دوباره ${FAp(p1)} وصل می‌شوند. اختلال حدود ${FA(mins >= 90 ? Math.round(mins / 60) + ' ساعت' : mins + ' دقیقه')} طول کشید.${tail}\n\n#رادار_فیلترینگ ${tg(name)}`);
+    }
+  }
+  if (posts.length) await changeLog(kv, posts.map(t => String(t).split('\n')[0])).catch(() => {});
+  for (const t of posts.slice(0, 4)) await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chat, text: t + (sign ? '\n\n' + sign : ''), link_preview_options: { is_disabled: true } }) }).catch(() => {});
+}
 export async function minorAlerts(env, sign) {
   const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
   if (await kv.get('rad:chk2')) return;
-  await kv.put('rad:chk2', '1', { expirationTtl: 600 });
+  await kv.put('rad:chk2', '1', { expirationTtl: 300 });
   await init2(db);
   const chat = env.RADAR_CHANNEL || '@v2fall', h = Math.floor(Date.now() / 3600000), posts = [], direct = [];
   const once = async (key, ttl) => { if (await kv.get(key)) return false; await kv.put(key, '1', { expirationTtl: ttl }); return true; };

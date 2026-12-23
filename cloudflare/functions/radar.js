@@ -13,7 +13,7 @@
 import { ISP, wilson, judge, tagInit, tagRows, tagSummary, tagExtras, alertCheck, wideNote, calendar, siteReport, siteSummary, speedReport, speedSummary, incidents, trends, siteTrends, dayInit, dayRow, longTrend, kindTrend, incidentDetail, forecast, netReport, netSummary } from '../lib/radar.js';
 import { globalCheck, globalIncidents } from '../lib/global.js';
 import { national, nationalAlerts } from '../lib/national.js';
-import { init2, extraRows, apReport, dcSummary, dcTimeline, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, tunReport, tunSummary, changeList, pvHours, freedomIndex } from '../lib/radar2.js';
+import { init2, extraRows, apReport, dcSummary, dcTimeline, sniSummary, pvSummary, anomaly, dailyText, dailyPost, minorAlerts, quickAlerts, tunReport, tunSummary, changeList, pvHours, freedomIndex } from '../lib/radar2.js';
 
 const SIGN2 = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot';
 const J = (o, s = 200, cache = 'no-store') => Response.json(o, { status: s, headers: { 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' } });
@@ -76,7 +76,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const tg = tagRows(db, h, list); if (tg.length) { await tagInit(db); await db.batch(tg); }
     const ex = extraRows(db, h, list); if (ex.length) { await init2(db); await db.batch(ex); }
     // a sudden drop on one operator → a post in the channel (checked at most every 20 minutes, see lib/radar.js)
-    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); }
+    if (waitUntil) { waitUntil(alertCheck(env).catch(() => {})); waitUntil(minorAlerts(env, SIGN2).catch(() => {})); waitUntil(quickAlerts(env, SIGN2).catch(() => {})); }
     return J({ ok: 1, n: list.length });
   }
   // which operator the asker is on: the app asks this OUTSIDE its tunnel, with nothing else in the request, so the
