@@ -321,6 +321,9 @@ export async function feedCron(env) {
   const hotT = cand.filter(x => x.hot && !x.live).slice(0, Math.max(0, 3 - hotN))
   const take = liveT.concat(hotT, norm).slice(0, 8)
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
+  // the owner asked: with automatic sending on, the posts left over (this hour's 5 are used up) still come to him as
+  // suggestions, to send by hand if he wants (up to 3 a run)
+  if (c.mode === 'auto' && c.ownCopy !== false && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 3)) take.push(Object.assign({}, x, { own: true }))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
@@ -329,22 +332,24 @@ export async function feedCron(env) {
   const batch = []
   for (const [i, { s, p }] of take.entries()) {
     const text = texts[i], mark = marks[i]
-    if (mark && c.mode === 'auto') p.ph = '' // another channel's name on the picture: the text goes alone
+    const own = !!take[i].own
+    if (mark && c.mode === 'auto' && !own) p.ph = '' // another channel's name on the picture: the text goes alone
     if (!text || same[i] || await seenBefore(env, text) || batch.some(b => overlap(b, text) >= 0.4)) continue
     batch.push(text); recent.push(text.replace(/\s+/g, ' ').slice(0, 220)); recent = recent.slice(-20); await FS(env).put('feed:recent', JSON.stringify(recent))
     await remember(env, p.text); await remember(env, text)
-    if (c.mode === 'auto' && take[i].live) { await publish(env, c, text, p.ph) } // live sport: now, not after the queue
+    if (own) await suggest(env, admin, s, p, text, '⏳ ارسال خودکار نشد (سهم این ساعت پر بود)؛ اگر خواستی دستی بفرست', c, mark)
+    else if (c.mode === 'auto' && take[i].live) { await publish(env, c, text, p.ph) } // live sport: now, not after the queue
     else if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }, take[i].hot); if (!take[i].hot) sent++ }
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
-    else if (admin) {
-      const k = Math.random().toString(36).slice(2, 12)
-      await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
-      await say(env, admin, `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}${mark ? `\n⚠️ روی عکس/کلیپ نوشته: «${esc(mark)}» — با «📝 فقط متن» بدون عکس منتشر کن` : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]].concat(p.ph ? [[{ text: '📝 فقط متن (بدون عکس و کلیپ)', callback_data: 'fd:t:' + k }]] : []))
-      sent++
-    }
+    else if (admin) { await suggest(env, admin, s, p, text, '', c, mark); sent++ }
   }
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
+}
+async function suggest(env, admin, s, p, text, note, c, mark) {
+      const k = Math.random().toString(36).slice(2, 12)
+      await FS(env).put('feedq:' + k, JSON.stringify({ text, ph: p.ph }), { expirationTtl: 2 * 86400 })
+      await say(env, admin, (note ? note + '\n' : '') + `📰 <b>پست پیشنهادی</b> از ${esc(s.label)} (${esc(TOPIC[s.topic] || s.topic || '')})${Array.isArray(p.ph) ? `\n${p.ph.filter(x => x.t === 'photo').length ? '🖼 ' + fa(p.ph.filter(x => x.t === 'photo').length) + ' عکس ' : ''}${p.ph.some(x => x.t === 'video') ? '🎬 ' + fa(p.ph.filter(x => x.t === 'video').length) + ' کلیپ' : ''}` : p.ph ? '\n🖼 با عکس' : ''}${mark ? `\n⚠️ روی عکس/کلیپ نوشته: «${esc(mark)}» — با «📝 فقط متن» بدون عکس منتشر کن` : ''}\n\n${esc(text)}${c.sign ? '\n\n' + esc(c.sign) : ''}\n\n🔗 t.me/${esc(s.name)}/${p.id}`, [[{ text: '✅ انتشار', callback_data: 'fd:y:' + k, style: 'success' }, { text: '🗑 رد', callback_data: 'fd:n:' + k, style: 'danger' }]].concat(p.ph ? [[{ text: '📝 فقط متن (بدون عکس و کلیپ)', callback_data: 'fd:t:' + k }]] : []))
 }
 export async function feedCb(env, c) {
   if (!/^fd:/.test(c.data || '')) return false
