@@ -60,11 +60,28 @@ async function crowdText(d, k) {
 const crowdRows = k => [[B('✅ برای من کار می‌کند', 'n3:cr:' + k + ':1'), B('❌ کار نمی‌کند', 'n3:cr:' + k + ':0')]]
 
 // ---- the troubleshooter ----
+// live answer for one operator from the filter radar (what kinds of connection worked there in the last 24 h)
+const KN = { reality: 'Reality', tls: 'TLS', none: 'بدون TLS', tcp: 'TCP', ws: 'WebSocket', grpc: 'gRPC', xhttp: 'XHTTP', httpupgrade: 'HTTPUpgrade', quic: 'QUIC', h2: 'HTTP/2' }
+async function tsRadar(env, asn) {
+  const name = (ISP[asn] || [])[0] || 'اپراتور تو'
+  let j = null
+  for (const h of ['https://multiap-files.pages.dev', 'https://dl.v2fall.com']) { try { const r = await fetch(h + '/radar?q=' + asn, { headers: { 'X-Tick': '1' } }); if (r.ok) { j = await r.json(); break } } catch (e) {} }
+  const ks = (j && j.k || []).filter(x => x.n >= 5).map(x => ({ ...x, r: (x.ok + 1) / (x.n + 2) })).sort((a, b) => b.r - a.r)
+  const fmt = k => { const [pr, tr, se, fr] = String(k).split('|'); return [pr, KN[tr] || tr, KN[se] || se, fr === '1' ? 'با Fragment' : ''].filter(Boolean).join(' · ') }
+  const top = ks.filter(x => x.r >= .5).slice(0, 4), bad = ks.filter(x => x.r < .25).slice(0, 3)
+  let t = `📡 <b>رادار زنده‌ی ${name}</b> (۲۴ ساعت اخیر${j && j.n ? '، ' + String(j.n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + ' گزارش' : ''})\n\n`
+  if (top.length) t += '✅ الان این‌ها بهتر جواب می‌دهند:\n' + top.map(x => `• ${fmt(x.k)} — ${String(Math.round(x.r * 100)).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])}٪`).join('\n') + '\n'
+  else t += 'برای این اپراتور الان گزارش کافی نیست.\n'
+  if (bad.length) t += '\n⛔ این‌ها الان بیشتر بسته‌اند:\n' + bad.map(x => '• ' + fmt(x.k)).join('\n') + '\n'
+  t += '\n🧭 قدم‌ها:\n1. در V2Fall «اتصال خودکار» را بزن؛ خودش از همین رادار استفاده می‌کند\n2. اگر کانفیگت از نوع بالایی نیست، از فروشنده همان نوع را بخواه\n3. سایت‌های فیلترشده‌ی ساده (مثل یوتیوب): ابزارها › «بدون سرور»\n4. اگر هیچ‌چیز کار نکرد: WARP یا کانفیگ DNSTT'
+  return t
+}
 const TS = { s: ['🧭 <b>چرا وصل نمی‌شوم؟</b>\nبدون فیلترشکن سایت‌های داخلی (مثل aparat.com) باز می‌شوند؟', [['بله', 'a'], ['نه، هیچی باز نمی‌شود', 'x']]],
   x: ['🔌 مشکل از اینترنت پایه است:\n1. حالت هواپیما ۱۰ ثانیه\n2. دیتا یا وای‌فای را خاموش/روشن کن\n3. مودم را ۳۰ ثانیه از برق بکش\n4. «مشکل از منه؟» را بزن ببین بقیه هم قطع‌اند\nدرست شد؟', [['درست شد ✅', 'ok'], ['نه', 'x2']]], x2: ['📞 احتمالاً قطعی اپراتور یا بدهی/حجم است: موجودی و بسته را چک کن (کد دستوری اپراتور) و با پشتیبانی اپراتور تماس بگیر. «اگه ایرانسل قطع شد خبرم کن» برای خبر وصل شدن.', []],
   a: ['🌍 پس اینترنت داری. در اپ V2Fall «تست» یا «پینگ همه» را بزن. سروری سبز می‌شود؟', [['بله، ولی سایت‌ها باز نمی‌شوند', 'b'], ['نه، همه قرمزند', 'c']]],
   b: ['🧩 احتمالاً DNS یا نشت است:\n1. ابزارها › «تست DNS» و «تست نشت»\n2. «تعمیر خودکار» را بزن\n3. حالت «همه‌ی برنامه‌ها از VPN» را روشن کن\nدرست شد؟', [['درست شد ✅', 'ok'], ['نه', 'd']]],
-  c: ['🧱 کانفیگ‌ها روی اپراتورت بسته‌اند:\n1. «اینترنت من امروز» و «کدوم اپراتور بخرم؟» را ببین کدام نوع اتصال امروز جواب می‌دهد\n2. در اپ «اتصال هوشمند» یا WARP را امتحان کن\n3. اگر قطعی شدید است: DNSTT در اپ\nدرست شد؟', [['درست شد ✅', 'ok'], ['نه', 'd']]],
+  c: ['🧱 کانفیگ‌ها روی اپراتورت جواب نمی‌دهند. اپراتورت کدام است؟ از رادار زنده می‌گویم الان چه نوع اتصالی روی آن کار می‌کند.', [['همراه اول', 'op197207'], ['ایرانسل', 'op44244'], ['مخابرات', 'op58224'], ['رایتل', 'op57218'], ['شاتل', 'op31549'], ['بقیه', 'c2']]],
+  c2: ['🧱 کانفیگ‌ها روی اپراتورت بسته‌اند:\n1. «اینترنت من امروز» و «کدوم اپراتور بخرم؟» را ببین کدام نوع اتصال امروز جواب می‌دهد\n2. در اپ «اتصال هوشمند» یا WARP را امتحان کن\n3. اگر قطعی شدید است: DNSTT در اپ\nدرست شد؟', [['درست شد ✅', 'ok'], ['نه', 'd']]],
   d: ['🆘 لاگ اپ را (تنظیمات › لاگ) در گروه پشتیبانی بفرست و @v2fallbot را منشن کن تا دقیق بررسی شود. یا در پیوی ربات «پشتیبانی».', []], ok: ['🎉 عالی! اگر دوباره پیش آمد: «چرا وصل نمیشم؟»', []] }
 
 // ---- games ----
@@ -192,7 +209,8 @@ export async function n3Cb(ctx, c) {
   const { env } = ctx, msg = c.message, u = c.from, ans = (t, a) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: t || '', show_alert: !!a })
   if (!msg) return ans(), true
   const chat = msg.chat.id
-  if (p[1] === 'ts') { const n = TS[p[2]]; await ans(); if (n) await edit(env, msg, n[0], n[1].length ? [n[1].map(([t, k]) => B(t, 'n3:ts:' + k))] : []); return true }
+  if (p[1] === 'ts' && /^op\d+$/.test(p[2] || '')) { await ans('⏳'); await edit(env, msg, await tsRadar(env, +p[2].slice(2)), [[B('🔁 راه‌های دیگر', 'n3:ts:c2'), B('✅ درست شد', 'n3:ts:ok')], [B('🆘 هنوز نه', 'n3:ts:d')]]); return true }
+  if (p[1] === 'ts') { const n = TS[p[2]]; await ans(); if (n) { const bs = n[1].map(([t, k]) => B(t, 'n3:ts:' + k)), rows = bs.length > 3 ? bs.reduce((r, b, i) => (i % 2 ? r[r.length - 1].push(b) : r.push([b]), r), []) : (bs.length ? [bs] : []); await edit(env, msg, n[0], rows) } return true }
   if (p[1] === 'fs') {
     const k = p[2], { s, r } = await mutate(env, k, s => { if (s.done.includes(u.id)) return 'again'; s.done.push(u.id); return 'ok' }); if (!s) return ans('تمام شده'), true
     if (r === 'again') return ans('یک بار فقط'), true
