@@ -203,7 +203,9 @@ export async function quickAlerts(env, sign) {
   }
   if (posts.length) await changeLog(kv, posts.map(t => String(t[2]).split('\n')[0])).catch(() => {});
   // with a NetBlocks-style picture of every operator over 3 days, this one drawn bold (lib/radarchart.js)
-  for (const [a, sub, t] of posts.slice(0, 4)) await postWithChart(env, chat, t + (sign ? '\n\n' + sign : ''), a, sub).catch(() => {});
+  // groups that turned the radar on (/radar on) get the same alert with the picture, right away
+  let groups = []; if (posts.length) try { groups = (await kv.list({ prefix: 'rdsub:', limit: 200 })).keys.map(k => k.name.slice(6)).filter(x => /^-?\d+$/.test(x)) } catch (e) {}
+  for (const [a, sub, t] of posts.slice(0, 4)) await postWithChart(env, chat, t + (sign ? '\n\n' + sign : ''), a, sub, groups).catch(() => {});
 }
 export async function minorAlerts(env, sign) {
   const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;

@@ -89,7 +89,7 @@ export async function chartPng(cfg) {
 }
 
 // a channel post with the picture: the text as its caption when it fits (1024), else the picture then the text
-export async function postWithChart(env, chat, text, focus, sub) {
+export async function postWithChart(env, chat, text, focus, sub, more = []) {
   const send = (m, body) => fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${m}`, body).then(r => r.json()).catch(() => ({ ok: false }))
   let png = null
   try { const d = await opSeries(env.STATS); if (d.series.length) png = await chartPng(chartConfig(d, focus, 'Iran internet by operator - last 3 days, Tehran time', sub)) } catch (e) {}
@@ -97,6 +97,9 @@ export async function postWithChart(env, chat, text, focus, sub) {
     const f = new FormData(); f.append('chat_id', chat); f.append('photo', new Blob([png], { type: 'image/png' }), 'v2fall-radar.png')
     const cap = text.length <= 1024; if (cap) f.append('caption', text)
     const r = await send('sendPhoto', { method: 'POST', body: f })
+    // the same picture to more chats (groups that asked for the radar's alerts): Telegram's own file id, no new upload
+    const fid = r.ok && r.result && r.result.photo ? r.result.photo[r.result.photo.length - 1].file_id : ''
+    for (const c of (more || []).slice(0, 80)) { const x = fid && cap ? await send('sendPhoto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: c, photo: fid, caption: text }) }) : await send('sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: c, text, link_preview_options: { is_disabled: true } }) }); if (!x.ok && /chat not found|kicked|not enough rights|blocked/i.test(x.description || '')) await env.CODES.delete('rdsub:' + c).catch(() => {}) }
     if (r.ok && cap) return r
   }
   return send('sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text, link_preview_options: { is_disabled: true } }) })

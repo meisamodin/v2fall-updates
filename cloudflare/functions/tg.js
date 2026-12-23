@@ -13,6 +13,7 @@ import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
+import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake } from '../lib/gnext9.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
 import { KB } from '../lib/kb.js';
@@ -800,6 +801,14 @@ export async function onRequestPost(ctx) {
       { const w5 = !cmd ? n5Word(gt) : null; if (N5_CMDS.includes(cmd) || w5) { if (await n5Cmd(gctx, gm, w5 ? w5[0] : cmd, w5 ? w5[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // round 34 offline tools (gnext5.js)
       { const w4 = !cmd ? n4Word(gt) : null; if (N4_CMDS.includes(cmd) || w4) { if (await n4Cmd(gctx, gm, w4 ? w4[0] : cmd, w4 ? w4[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 401–700 (gnext4.js)
       if (cmd === 'radar' && /^(on|off|روشن|خاموش)$/i.test((cm && cm[3] || '').trim())) { const on = /^(on|روشن)$/i.test(cm[3].trim()); if (!(await gIsAdmin(env, gch, gf.id))) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: '⛔ فقط ادمین‌های گروه' }); return new Response('ok') } await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: await radarSubCmd(env, gch, on) }); return new Response('ok') } // daily radar report in this group (gnext7.js)
+      { // round 37 in groups (gnext9.js): operator status with the radar picture, the score-guess game, a theme code
+        const pw = predWord(gt)
+        if (pw) { if (!(await gIsAdmin(env, gch, gf.id))) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: '⛔ فقط ادمین‌های گروه' }); return new Response('ok') }
+          await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: pw === 'new' ? await predNew(env, gch, gt) : await predEnd(env, gch, gt) }); return new Response('ok') }
+        if (!cmd && gt.length <= 7) { const ok = await predGuess(env, gch, gf, gt).catch(() => null); if (ok) { await tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); return new Response('ok') } }
+        const ow = !cmd ? opWord(gt) : 0; if (ow) { await opStatus(env, gch, ow); return new Response('ok') }
+        const tw = !cmd ? themeWord(gt) : ''; if (tw) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, parse_mode: 'HTML', text: await themeMake(env, tw, gf.id) }); return new Response('ok') }
+      }
       { const w7 = !cmd ? n7Word(gt) : null; if (w7) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await tonight(env, w7[1]) }); return new Response('ok') } }
       { const w3 = !cmd ? n3Word(gt) : null; if (N3_CMDS.includes(cmd) || w3) { if (await n3Cmd(gctx, gm, w3 ? w3[0] : cmd, w3 ? w3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 101–400 (gnext3.js)
       { const w2 = !cmd ? n2Word(gt) : null; if (N2_CMDS.includes(cmd) || w2) { if (await n2Cmd(gctx, gm, w2 ? w2[0] : cmd, w2 ? w2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 51–100 (gnext2.js)
@@ -953,6 +962,11 @@ export async function onRequestPost(ctx) {
       { const sw = qt.startsWith('/') ? null : smartWord(qt); if (sw || qc === 'capsule') { if (await smartCmd(gctx, m, sw ? sw[0] : 'capsule', sw ? sw[1] : qt.replace(/^\/\w+(@\w+)?\s*/, ''))) return new Response('ok') } } // gsmart.js in private
       { const lk = qt.startsWith('/') ? '' : linkWord(qt); if (lk) { const r0 = m.reply_to_message, src = r0 ? String(r0.text || r0.caption || '') + ' ' + (r0.entities || r0.caption_entities || []).filter(e => e.url).map(e => e.url).join(' ') : qt
           await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await linkHelp(env, m.chat.id, src, lk) }); return new Response('ok') } } // link and scam check (glink.js)
+      if (m.chat.type === 'private' && !qt.startsWith('/')) { // round 37 in private (gnext9.js)
+        const cl = cfgWord(qt); if (cl) { await tg(env, 'sendMessage', { chat_id: m.chat.id, link_preview_options: { is_disabled: true }, text: cfgCheck(cl) }); return new Response('ok') }
+        const ow = opWord(qt); if (ow) { await opStatus(env, m.chat.id, ow); return new Response('ok') }
+        const tw = themeWord(qt); if (tw) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: await themeMake(env, tw, m.from.id) }); return new Response('ok') }
+      }
       { const fw = qt.startsWith('/') || m.chat.type !== 'private' ? 0 : fixWord(qt); if (fw) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await fixAdd(env, m.from.id, fw) }); return new Response('ok') } } // «خبرم کن ایرانسل درست شد» (gnext8.js)
       { const wt = qt.startsWith('/') ? null : watchWord(qt); if (wt) { await sendAnswer(env, m.chat.id, { text: await watchAdd(env, m.from.id, wt) }); return new Response('ok') } } // «وقتی اینستا باز شد خبرم کن» (gwho.js)
       { const ww = qt.startsWith('/') ? '' : whoWord(qt); if (ww) { const r = ww === 'me' ? await whoMe(env, m.from.id) : await whoSite(env, +ww.slice(5)); await sendAnswer(env, m.chat.id, { text: r.text, md: true }, { rows: r.rows }); return new Response('ok'); } } // «مشکل از منه؟» / «اینستا بازه؟» (gwho.js)

@@ -30,7 +30,7 @@ export async function tonight(env, asn) {
 }
 export async function radarSubCmd(env, chatId, on) {
   if (on) await env.CODES.put('rdsub:' + chatId, '1'); else await env.CODES.delete('rdsub:' + chatId)
-  return on ? '📡 از فردا هر روز ساعت ۹ صبح گزارش رادار فیلترینگ در این گروه فرستاده می‌شود.\nخاموش کردن: /radar off' : '📡 گزارش روزانهٔ رادار در این گروه خاموش شد.'
+  return on ? '📡 رادار فیلترینگ در این گروه روشن شد:\n• هر اختلال روی هر اپراتور همان لحظه با نمودار\n• گزارش روزانه ساعت ۹ صبح\nخاموش کردن: /radar off' : '📡 گزارش روزانهٔ رادار در این گروه خاموش شد.'
 }
 // every day at 9 Tehran time, once: the radar's daily text to every subscribed group (at most 150 a day)
 export async function radarSubCron(env) {
