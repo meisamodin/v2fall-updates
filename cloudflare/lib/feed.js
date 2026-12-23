@@ -27,8 +27,8 @@ async function call(env, method, body) {
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
 const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true, marks: true }
-async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
-const cfgSave = (env, c) => FS(env).put('feed:cfg', JSON.stringify(c))
+export async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
+export const cfgSave = (env, c) => FS(env).put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
 // what a channel is about, from its recent posts: the AI picks one topic; words decide when no AI answers
 const TOPIC_WORDS = { sport: /فوتبال|لیگ|گل |بازیکن|مربی|پرسپولیس|استقلال|والیبال|جام|ورزش|رئال|بارسا/g, price: /دلار|طلا|سکه|قیمت|بورس|تتر|بیت ?کوین|ارز|بازار/g, tech: /گوشی|آیفون|اندروید|هوش مصنوعی|اپل|سامسونگ|تکنولوژی|لپ ?تاپ|ویندوز|اپلیکیشن/g, music: /آهنگ|موزیک|موسیقی|خواننده|آلبوم|ترانه|کنسرت/g, edu: /آموزش|یادگیری|نکته|درس|زبان انگلیسی|مهارت|ترفند|کنکور/g, fun: /😂|🤣|طنز|خنده|جوک|میم|فان/g, game: /بازی|گیم|پلی ?استیشن|ایکس ?باکس|pubg|کالاف|استیم/gi, film: /فیلم|سریال|سینما|بازیگر|نتفلیکس|مارول|دی ?سی/g }

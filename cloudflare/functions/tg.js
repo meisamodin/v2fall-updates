@@ -938,6 +938,12 @@ export async function onRequestPost(ctx) {
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
       if (String(m.from.id) === admin && m.forward_origin && !m.document && await feedForward(env, m)) return new Response('ok'); // the owner forwards a post for his channel (feed.js)
+      if (qc === 'web' && String(m.from.id) === admin && m.chat.type === 'private') { // one-time login link for the web panel (functions/adm)
+        const t = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+        await kv.put('adm:t:' + t, '1', { expirationTtl: 600 })
+        await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: new URL(request.url).origin + '/adm?t=' + t }]] } })
+        return new Response('ok')
+      }
       if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (MORE_CMDS.includes(qc)) { await moreCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
