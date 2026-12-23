@@ -322,8 +322,8 @@ export async function feedCron(env) {
   const take = liveT.concat(hotT, norm).slice(0, 8)
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
   // the owner asked: with automatic sending on, the posts left over (this hour's 5 are used up) still come to him as
-  // suggestions, to send by hand if he wants (up to 3 a run)
-  if (c.mode === 'auto' && c.ownCopy !== false && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 3)) take.push(Object.assign({}, x, { own: true }))
+  // suggestions, to send by hand if he wants: every one, each minute's run (up to 8 a run, the time a run has)
+  if (c.mode === 'auto' && c.ownCopy !== false && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 8)) take.push(Object.assign({}, x, { own: true }))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
