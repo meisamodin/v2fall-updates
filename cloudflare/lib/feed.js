@@ -115,6 +115,13 @@ function unsign(text, src, p) {
 const median = a => { const b = a.filter(x => x > 0).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0 }
 // «only popular posts» (/feed top on): a post waits until it is 20 minutes old, then needs at least half the views a
 // post of that channel usually gets (the median of the older posts on its page); 'wait' or 'low'
+// a post that is doing much better than its channel's usual (twice the middle views of its older posts, after 20
+// minutes): sent even when the hour's quota is used up (up to 3 such a hour)
+function isHot(posts, p) {
+  if (!p.at || !p.views || Date.now() - p.at < 20 * 60e3) return false
+  const m = median(posts.filter(q => q.id < p.id && q.at && Date.now() - q.at > 3600e3).map(q => q.views))
+  return !!m && p.views >= m * 2 && p.views >= 300
+}
 function popular(posts, p) {
   if (!p.at || !p.views) return ''
   if (Date.now() - p.at < 20 * 60e3) return 'wait'
@@ -236,7 +243,7 @@ async function remember(env, text) {
 
 // even spread (/feed gap 12) and quiet hours (/feed quiet 1-7): posts wait in a queue and go out one at a time
 async function queueGet(env) { try { return JSON.parse(await FS(env).get('feed:queue') || '[]') } catch (e) { return [] } }
-async function queuePush(env, x) { const q = await queueGet(env); q.push(x); await FS(env).put('feed:queue', JSON.stringify(q.slice(-40))) }
+async function queuePush(env, x, first) { const q = await queueGet(env); if (first) q.unshift(x); else q.push(x); await FS(env).put('feed:queue', JSON.stringify(q.slice(-40))) }
 const inQuiet = (q, h) => { const m = String(q || '').match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); if (!m) return false; const a = +m[1], b = +m[2]; return a <= b ? h >= a && h < b : h >= a || h < b }
 async function queueTick(env, c) {
   if (!c.gap && !c.quiet) return
@@ -266,6 +273,8 @@ async function weekReport(env, c, force) {
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
+  // the owner asked (23 Dec): sent by itself, 5 an hour, one every 7 minutes at most; more-viewed posts go beyond that
+  if (!c.m36) { c.mode = 'auto'; c.rate = 5; c.gap = 7; c.hot = true; c.m36 = 1; await cfgSave(env, c) }
   await FS(env).put('cron:last', String(Date.now())).catch(() => {})
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
@@ -293,12 +302,16 @@ export async function feedCron(env) {
       const pop = c.top && !p.fwd && !whyNot(s, p) ? popular(posts, p) : ''
       if (pop === 'wait') break // too new to judge: this channel waits for the next run from here
       if (p.fwd || pop === 'low' || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
-      cand.push({ s, p })
+      cand.push({ s, p, hot: c.hot !== false && isHot(posts, p) })
     }
   }
   if (cand.length) await FS(env).put('feed:found', String(Date.now()))
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
-  const take = cand.slice(0, Math.max(0, Math.min(5, c.rate - sent)))
+  const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
+  const norm = cand.filter(x => !x.hot).slice(0, Math.max(0, Math.min(5, c.rate - sent)))
+  const hotT = cand.filter(x => x.hot).slice(0, Math.max(0, 3 - hotN))
+  const take = hotT.concat(norm).slice(0, 6)
+  if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
@@ -311,7 +324,7 @@ export async function feedCron(env) {
     if (!text || same[i] || await seenBefore(env, text) || batch.some(b => overlap(b, text) >= 0.4)) continue
     batch.push(text); recent.push(text.replace(/\s+/g, ' ').slice(0, 220)); recent = recent.slice(-20); await FS(env).put('feed:recent', JSON.stringify(recent))
     await remember(env, p.text); await remember(env, text)
-    if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }); sent++ }
+    if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }, take[i].hot); if (!take[i].hot) sent++ }
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
     else if (admin) {
       const k = Math.random().toString(36).slice(2, 12)
