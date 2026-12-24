@@ -179,6 +179,10 @@ async function rewrite(env, src, p) {
   if (r && r.by) FEEDBY[r.by] = (FEEDBY[r.by] || 0) + 1
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
+  // a model that refused («I'm sorry, but I can't…», «متأسفم، نمی‌توانم…») never goes out: the post is skipped, not retried
+  if (a && /(I['’]?m sorry|I am sorry|I can(no|['’])t|I cannot|unable to (help|assist|continue)|can['’]?t (help|assist|continue)|not able to|as an AI|متأسفم|متاسفم|نمی[‌ ]?توانم (به|در|این|ادامه|کمک)|قادر به .{0,20}نیستم)/i.test(a)) return ''
+  // a Persian post must come back in Persian: an answer that is mostly Latin letters is not a rewrite
+  if (a && /[\u0600-\u06FF]/.test(t) && (a.match(/[A-Za-z]/g) || []).length > (a.match(/[\u0600-\u06FF]/g) || []).length) return OWN(src.name) ? '' : null
   // a chat-style reply to the post (a model talking to the editor instead of rewriting) never goes out
   if (a && /^(سلام|درود|hi|hello)\b|به نظر می[‌ ]?رسد|آیا می[‌ ]?خواهید|می[‌ ]?توانم (بهتر )?کمک|اگر (کمی )?بیشتر .{0,30}بگویید|لطفاً (متن|پست|محتوا)|as an ai|I can help|would you like/i.test(a)) return OWN(src.name) ? '' : null
   // an answer that stops mid-sentence (the model ran out of room) never goes out: tried again on the next run
