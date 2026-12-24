@@ -23,6 +23,20 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q pocket-tts pyyaml soundfile scipy numpy onnxruntime && pip install -q -e . --no-deps
           python -m hakim_data.fetch_pocket_and_voices
+          # its Persian G2P (mehdi-hf/persian-g2p-tiny, MIT) is not fetched by the repo's script
+          pip install -q huggingface_hub
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          import pathlib, shutil
+          d = pathlib.Path(snapshot_download('mehdi-hf/persian-g2p-tiny'))
+          print(sorted(str(p.relative_to(d)) for p in d.rglob('*') if p.is_file()))
+          out = pathlib.Path('assets/models/g2p'); out.mkdir(parents=True, exist_ok=True)
+          for p in d.rglob('*'):
+              if p.is_file() and p.suffix in ('.onnx', '.json', '.tsv', '.txt'):
+                  shutil.copy(p, out / p.name)
+          for p in d.rglob('lexicon_en.tsv'): shutil.copy(p, 'assets/models/lexicon_en.tsv')
+          print(sorted(x.name for x in out.iterdir()))
+          PY
           python -m hakim_tts.cli voices || true
       - name: Speak
         env: { TXT: '${{ inputs.text }}', VOICE: '${{ inputs.voice }}', MODE: '${{ inputs.mode }}', NAME: '${{ inputs.name }}' }
