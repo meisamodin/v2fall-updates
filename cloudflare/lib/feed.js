@@ -180,7 +180,7 @@ async function rewrite(env, src, p) {
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   // an answer that stops mid-sentence (the model ran out of room) never goes out: tried again on the next run
-  if (a && !/^SKIP/i.test(a) && a.length < 400 && t.length > a.length * 1.6 && !/[.!؟?…»)\]0-9۰-۹\p{Extended_Pictographic}]\s*$/u.test(a.replace(/\s*@\S+\s*$/g, ''))) return OWN(src.name) ? '' : null
+  if (a && !/^SKIP/i.test(a) && a.length < 400 && t.length > a.length * 1.6 && !/[.!؟?…»)\]0-9۰-۹\p{Extended_Pictographic}\uFE0F]\s*$/u.test(a.replace(/\s*@\S+\s*$/g, ''))) return OWN(src.name) ? '' : null
   if (!a && !OWN(src.name)) return null // no AI answered: tried again on the next run (the post is not lost)
   if (a) { const o = (unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p)); return o.length >= 15 ? o.slice(0, 900) : '' }
   // no AI answered: the cleaned post — but never a sport post (its pieces need the AI to be complete) and never one
