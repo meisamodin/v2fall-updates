@@ -303,6 +303,8 @@ export async function feedCron(env) {
   // the owner asked (23 Dec): sent by itself, 5 an hour, one every 7 minutes at most; more-viewed posts go beyond that
   if (!c.m36) { c.mode = 'auto'; c.rate = 5; c.gap = 7; c.hot = true; c.m36 = 1; await cfgSave(env, c) }
   await FS(env).put('cron:last', String(Date.now())).catch(() => {})
+  const T0 = Date.now(), dbg = o => env.CODES.put('dbg:feed', JSON.stringify(Object.assign({ at: new Date().toISOString(), ms: Date.now() - T0, mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, on: c.on, src: (c.src || []).length }, o)), { expirationTtl: 3 * 86400 }).catch(() => {})
+  await dbg({ stage: 'start' })
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
   if (c.on && c.to) await queueTick(env, c).catch(() => {})
@@ -334,6 +336,7 @@ export async function feedCron(env) {
       cand.push({ s, p, hot: c.hot !== false && isHot(posts, p) })
     }
   }
+  await dbg({ stage: 'read', cand: cand.length })
   if (cand.length) await FS(env).put('feed:found', String(Date.now()))
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
@@ -350,6 +353,7 @@ export async function feedCron(env) {
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   await Promise.all(take.map(async ({ s, p }) => { if (p.look && (s.topic === 'sport' || LIVE.test(p.text || '') || String(p.text || '').length < 220)) p.pic = await picInfo(env, p.look).catch(() => '') }))
   const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
+  await dbg({ stage: 'rewritten', take: take.length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length })
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
   let recent = []; try { recent = JSON.parse(await FS(env).get('feed:recent') || 'null') || JSON.parse(await FS(env).get('feed:day:' + teh().day) || '[]').map(x => x.replace(/\s+/g, ' ').slice(0, 220)).slice(-20) } catch (e) {}
   const same = await Promise.all(texts.map(t => t && recent.length ? sameStory(env, t, recent).catch(() => false) : false))
@@ -374,7 +378,7 @@ export async function feedCron(env) {
     const tk = 'feed:try:' + s.name + ':' + p.id, n = +(await FS(env).get(tk)) || 0
     if (n < 3) { await FS(env).put(tk, String(n + 1), { expirationTtl: 6 * 3600 }); done[s.name] = Math.min(done[s.name], p.id - 1); retry++ }
   }
-  try { await env.CODES.put('dbg:feed', JSON.stringify({ at: new Date().toISOString(), mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) }), { expirationTtl: 3 * 86400 }) } catch (e) {}
+  await dbg({ stage: 'end', sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
 }
