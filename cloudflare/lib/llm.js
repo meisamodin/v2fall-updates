@@ -98,7 +98,7 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
     body: JSON.stringify({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
   })
-  if (!r.ok) { if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + 15 * 60000); return '' }
   return answerText(await r.json().catch(() => null))
 }
 
@@ -119,7 +119,7 @@ export async function callClaude(key, model, msgs, signal, o = {}) {
     headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model, system: system || undefined, messages: turns, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
   })
-  if (!r.ok) { if (r.status === 429 || r.status === 404 || r.status === 529) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404 || r.status === 529) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => null)
   const t = j && Array.isArray(j.content) ? j.content.filter(x => x.type === 'text').map(x => x.text).join('').trim() : ''
   return t ? { text: t, by: model } : ''
@@ -138,6 +138,7 @@ export function cleanHistory(h) {
 // try every model until one answers within the time budget → { answer, by } or null. `json` asks the providers that
 // support it for a JSON-only answer (V2Fall AI's plans); the others are asked by the prompt alone.
 export const COOL = new Map()
+export const LASTERR = {} // the last reason each model failed (the feed's run note shows it)
 const cold = m => (COOL.get(m) || 0) > Date.now()
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000 } = {}) {
   const until = Date.now() + budget
@@ -156,7 +157,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
           : await callOAI(p.url, key, m, messages, AbortSignal.timeout(leftP()), { maxTokens })
         if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }
-      } catch (e) {}
+      } catch (e) { LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
     }
   }
   if (env.AI) {

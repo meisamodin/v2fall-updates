@@ -2,7 +2,7 @@
 // (no channel, group or source named — the owner asked), adds the channel's signature, and posts it to the owner's channel — automatically, or after the
 // owner taps «✅» in private (review mode). Public channels only (their web page t.me/s/NAME); ads and links are left out.
 // Config in KV feed:cfg, set by the owner in private with /feed. Runs from the 5-minute cron (functions/gtick.js).
-import { runChain } from './llm.js'
+import { runChain, LASTERR } from './llm.js'
 import { feedQuiet } from './health.js'
 import { seeImage } from './groupbot.js'
 
@@ -170,12 +170,13 @@ async function picInfo(env, url) {
     const t = String(a || '').trim(); return !t || /^none\b/i.test(t) ? '' : t.slice(0, 220)
   } catch (e) { return '' }
 }
+const FEEDBY = {}
 async function rewrite(env, src, p) {
   const own = OWN(src.name), body = own ? p.text : stripVpn(p.text)
   const t = unsign(body, src, p)
   if (t.length < 40 || p.rep || (!src.hand && (AD.test(body) || promo(src, p))) || POL.test(body) || SEX.test(p.text) || COPY.test(body)) return ''
   const r = await Promise.race([runChain(env, `You edit a Persian Telegram news channel. ${p.pic ? `The post's picture shows: ${p.pic}. Use it to say who or what the post is about (teams, score, minute), but never name a person only from how they look. ` : ''}Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; the post must be COMPLETE and clear on its own to a reader who never saw the source: say who or what it is about (the player, team, person, company or place by name) — if the post does not say who it is about and you cannot tell for sure from its text, answer SKIP; for sport, give the teams (or player and his team), the competition, the score and the minute when there is one (a match report is the full picture: who scored, the score now, the minute); no insults or swear words about anyone (write neutral words instead); no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel or group and write no @ids (news agencies, newspapers and TV like Reuters or BBC may stay)${p.title ? ` (never write «${p.title}»)` : ''}. The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, insults, mockery or slogans aimed at Iran's Supreme Leader (news, the budget, taxes, the economy and other politics are fine and go out), a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is an insult, mockery or a slogan aimed at Iran's Supreme Leader, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 12500, maxTokens: 400, step: 5500 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 13000))])
-  try { if (r && r.by) { const k = 'dbg:feedby', o = JSON.parse(await env.CODES.get(k) || '{}'); o[r.by] = (o[r.by] || 0) + 1; await env.CODES.put(k, JSON.stringify(o), { expirationTtl: 86400 }) } } catch (e) {}
+  if (r && r.by) FEEDBY[r.by] = (FEEDBY[r.by] || 0) + 1
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
   if (!a && !OWN(src.name)) return null // no AI answered: tried again on the next run (the post is not lost)
@@ -306,7 +307,7 @@ export async function feedCron(env) {
   if (!c.m36) { c.mode = 'auto'; c.rate = 5; c.gap = 7; c.hot = true; c.m36 = 1; await cfgSave(env, c) }
   await FS(env).put('cron:last', String(Date.now())).catch(() => {})
   const T0 = Date.now(), dbg = o => env.CODES.put('dbg:feed', JSON.stringify(Object.assign({ at: new Date().toISOString(), ms: Date.now() - T0, mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, on: c.on, src: (c.src || []).length }, o)), { expirationTtl: 3 * 86400 }).catch(() => {})
-  await dbg({ stage: 'start' })
+  
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
   if (c.on && c.to) await queueTick(env, c).catch(() => {})
@@ -340,7 +341,7 @@ export async function feedCron(env) {
       cand.push({ s, p, hot: c.hot !== false && isHot(posts, p) })
     }
   }
-  await dbg({ stage: 'read', cand: cand.length, why })
+  
   if (cand.length) await FS(env).put('feed:found', String(Date.now()))
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
@@ -361,7 +362,7 @@ export async function feedCron(env) {
   const rwAt = Date.now(), texts = new Array(take.length).fill('')
   const pool = async (ids, n, late) => { let k = 0; await Promise.all(Array.from({ length: n }, async () => { while (k < ids.length) { const i = ids[k++]; if (late && Date.now() - rwAt > 14000) { texts[i] = ''; continue } const { s, p } = take[i]; const r = await rewrite(env, s, p).catch(() => ''); texts[i] = late && r === null ? '' : r } })) }
   const [, marks] = await Promise.all([(async () => { await pool(take.map((x, i) => x.own ? -1 : i).filter(i => i >= 0), 3); await pool(take.map((x, i) => x.own ? i : -1).filter(i => i >= 0), 3, true) })(), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
-  await dbg({ stage: 'rewritten', take: take.length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length })
+  
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
   let recent = []; try { recent = JSON.parse(await FS(env).get('feed:recent') || 'null') || JSON.parse(await FS(env).get('feed:day:' + teh().day) || '[]').map(x => x.replace(/\s+/g, ' ').slice(0, 220)).slice(-20) } catch (e) {}
   const same = await Promise.all(texts.map(t => t && recent.length ? sameStory(env, t, recent).catch(() => false) : false))
@@ -386,8 +387,10 @@ export async function feedCron(env) {
     const tk = 'feed:try:' + s.name + ':' + p.id, n = +(await FS(env).get(tk)) || 0
     if (n < 3) { await FS(env).put(tk, String(n + 1), { expirationTtl: 6 * 3600 }); done[s.name] = Math.min(done[s.name], p.id - 1); retry++ }
   }
-  try { const dk = 'dbg:feedday', d = JSON.parse(await env.CODES.get(dk) || '{}'), hh = String(teh().h).padStart(2, '0'), r = d[hh] = d[hh] || { fresh: 0, cand: 0, skip: 0, noAI: 0, sent: 0 }; if (d._day !== teh().day) { for (const k of Object.keys(d)) delete d[k]; d._day = teh().day; } const r2 = d[hh] = d[hh] || r; r2.fresh += why.fresh; r2.cand += cand.length; r2.skip += texts.filter(x => x === '').length; r2.noAI += texts.filter(x => x === null).length; r2.sent += Math.max(0, sent - sentStart); await env.CODES.put(dk, JSON.stringify(d), { expirationTtl: 3 * 86400 }) } catch (e) {}
-  await dbg({ stage: 'end', why, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
+  // run notes only when the run found something (or every 15 minutes): the free KV allows ~1000 writes a day
+  const noteNow = cand.length > 0 || new Date().getUTCMinutes() % 15 === 0
+  if (noteNow) try { const dk = 'dbg:feedday', d = JSON.parse(await env.CODES.get(dk) || '{}'), hh = String(teh().h).padStart(2, '0'), r = d[hh] = d[hh] || { fresh: 0, cand: 0, skip: 0, noAI: 0, sent: 0 }; if (d._day !== teh().day) { for (const k of Object.keys(d)) delete d[k]; d._day = teh().day; } const r2 = d[hh] = d[hh] || r; r2.fresh += why.fresh; r2.cand += cand.length; r2.skip += texts.filter(x => x === '').length; r2.noAI += texts.filter(x => x === null).length; r2.sent += Math.max(0, sent - sentStart); await env.CODES.put(dk, JSON.stringify(d), { expirationTtl: 3 * 86400 }) } catch (e) {}
+  if (noteNow) await dbg({ stage: 'end', by: FEEDBY, err: Object.fromEntries(Object.entries(LASTERR).slice(-12)), why, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
 }
