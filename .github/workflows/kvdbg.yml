@@ -17,3 +17,6 @@ jobs:
           A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
           KV=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[]? | select(.title=="v2fall-codes") | .id' | head -1)
           curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/storage/kv/namespaces/$KV/values/$(jq -rn --arg k "$K" '$k|@uri')" | sed -E 's/(key=)[A-Za-z0-9_-]+/\1…/g'
+          # while KV is full for the day, writes go to D1 (table kvx): show that copy too
+          DB=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/d1/database?per_page=100" | jq -r '.result[]? | .uuid + " " + .name' | head -5)
+          echo "$DB" | while read id name; do [ -n "$id" ] || continue; echo "== D1 $name"; curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$A/d1/database/$id/query" --data "$(jq -cn --arg k "$K" '{sql:"SELECT v FROM kvx WHERE k = ?",params:[$k]}')" | jq -c '.result[0].results' 2>/dev/null | cut -c1-1500; done
