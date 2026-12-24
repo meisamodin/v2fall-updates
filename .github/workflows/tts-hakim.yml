@@ -23,25 +23,32 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q pocket-tts pyyaml soundfile scipy numpy onnxruntime && pip install -q -e . --no-deps
           python -m hakim_data.fetch_pocket_and_voices
-          # its Persian G2P (mehdi-hf/persian-g2p-tiny, MIT) is not fetched by the repo's script
-          pip install -q huggingface_hub
-          python - <<'PY'
-          from huggingface_hub import snapshot_download
-          import pathlib, shutil
-          d = pathlib.Path(snapshot_download('mehdi-hf/persian-g2p-tiny'))
-          print(sorted(str(p.relative_to(d)) for p in d.rglob('*') if p.is_file()))
-          out = pathlib.Path('assets/models/g2p'); out.mkdir(parents=True, exist_ok=True)
-          for p in d.rglob('*'):
-              if p.is_file() and p.suffix in ('.onnx', '.json', '.tsv', '.txt'):
-                  shutil.copy(p, out / p.name)
-          for p in d.rglob('lexicon_en.tsv'): shutil.copy(p, 'assets/models/lexicon_en.tsv')
-          print(sorted(x.name for x in out.iterdir()))
-          PY
+          # its Persian G2P (mehdi-hf/persian-g2p-tiny, MIT) comes as a ByT5 model, not the ONNX files the
+          # frontend opens, so it is run through transformers instead (same byte ids in and out)
+          pip install -q transformers sentencepiece
           python -m hakim_tts.cli voices || true
       - name: Speak
         env: { TXT: '${{ inputs.text }}', VOICE: '${{ inputs.voice }}', MODE: '${{ inputs.mode }}', NAME: '${{ inputs.name }}' }
         run: |
           cd hakim
-          python -m hakim_tts.cli speak "$TXT" --backend neural --voice "$VOICE" --mode "$MODE" --device cpu -o "../out/$NAME.wav"
+          cat > run.py <<'PY'
+          import sys, numpy as np, torch, onnxruntime as ort
+          from transformers import T5ForConditionalGeneration
+          import hakim_tts.frontend as fe
+          g2p = T5ForConditionalGeneration.from_pretrained('mehdi-hf/persian-g2p-tiny').eval()
+          real = ort.InferenceSession
+          ort.InferenceSession = lambda *a, **k: None  # the two ONNX files are not used
+          def run(self, clause, max_len=256):
+              ids = torch.tensor(self._byt5_encode(clause)[None, :])
+              with torch.no_grad():
+                  out = g2p.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_len, num_beams=1)
+              return self._byt5_decode([int(x) for x in out[0].tolist()[1:] if int(x) != 1])
+          fe.HakimFrontend._run_neural_fa_g2p = run
+          fe.ort.InferenceSession = ort.InferenceSession
+          from hakim_tts.cli import main
+          sys.argv = ['hakim'] + sys.argv[1:]
+          main()
+          PY
+          python run.py speak "$TXT" --backend neural --voice "$VOICE" --mode "$MODE" --device cpu -o "../out/$NAME.wav"
       - uses: actions/upload-artifact@v4
         with: { name: voice, path: out/ }
