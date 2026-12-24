@@ -1,0 +1,33 @@
+name: voice-over (Hakim TTS)
+# Persian narration for our videos with Hakim (https://github.com/alixtron0/hakim, @alixtron0; used with the author's permission,
+# credited in every video's description). Runs on CPU; the WAV comes back as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      text: { description: 'what to say ([pause:0.4] for a pause)', required: true }
+      voice: { description: 'voice (persian_narrator / persian_natural_1 / persian_natural_2)', default: 'persian_narrator' }
+      mode: { description: 'delivery mode', default: 'explainer_fast' }
+      name: { description: 'file name', default: 'voice' }
+permissions: { contents: read }
+jobs:
+  speak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Hakim and its model
+        run: |
+          git clone -q --depth 1 https://github.com/alixtron0/hakim
+          cd hakim
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q pocket-tts pyyaml soundfile scipy numpy
+          python -m hakim_data.fetch_pocket_and_voices
+          python -m hakim_tts.cli voices || true
+      - name: Speak
+        env: { TXT: '${{ inputs.text }}', VOICE: '${{ inputs.voice }}', MODE: '${{ inputs.mode }}', NAME: '${{ inputs.name }}' }
+        run: |
+          cd hakim
+          python -m hakim_tts.cli speak "$TXT" --backend neural --voice "$VOICE" --mode "$MODE" --device cpu -o "../out/$NAME.wav"
+      - uses: actions/upload-artifact@v4
+        with: { name: voice, path: out/ }
