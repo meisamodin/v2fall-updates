@@ -354,7 +354,11 @@ export async function feedCron(env) {
   if (c.mode === 'auto' && c.ownCopy !== false && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 8)) take.push(Object.assign({}, x, { own: true }))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   await Promise.all(take.map(async ({ s, p }) => { if (p.look && (s.topic === 'sport' || LIVE.test(p.text || '') || String(p.text || '').length < 220)) p.pic = await picInfo(env, p.look).catch(() => '') }))
-  const [texts, marks] = await Promise.all([Promise.all(take.map(({ s, p }) => rewrite(env, s, p).catch(() => ''))), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
+  // the posts going out get the AI first, a few at a time (16 at once overran the free models and most came back empty);
+  // the owner's leftover suggestions get it after, only while the run still has time, and are never retried
+  const rwAt = Date.now(), texts = new Array(take.length).fill('')
+  const pool = async (ids, n, late) => { let k = 0; await Promise.all(Array.from({ length: n }, async () => { while (k < ids.length) { const i = ids[k++]; if (late && Date.now() - rwAt > 14000) { texts[i] = ''; continue } const { s, p } = take[i]; const r = await rewrite(env, s, p).catch(() => ''); texts[i] = late && r === null ? '' : r } })) }
+  const [, marks] = await Promise.all([(async () => { await pool(take.map((x, i) => x.own ? -1 : i).filter(i => i >= 0), 3); await pool(take.map((x, i) => x.own ? i : -1).filter(i => i >= 0), 3, true) })(), Promise.all(take.map(({ p }) => c.marks !== false && p.ph ? markOn(env, p.look).catch(() => '') : ''))])
   await dbg({ stage: 'rewritten', take: take.length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length })
   // the same story told in other words (two channels, two wordings): the AI compares each new post with the last ones
   let recent = []; try { recent = JSON.parse(await FS(env).get('feed:recent') || 'null') || JSON.parse(await FS(env).get('feed:day:' + teh().day) || '[]').map(x => x.replace(/\s+/g, ' ').slice(0, 220)).slice(-20) } catch (e) {}
