@@ -321,7 +321,7 @@ export async function feedCron(env) {
   // the new posts worth taking, from every channel read; up to 5 are rewritten at the same time (a background run has
   // about 30 seconds), the rest wait for the next run
   const lasts = await Promise.all(pick.map(s => FS(env).get('feed:last:' + s.name).then(v => +v || 0)))
-  const done = {}, cand = []
+  const done = {}, cand = [], why = { pages: pages.filter(x => x.length).length, empty: pages.filter(x => !x.length).length, fresh: 0, fwd: 0, low: 0, wait: 0, filt: 0, seen: 0 }
   for (const [si, s] of pick.entries()) {
     const posts = pages[si], last = lasts[si]
     if (!posts.length) continue
@@ -331,12 +331,14 @@ export async function feedCron(env) {
       const live = c.live !== false && !p.fwd && isLive(s, p)
       if (live) { if (whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue } cand.push({ s, p, live: true }); continue }
       const pop = c.top && !p.fwd && !whyNot(s, p) ? popular(posts, p) : ''
-      if (pop === 'wait') break // too new to judge: this channel waits for the next run from here
+      why.fresh++
+      if (pop === 'wait') { why.wait++; break } // too new to judge: this channel waits for the next run from here
+      { const wn = whyNot(s, p); if (p.fwd) why.fwd++; else if (pop === 'low') why.low++; else if (wn) { why.filt++; why[wn] = (why[wn] || 0) + 1 } }
       if (p.fwd || pop === 'low' || whyNot(s, p) || await seenBefore(env, p.text)) { if (!cand.some(x => x.s === s)) done[s.name] = Math.max(done[s.name], p.id); continue }
       cand.push({ s, p, hot: c.hot !== false && isHot(posts, p) })
     }
   }
-  await dbg({ stage: 'read', cand: cand.length })
+  await dbg({ stage: 'read', cand: cand.length, why })
   if (cand.length) await FS(env).put('feed:found', String(Date.now()))
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
@@ -378,7 +380,7 @@ export async function feedCron(env) {
     const tk = 'feed:try:' + s.name + ':' + p.id, n = +(await FS(env).get(tk)) || 0
     if (n < 3) { await FS(env).put(tk, String(n + 1), { expirationTtl: 6 * 3600 }); done[s.name] = Math.min(done[s.name], p.id - 1); retry++ }
   }
-  await dbg({ stage: 'end', sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
+  await dbg({ stage: 'end', why, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
 }
