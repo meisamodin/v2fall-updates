@@ -380,6 +380,7 @@ export async function feedCron(env) {
     const tk = 'feed:try:' + s.name + ':' + p.id, n = +(await FS(env).get(tk)) || 0
     if (n < 3) { await FS(env).put(tk, String(n + 1), { expirationTtl: 6 * 3600 }); done[s.name] = Math.min(done[s.name], p.id - 1); retry++ }
   }
+  try { const dk = 'dbg:feedday', d = JSON.parse(await env.CODES.get(dk) || '{}'), hh = String(teh().h).padStart(2, '0'), r = d[hh] = d[hh] || { fresh: 0, cand: 0, skip: 0, noAI: 0, sent: 0 }; if (d._day !== teh().day) { for (const k of Object.keys(d)) delete d[k]; d._day = teh().day; } const r2 = d[hh] = d[hh] || r; r2.fresh += why.fresh; r2.cand += cand.length; r2.skip += texts.filter(x => x === '').length; r2.noAI += texts.filter(x => x === null).length; r2.sent += Math.max(0, sent - sentStart); await env.CODES.put(dk, JSON.stringify(d), { expirationTtl: 3 * 86400 }) } catch (e) {}
   await dbg({ stage: 'end', why, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) })
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
