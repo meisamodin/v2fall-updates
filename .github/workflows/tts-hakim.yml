@@ -21,7 +21,7 @@ jobs:
           git clone -q --depth 1 https://github.com/alixtron0/hakim
           cd hakim
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q pocket-tts pyyaml soundfile scipy numpy
+          pip install -q pocket-tts pyyaml soundfile scipy numpy onnxruntime && pip install -q -e . --no-deps
           python -m hakim_data.fetch_pocket_and_voices
           python -m hakim_tts.cli voices || true
       - name: Speak
