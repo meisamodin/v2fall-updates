@@ -139,10 +139,10 @@ export function cleanHistory(h) {
 // support it for a JSON-only answer (V2Fall AI's plans); the others are asked by the prompt alone.
 export const COOL = new Map()
 const cold = m => (COOL.get(m) || 0) > Date.now()
-export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS } = {}) {
+export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000 } = {}) {
   const until = Date.now() + budget
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
-  const leftP = () => Math.max(3000, Math.min(14000, until - Date.now())) // a free-tier model that is busy or over its limit must not eat the whole wait
+  const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
   for (const p of PROVIDERS) {
     const key = env[p.key]
     if (!key) continue
