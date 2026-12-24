@@ -176,10 +176,10 @@ async function rewrite(env, src, p) {
   const r = await Promise.race([runChain(env, `You edit a Persian Telegram news channel. ${p.pic ? `The post's picture shows: ${p.pic}. Use it to say who or what the post is about (teams, score, minute), but never name a person only from how they look. ` : ''}Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; the post must be COMPLETE and clear on its own to a reader who never saw the source: say who or what it is about (the player, team, person, company or place by name) — if the post does not say who it is about and you cannot tell for sure from its text, answer SKIP; for sport, give the teams (or player and his team), the competition, the score and the minute when there is one (a match report is the full picture: who scored, the score now, the minute); no insults or swear words about anyone (write neutral words instead); no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel or group and write no @ids (news agencies, newspapers and TV like Reuters or BBC may stay)${p.title ? ` (never write «${p.title}»)` : ''}. The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, politics of any side (officials, parliament, courts and judiciary cases, political or religious speakers such as Raefipour, protests, sanctions talk), a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is political content about Iran's government, leaders, security forces, protests, opposition or human-rights cases (anything critical of the Islamic Republic), reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 20000, maxTokens: 400 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 12000))])
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
+  if (!a && !OWN(src.name)) return null // no AI answered: tried again on the next run (the post is not lost)
   if (a) { const o = (unsign(own ? a.replace(/\*\*/g, '') : stripVpn(a.replace(/\*\*/g, '')), src, p)); return o.length >= 15 ? o.slice(0, 900) : '' }
   // no AI answered: the cleaned post — but never a sport post (its pieces need the AI to be complete) and never one
   // with insults or one too short to stand alone
-  if (!OWN(src.name)) return '' // only the owner's own channel may go out unrewritten
   if (src.topic === 'sport' || LIVE.test(t) || t.length < 70 || /بی[‌ ]?شرف|بی[‌ ]?ناموس|کثافت|حرومزاده|احمق|خر\b|گاو\b|لعنتی|مادر\s*ج|پدر\s*س/.test(t)) return ''
   return '🔴 ' + (t).replace(/^[🔴🟥❗️‼️⚡️\s]+/u, '').split('\n').filter(l => l.trim() && !(l.length < 40 && /[|｜]/.test(l)) && !(src.label && l.includes(src.label))).slice(0, 4).join('\n').slice(0, 600) // no AI answered: the cleaned post, without any source's name
 }
@@ -308,7 +308,7 @@ export async function feedCron(env) {
   if (c.on && c.to) await queueTick(env, c).catch(() => {})
   if (!c.on || !c.to || !c.src.length) return
   const hour = new Date().toISOString().slice(0, 13), sentKey = 'feed:n:' + hour
-  let sent = +(await FS(env).get(sentKey)) || 0
+  let sent = +(await FS(env).get(sentKey)) || 0; const sentStart = sent
   const admin = env.TELEGRAM_ADMIN_ID
   // many channels (a whole folder): read up to 24 per run, in turn, all at once
   const per = Math.min(24, c.src.length), rr = (Math.floor(Date.now() / 60e3) * per) % c.src.length, pick = [] // the turn comes from the clock: no write per run
@@ -367,6 +367,14 @@ export async function feedCron(env) {
     else if (c.mode === 'auto') { const r = await publish(env, c, text, p.ph); if (r && r.ok) sent++ }
     else if (admin) { await suggest(env, admin, s, p, text, '', c, mark); sent++ }
   }
+  // a post the AI did not answer for goes back: the channel's mark stays just before it, so the next run tries it again
+  // (three times at most, then it is let go)
+  let retry = 0
+  for (const [i, { s, p }] of take.entries()) if (texts[i] === null && !take[i].own) {
+    const tk = 'feed:try:' + s.name + ':' + p.id, n = +(await FS(env).get(tk)) || 0
+    if (n < 3) { await FS(env).put(tk, String(n + 1), { expirationTtl: 6 * 3600 }); done[s.name] = Math.min(done[s.name], p.id - 1); retry++ }
+  }
+  try { await env.CODES.put('dbg:feed', JSON.stringify({ at: new Date().toISOString(), mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, sentBefore: sentStart, cand: cand.length, take: take.length, own: take.filter(x => x.own).length, noAI: texts.filter(x => x === null).length, skipped: texts.filter(x => x === '').length, retry, sentAfter: sent, inQuiet: inQuiet(c.quiet, teh().h) }), { expirationTtl: 3 * 86400 }) } catch (e) {}
   for (const [si, s] of pick.entries()) if (done[s.name] > lasts[si]) await FS(env).put('feed:last:' + s.name, String(done[s.name]))
   await FS(env).put(sentKey, String(sent), { expirationTtl: 7200 })
 }
