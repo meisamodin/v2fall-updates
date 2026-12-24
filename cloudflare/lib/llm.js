@@ -146,6 +146,9 @@ export const COOL = new Map()
 export const LASTERR = {} // the last reason each model failed (the feed's run note shows it)
 const cold = m => (COOL.get(m) || 0) > Date.now()
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false } = {}) {
+  // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
+  // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
+  const withSys = sys && !messages.some(m => m && m.role === 'system') ? [{ role: 'system', content: sys }, ...messages] : messages
   const until = Date.now() + budget; let n = 0 // `tries`: how many models at most (each is a subrequest; a Worker run has ~50)
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
@@ -159,9 +162,9 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       try {
         const a = p.kind === 'gemini'
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens, whole })
-          : p.kind === 'claude' ? await callClaude(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens, whole })
-          : p.kind === 'openrouter' ? await callOpenRouter(key, m, messages, AbortSignal.timeout(leftP()), { maxTokens, whole })
-          : await callOAI(p.url, key, m, messages, AbortSignal.timeout(leftP()), { maxTokens, whole })
+          : p.kind === 'claude' ? await callClaude(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
+          : p.kind === 'openrouter' ? await callOpenRouter(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
+          : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
         if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }
       } catch (e) { LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
     }
@@ -171,7 +174,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       if (Date.now() > until) break
       if (cold(m)) continue
       try {
-        const res = await env.AI.run(m, { messages, max_tokens: maxTokens, temperature: 0.3 })
+        const res = await env.AI.run(m, { messages: withSys, max_tokens: maxTokens, temperature: 0.3 })
         if (whole && res?.choices?.[0]?.finish_reason === 'length') continue
         const a = answerText(res)
         if (a) return { answer: a, by: m.split('/').pop() }
@@ -181,7 +184,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   for (const p of KEYLESS) {
     for (const m of p.models) {
       if (Date.now() > until) break
-      try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, messages, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return { answer: a, by: m } } catch (e) {}
+      try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return { answer: a, by: m } } catch (e) {}
     }
   }
   return null

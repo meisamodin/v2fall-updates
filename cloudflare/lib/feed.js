@@ -179,6 +179,8 @@ async function rewrite(env, src, p) {
   if (r && r.by) FEEDBY[r.by] = (FEEDBY[r.by] || 0) + 1
   const a = String(r && r.answer || '').trim()
   if (/^SKIP\b/i.test(a)) return ''
+  // a chat-style reply to the post (a model talking to the editor instead of rewriting) never goes out
+  if (a && /^(سلام|درود|hi|hello)\b|به نظر می[‌ ]?رسد|آیا می[‌ ]?خواهید|می[‌ ]?توانم (بهتر )?کمک|اگر (کمی )?بیشتر .{0,30}بگویید|لطفاً (متن|پست|محتوا)|as an ai|I can help|would you like/i.test(a)) return OWN(src.name) ? '' : null
   // an answer that stops mid-sentence (the model ran out of room) never goes out: tried again on the next run
   if (a && !/^SKIP/i.test(a) && a.length < 400 && t.length > a.length * 1.6 && !/[.!؟?…»)\]0-9۰-۹\p{Extended_Pictographic}\uFE0F]\s*$/u.test(a.replace(/\s*@\S+\s*$/g, ''))) return OWN(src.name) ? '' : null
   if (!a && !OWN(src.name)) return null // no AI answered: tried again on the next run (the post is not lost)
