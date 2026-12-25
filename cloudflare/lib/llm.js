@@ -75,7 +75,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
-  if (!r.ok) { if (r.status === 429) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => ({}))
   if (o.whole && j?.candidates?.[0]?.finishReason === 'MAX_TOKENS') { LASTERR[String(model)] = 'cut short'; return '' } // a cut answer would go out half
   return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
@@ -157,7 +157,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
     if (!key) continue
     for (const m of p.models) {
       if (Date.now() > until || n >= tries) break
-      if (cold(String(m))) continue
+      if (cold(String(m))) { LASTERR['cold'] = (LASTERR['cold'] || 0) + 1; continue }
       n++
       try {
         const a = p.kind === 'gemini'
@@ -166,6 +166,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
         if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }
+        else if (!LASTERR[String(m)]) LASTERR[String(m)] = 'empty'
       } catch (e) { LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
     }
   }
