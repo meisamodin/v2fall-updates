@@ -25,7 +25,7 @@ export const PROVIDERS = [
   { key: 'ANTHROPIC_KEY', kind: 'claude', models: ['claude-sonnet-5-5', 'claude-haiku-5-5'] },
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
   // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
@@ -75,7 +75,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
-  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + (r.status === 404 ? 86400e3 : 15 * 60000)); return '' }
   const j = await r.json().catch(() => ({}))
   if (o.whole && j?.candidates?.[0]?.finishReason === 'MAX_TOKENS') { LASTERR[String(model)] = 'cut short'; return '' } // a cut answer would go out half
   return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
@@ -100,7 +100,7 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
     body: JSON.stringify({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
   })
-  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + 15 * 60000); return '' }
+  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404 || r.status === 402) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => null)
   if (o.whole && j?.choices?.[0]?.finish_reason === 'length') { LASTERR[String(model)] = 'cut short'; return '' }
   return answerText(j)
