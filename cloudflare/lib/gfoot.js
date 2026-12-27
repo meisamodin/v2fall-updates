@@ -138,7 +138,12 @@ export async function goalsCmd(env, chat, arg, isAdm) {
 export async function footToggle(env, chat) {
   const fs = FS(env), k = 'goals:' + chat, cur = JSON.parse(await fs.get(k) || '[]'), on = !cur.length
   const l = on ? ['L:big'] : []
-  await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(on ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat)))
+  await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(on ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat).filter(x => String(x) !== String(chat))))
+  if (on) { // what is being played right now, at once — so the group sees it works even mid-game
+    const live = (await Promise.all(BIG.map(l => board(l, new Date())))).flat().filter(m => m.state === 'in')
+    const u = [...new Map(live.map(m => [m.id, m])).values()].slice(0, 10)
+    if (u.length) await call(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_web_page_preview: true, text: '🔴 <b>بازی‌های در جریان</b>\n\n' + u.map(m => line(m) + (m.goals.length ? '\n   ⚽ ' + m.goals.map(g => esc(g.by || '') + ' ' + fa(String(g.min || '').replace(/'/g, ''))).join('، ') : '') + (LN[m.lg] ? ` (${LN[m.lg]})` : '')).join('\n') + '\n\nاز این به بعد هر گل و کارت قرمز همین‌جا اعلام می‌شود.' })
+  }
   return on
 }
 // every minute: the scoreboards of what groups follow, and what happened since the last look

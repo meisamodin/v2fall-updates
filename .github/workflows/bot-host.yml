@@ -141,6 +141,7 @@ jobs:
         run: |
           K=$(printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32)
           ssh bot "curl -s -H 'x-tick: $K' http://127.0.0.1:8787/hz; systemctl is-active v2fall-bot; journalctl -u v2fall-bot -n 40 --no-pager | grep -viE 'token|key|secret' | tail -25"
+          scp -q bothost/diag.mjs bot:/tmp/diag.mjs && ssh bot "node /tmp/diag.mjs" || true
       - name: Probe (what a site sends to the server)
         if: steps.ok.outputs.go == '1' && env.ACTION == 'probe'
         env: { URLS: '${{ inputs.url }}' }
