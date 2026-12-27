@@ -3,7 +3,7 @@
 // safe actions (run a stalled job again, clear stuck locks and AI cool-downs, re-register the webhook) — anything else
 // is reported to the owner with the evidence.
 import { FS } from './feed.js'
-import { COOL, LASTERR } from './llm.js'
+import { COOL, LASTERR, runChain } from './llm.js'
 import { memLock } from './health.js'
 
 async function call(env, method, body) {
@@ -70,6 +70,27 @@ export async function healCron(env, { rerunFeed } = {}) {
     }
   } catch (e) {}
 
+  // 3b) the AI itself, every 30 minutes: a tiny exam in Persian (a sum and a one-word answer). A model that answers in
+  // English, refuses or gets the sum wrong is «dumb right now»: the cool-downs are cleared so the chain tries the
+  // others, and if nothing passes twice in a row the owner hears about it
+  try {
+    if (await memLock('heal:ai', 30 * 60)) {
+      const sys = 'Answer in Persian only. Reply with exactly two lines: line 1 the result of the sum as a number, line 2 one Persian word for the colour of a clear sky.'
+      const t0 = Date.now(), r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: '۱۷ + ۲۵ = ?' }], { maxTokens: 60, tries: 5, budget: 20000 }).catch(() => null)
+      const a = String((r && r.answer) || ''), num = a.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      const ok = /\b42\b/.test(num) && /[آ-ی]/.test(a) && !/sorry|can't|cannot/i.test(a)
+      const st = JSON.parse(await fs.get('heal:ai') || '{"fail":0}')
+      st.at = new Date().toISOString(); st.by = (r && r.by) || ''; st.ms = Date.now() - t0; st.ok = ok
+      if (ok) st.fail = 0
+      else {
+        st.fail = (st.fail || 0) + 1
+        if (COOL.size) { const n = COOL.size; COOL.clear(); fixed.push(`آزمون هوش مصنوعی رد شد؛ ${n} مدل از استراحت بیرون آمدند تا بقیه هم امتحان شوند`) }
+        if (st.fail >= 2) seen.push('هوش مصنوعی دو بار پشت هم در آزمون ساده رد شد' + (st.by ? ' (آخرین: ' + st.by + ')' : '') + '؛ احتمالاً همه‌ی کلیدها به سقف خورده‌اند. یک کلید تازه (مثلاً Gemini از aistudio.google.com) کمک می‌کند.')
+      }
+      await fs.put('heal:ai', JSON.stringify(st), { expirationTtl: 7 * 86400 })
+    }
+  } catch (e) {}
+
   // 4) one part failing over and over (the error log): name it with its latest error for the owner
   try {
     const d = env.STATS
@@ -88,7 +109,8 @@ export async function healCron(env, { rerunFeed } = {}) {
 export async function healReport(env) {
   try {
     const a = JSON.parse(await FS(env).get('heal:log') || '[]')
-    if (!a.length) return '🩺 خودترمیمی: همه‌چیز سالم است؛ مشکلی دیده نشده.'
-    return '🩺 خودترمیمی — آخرین موارد:\n\n' + a.slice(0, 8).map(x => `🕒 ${x.at.slice(5, 16).replace('T', ' ')}\n${(x.seen || []).map(s => '🔎 ' + s).join('\n')}${(x.fixed || []).length ? '\n' + x.fixed.map(s => '🔧 ' + s).join('\n') : ''}`).join('\n\n')
+    let ai = ''; try { const st = JSON.parse(await FS(env).get('heal:ai') || 'null'); if (st) ai = `🧠 آزمون هوش مصنوعی: ${st.ok ? '✅ قبول' : '❌ رد'}${st.by ? ' · ' + st.by : ''} · ${Math.round((st.ms || 0) / 100) / 10} ثانیه · ${st.at.slice(11, 16)} UTC\n\n` } catch (e) {}
+    if (!a.length) return ai + '🩺 خودترمیمی: همه‌چیز سالم است؛ مشکلی دیده نشده.'
+    return ai + '🩺 خودترمیمی — آخرین موارد:\n\n' + a.slice(0, 8).map(x => `🕒 ${x.at.slice(5, 16).replace('T', ' ')}\n${(x.seen || []).map(s => '🔎 ' + s).join('\n')}${(x.fixed || []).length ? '\n' + x.fixed.map(s => '🔧 ' + s).join('\n') : ''}`).join('\n\n')
   } catch (e) { return '🩺 گزارش خودترمیمی خوانده نشد.' }
 }
