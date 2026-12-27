@@ -48,7 +48,7 @@ export async function onRequestPost(ctx) {
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   if (env.BOT_ELSEWHERE && !env.BOT_HOST) return new Response('elsewhere') // the bot runs on its own server (bothost/): its timers run there
   // the timers run only where Telegram's webhook points: on Cloudflare, or on the bot's own server (bothost/)
-  { const u = await hookUrl(env); if (u) { let h = ''; try { h = new URL(u).hostname } catch (e) {} const onCF = CFHOSTS.includes(h); if (env.BOT_HOST ? onCF : !onCF) return new Response('elsewhere') } }
+  { const u = await hookUrl(env); let h = ''; try { h = new URL(u).hostname } catch (e) {} const onCF = !u || CFHOSTS.includes(h); if (env.BOT_HOST ? onCF : !onCF) return new Response('elsewhere') } // the own server runs its timers only once Telegram surely points to it
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
   // the feed and the newer jobs each get a request of their own: one request may open only ~50 connections, and the
