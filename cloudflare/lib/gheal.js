@@ -81,7 +81,7 @@ export async function healCron(env, { rerunFeed } = {}) {
     if (Date.now() - lastExam > 29 * 60e3) {
       await fs.put('heal:ai:at', String(Date.now()), { expirationTtl: 86400 })
       const sys = 'Answer in Persian only. Reply with exactly two lines: line 1 the result of the sum as a number, line 2 one Persian word for the colour of a clear sky.'
-      const t0 = Date.now(), r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: '۱۷ + ۲۵ = ?' }], { maxTokens: 80, tries: 8, budget: 25000 }).catch(() => null)
+      const t0 = Date.now(), r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: '۱۷ + ۲۵ = ?' }], { maxTokens: 80, tries: 30, budget: 40000, step: 9000 }).catch(() => null)
       const a = String((r && r.answer) || ''), num = a.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
       const ok = /(^|\D)42(\D|$)/.test(num) && !/sorry|can't|cannot/i.test(a)
       const st = JSON.parse(await fs.get('heal:ai') || '{"fail":0}')

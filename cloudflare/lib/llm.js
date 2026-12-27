@@ -25,7 +25,7 @@ export const PROVIDERS = [
   { key: 'ANTHROPIC_KEY', kind: 'claude', models: ['claude-sonnet-5-5', 'claude-haiku-5-5'] },
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest'] }, // Gemma 3 27B: a much larger free daily quota on the same key
   // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
@@ -149,6 +149,13 @@ export function cleanHistory(h) {
 export const COOL = new Map()
 export const LASTERR = {} // the last reason each model failed (the feed's run note shows it)
 const cold = m => (COOL.get(m) || 0) > Date.now()
+// cool-downs and the last model that answered are shared by every request on this server (edge cache), so a model
+// over its limit is skipped everywhere at once instead of each new request trying it again, and the one that works
+// is tried first
+const CK = () => new Request('https://mem.v2fall.internal/llm/state')
+const WIN = { m: '' }; let CLOAD = 0
+async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date.now(); try { const r = await caches.default.match(CK()); if (r) { const j = await r.json(); for (const [m, t] of Object.entries(j.c || {})) if (t > Date.now() && !((COOL.get(m) || 0) > t)) COOL.set(m, t); if (j.w) WIN.m = j.w } } catch (e) {} }
+async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
@@ -156,10 +163,13 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const until = Date.now() + budget; let n = 0 // `tries`: how many models at most (each is a subrequest; a Worker run has ~50)
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
-  for (const p of PROVIDERS) {
+  await stateLoad()
+  const c0 = JSON.stringify([...COOL]), done = r => { const ch = JSON.stringify([...COOL]) !== c0; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
+  const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
+  const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0) pairs.unshift(pairs.splice(wi, 1)[0])
+  for (const [p, m] of pairs) {
     const key = env[p.key]
-    if (!key) continue
-    for (const m of p.models) {
+    {
       if (Date.now() > until || n >= tries) break
       if (cold(String(m))) { LASTERR['cold'] = (LASTERR['cold'] || 0) + 1; continue }
       n++
@@ -169,7 +179,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
           : p.kind === 'claude' ? await callClaude(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
-        if (a) return { answer: a.text || a, by: String(a.by || m).replace(/:free$/, '') }
+        if (a) return done({ answer: a.text || a, by: String(a.by || m).replace(/:free$/, ''), _m: String(m) })
         else if (!LASTERR[String(m)]) LASTERR[String(m)] = 'empty'
       } catch (e) { LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
     }
@@ -182,17 +192,17 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
         const res = await env.AI.run(m, { messages: withSys, max_tokens: maxTokens, temperature: 0.3 })
         if (whole && res?.choices?.[0]?.finish_reason === 'length') continue
         const a = answerText(res)
-        if (a) return { answer: a, by: m.split('/').pop() }
+        if (a) return done({ answer: a, by: m.split('/').pop() })
       } catch (e) { if (/4006|neuron|quota|limit|not found|no such model|5007/i.test(e.message || '')) COOL.set(m, Date.now() + 20 * 60000) }
     }
   }
   for (const p of KEYLESS) {
     for (const m of p.models) {
       if (Date.now() > until) break
-      try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return { answer: a, by: m } } catch (e) {}
+      try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return done({ answer: a, by: m }) } catch (e) {}
     }
   }
-  return null
+  return done(null)
 }
 
 // the ensemble for hard questions: several strong models answer at the same time, then the strongest one reads all
