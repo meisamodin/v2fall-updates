@@ -9,10 +9,12 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       M: ${{ inputs.minutes }}
+      TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
       - run: |
           A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
           DB=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$A/d1/database?per_page=100" | jq -r '.result[]? | .uuid' | head -3)
           q() { curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$A/d1/database/$1/query" --data "$(jq -cn --arg s "$2" '{sql:$s}')" | jq -c '.errors, (.result[0].results // [] | .[])' 2>/dev/null | sed -E 's/(key=|token=|bot)[A-Za-z0-9:_-]{20,}/\1…/g' | cut -c1-400; }
           T=$(( ($(date +%s) - M*60) * 1000 ))
+          echo '== webhook'; curl -sS "https://api.telegram.org/bot$TOKEN/getWebhookInfo" | jq -c '.result | {pending_update_count, last_error_date: (.last_error_date // 0 | todate), last_error_message, max_connections, url: (.url|sub("\\?.*";""))}'
           for id in $DB; do echo "== $id"; q $id "SELECT datetime(t/1000,'unixepoch') AS at, w, substr(m,1,300) AS m FROM botlog WHERE t > $T ORDER BY t DESC LIMIT 40"; done
