@@ -9,7 +9,8 @@ name: bot-host
 on:
   workflow_dispatch:
     inputs:
-      action: { description: 'deploy | migrate | kv | switch | back | diag   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
+      url: { description: 'for «probe»: web addresses to look at from the server (space-separated)', default: '' }
+      action: { description: 'deploy | migrate | kv | switch | back | diag | probe   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
@@ -140,6 +141,11 @@ jobs:
         run: |
           K=$(printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32)
           ssh bot "curl -s -H 'x-tick: $K' http://127.0.0.1:8787/hz; systemctl is-active v2fall-bot; journalctl -u v2fall-bot -n 40 --no-pager | grep -viE 'token|key|secret' | tail -25"
+      - name: Probe (what a site sends to the server)
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'probe'
+        env: { URLS: '${{ inputs.url }}' }
+        run: |
+          for u in $URLS; do echo "=== $u"; ssh bot "curl -s -L -m 25 -A 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36' -H 'accept-language: fa,en' -o /tmp/p.html -w 'HTTP %{http_code} %{content_type} %{size_download} bytes\n' '$u'; head -c 6000 /tmp/p.html; echo; echo '--- scripts/api hints:'; grep -oE '(src|href)=\"[^\"]*\.js[^\"]*\"|https?://[^\"'\"' ]*(api|json|ajax|graphql)[^\"'\"' ]*|/api/[^\"'\"' ]*' /tmp/p.html | sort -u | head -40"; done
       - name: Back to Cloudflare
         if: steps.ok.outputs.go == '1' && env.ACTION == 'back'
         run: |
