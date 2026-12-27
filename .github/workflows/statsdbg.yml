@@ -22,3 +22,7 @@ jobs:
           echo "== Pages binding"
           P=$(curl -sS -H "$H" "$A/pages/projects/multiap-files" | jq -c '.result.deployment_configs.production.d1_databases')
           echo "$P"
+          echo "== who reads the most (last 24 h, by query)"
+          D=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ); N=$(date -u +%Y-%m-%dT%H:%M:%SZ); DBID=$(echo "$P" | jq -r '.STATS.id')
+          G=$(jq -cn --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg d "$D" --arg n "$N" --arg db "$DBID" '{query:"query($a:String!,$d:Time!,$n:Time!,$db:String!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:40,filter:{datetime_geq:$d,datetime_leq:$n,databaseId:$db},orderBy:[sum_rowsRead_DESC]){sum{rowsRead rowsWritten} count dimensions{query}}}}}",variables:{a:$a,d:$d,n:$n,db:$db}}')
+          curl -sS -X POST -H "$H" -H 'content-type: application/json' https://api.cloudflare.com/client/v4/graphql --data "$G" | jq -r '.errors // empty, (.data.viewer.accounts[0].d1QueriesAdaptiveGroups[]? | "\(.sum.rowsRead)\t\(.count)\t\(.dimensions.query|.[0:160])")'
