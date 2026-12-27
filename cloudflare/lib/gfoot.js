@@ -23,6 +23,10 @@ export const LEAGUES = [['eng.2', 'چمپیونشیپ انگلیس', /چمپیو
   ['uefa.europa.conf', 'لیگ کنفرانس اروپا', /لیگ کنفرانس|کنفرانس لیگ|conference/i],
   ['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
 const LN = Object.fromEntries(LEAGUES.map(l => [l[0], l[1]]))
+// a country alone («بهترین خط حمله امارات») means its top league
+const COUNTRY = [[/اسپانیا/, 'esp.1'], [/انگلیس/, 'eng.1'], [/ایتالیا/, 'ita.1'], [/آلمان/, 'ger.1'], [/فرانسه/, 'fra.1'], [/هلند/, 'ned.1'], [/پرتغال/, 'por.1'], [/ترکیه/, 'tur.1'], [/عربستان/, 'ksa.1'], [/قطر/, 'qat.1'], [/امارات/, 'uae.1'], [/ایران/, 'irn.1'],
+  [/اسکاتلند/, 'sco.1'], [/بلژیک/, 'bel.1'], [/یونان/, 'gre.1'], [/اتریش/, 'aut.1'], [/سوئیس/, 'sui.1'], [/دانمارک/, 'den.1'], [/روسیه/, 'rus.1'], [/آمریکا/, 'usa.1'], [/مکزیک/, 'mex.1'], [/برزیل/, 'bra.1'], [/آرژانتین/, 'arg.1'], [/ژاپن/, 'jpn.1'], [/کره/, 'kor.1'], [/استرالیا/, 'aus.1'], [/چین/, 'chn.1']]
+const leagueIn = t => { const l = LEAGUES.find(x => x[2].test(t)); if (l) return l[0]; const c = COUNTRY.find(x => x[0].test(t)); return c ? c[1] : '' }
 // common teams: Persian name ↔ ESPN's name (the first is how it is said; the rest are other spellings)
 const TEAMS = [['پرسپولیس', 'Persepolis', 'irn.1', /پرسپولیس|پرسپولیسی/], ['استقلال', 'Esteghlal', 'irn.1', /استقلال(?! خوزستان)/], ['سپاهان', 'Sepahan', 'irn.1', /سپاهان/], ['تراکتور', 'Tractor', 'irn.1', /تراکتور/], ['فولاد', 'Foolad', 'irn.1', /فولاد/], ['گل‌گهر', 'Gol Gohar', 'irn.1', /گل ?گهر/],
   ['ملوان', 'Malavan', 'irn.1', /ملوان/], ['ذوب‌آهن', 'Zob Ahan', 'irn.1', /ذوب ?آهن/], ['پیکان', 'Paykan', 'irn.1', /پیکان/], ['آلومینیوم', 'Aluminium', 'irn.1', /آلومینیوم/], ['مس رفسنجان', 'Mes Rafsanjan', 'irn.1', /مس رفسنجان/], ['شمس‌آذر', 'Shams Azar', 'irn.1', /شمس ?آذر/], ['چادرملو', 'Chadormalou', 'irn.1', /چادرملو/], ['خیبر', 'Kheybar', 'irn.1', /خیبر/], ['نساجی', 'Nassaji', 'irn.1', /نساجی/], ['هوادار', 'Havadar', 'irn.1', /هوادار/], ['استقلال خوزستان', 'Esteghlal Khuzestan', 'irn.1', /استقلال خوزستان/], ['فجر سپاسی', 'Fajr Sepasi', 'irn.1', /فجر سپاسی/], ['ایران', 'Iran', 'fifa.world', /تیم ملی|ایران(?! ?خودرو)/],
@@ -69,15 +73,16 @@ export async function footballFor(q) {
 async function iranNews() { try { const p = await readChannel('varzesh3'); return p.slice(-8).reverse().map(x => '• ' + String(x.text).replace(/@\w+|https?:\/\/\S+|t\.me\/\S+/g, '').replace(/\s+/g, ' ').slice(0, 220)).join('\n') } catch (e) { return '' } }
 // ESPN has no table for Iran's league: Wikipedia's current-season article has it (the Sports table module's numbers,
 // kept up to date by editors after each round); the order there is the standing
-export async function iranTable() {
+// Iran's table as rows (the freshest source first; then Wikipedia's season table); [] when neither answers
+export async function iranRows() {
   // the freshest table first (updated right after each game); sources are never named in what the bot says
   try {
     const r = await fetch('https://footba11.co/tournament/27', { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 600, cacheEverything: true } })
     if (r.ok) {
       const b = await r.text(), i = b.indexOf('_overall'), part = i > 0 ? b.slice(i) : b
-      const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points') } }).filter(r => r.n && r.p !== '')
+      const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points'), w: g('won') || g('win') || g('wins'), d: g('drawn') || g('draw') || g('draws'), l: g('lost') || g('loss') || g('lose') || g('losses') } }).filter(r => r.n && r.p !== '')
       const seen = new Set(), L = rows.filter(r => !seen.has(r.n) && seen.add(r.n))
-      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); return `${fa(k + 1)}. ${esc(r.n)} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(isNaN(f - a) ? 0 : f - a)})` }).join('\n')
+      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); const n = x => (x === '' || isNaN(+x)) ? '' : +x; return { rank: k + 1, name: r.n, gp: n(r.g), w: n(r.w), d: n(r.d), l: n(r.l), gf: isNaN(f) ? '' : f, ga: isNaN(a) ? '' : a, gd: isNaN(f - a) ? 0 : f - a, pts: n(r.p) } }).join('\n')
     }
   } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, season = `${y}–${String(y + 1).slice(2)}`
@@ -90,13 +95,21 @@ export async function iranTable() {
     const rows = order.map(c => ({ c, n: name(c), w: v('win', c), d: v('draw', c), l: v('loss', c), gf: v('gf', c), ga: v('ga', c), adj: v('adjust_points', c) }))
       .map(r => ({ ...r, p: r.w * 3 + r.d + r.adj, g: r.w + r.d + r.l }))
     if (rows.length < 8) continue
-    return rows.slice(0, 16).map((r, i) => `${fa(i + 1)}. ${esc(nm(r.n))} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(r.gf - r.ga)})`).join('\n')
+    return rows.slice(0, 16).map((r, i) => ({ rank: i + 1, name: nm(r.n), gp: r.g, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, gd: r.gf - r.ga, pts: r.p }))
   }
-  return ''
+  return []
+}
+export async function iranTable() {
+  const R = await iranRows().catch(() => [])
+  return R.length ? R.map(r => `${fa(r.rank)}. ${esc(r.name)} — <b>${fa(r.pts)}</b> امتیاز (${fa(r.gp)} بازی، تفاضل ${fa(r.gd)})`).join('\n') : ''
 }
 async function tableRows(lg, hl) {
   const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
-  if (!ents || !ents.length) return null
+  if (!ents || !ents.length) { // Iran's league from its own sources (28 Dec, owner: «make the image for this one too»)
+    if (lg !== 'irn.1') return null
+    const R = await iranRows().catch(() => []), H = (hl || []).map(String)
+    return R.length ? R.map(r => ({ ...r, hl: H.some(h => same(r.name, h) || h === r.name), zc: r.rank === 1 ? '#3b82f6' : r.rank >= R.length - 1 ? '#ef4444' : '', zn: r.rank === 1 ? 'Champion' : r.rank >= R.length - 1 ? 'Relegation' : '' })) : null
+  }
   const st = (e, k) => { const s = (e.stats || []).find(x => x.name === k || x.abbreviation === k); return s ? s.value ?? s.displayValue : '' }
   const H = (hl || []).map(String), mark = e => H.some(h => same(e.team.displayName, h) || h === e.team.displayName)
   return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).map((e, i) => ({ rank: st(e, 'rank') || i + 1, name: nm(e.team.displayName), gp: st(e, 'gamesPlayed'), gd: st(e, 'pointDifferential') ?? 0, pts: st(e, 'points'), w: st(e, 'wins'), d: st(e, 'ties'), l: st(e, 'losses'), gf: st(e, 'pointsFor'), ga: st(e, 'pointsAgainst'), hl: mark(e), zc: e.note && e.note.color ? '#' + String(e.note.color).replace(/^#/, '') : '', zn: e.note && e.note.description || '' }))
@@ -117,7 +130,14 @@ export function footWord(t) {
   t = t.replace(/^(?:لطفا|لطفاً|بی ?زحمت)\s+/, '').replace(/^جدول ?ی /, 'جدول ').replace(/^جدول (?:رده ?بندی|لیگ ?های?) (?=\S)/, 'جدول ')
   if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
   if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
-  let m = /^(?:رده ?بندی|جدول) (.{3,30})$/.exec(t); if (m) { const l = LEAGUES.find(x => x[2].test(m[1])); if (l) return ['table', l[0]] }
+  // 28 Dec (owner): «بیشترین گل زده لیگ اسپانیا», «بهترین خط حمله امارات», «بدترین خط دفاع سری آ» — straight from the table
+  { const k = /(?:بیشترین|بیش ?ترین) گل ?(?:های )?زده|(?:بهترین|قوی ?ترین|برترین) خط ?حمله|گل ?زن ?ترین تیم|پر ?گل ?ترین تیم/.test(t) ? 'gf_max'
+      : /(?:کمترین|کم ?ترین) گل ?(?:های )?زده|(?:بدترین|ضعیف ?ترین) خط ?حمله/.test(t) ? 'gf_min'
+      : /(?:بیشترین|بیش ?ترین) گل ?(?:های )?خورده|(?:بدترین|ضعیف ?ترین) خط ?دفاع/.test(t) ? 'ga_max'
+      : /(?:کمترین|کم ?ترین) گل ?(?:های )?خورده|(?:بهترین|قوی ?ترین|برترین) خط ?دفاع/.test(t) ? 'ga_min'
+      : /(?:بهترین|بیشترین) تفاضل/.test(t) ? 'gd_max' : ''
+    if (k && !/آقای گل|گلزن(?:ان|ها)? |بازیکن/.test(t)) { const l = leagueIn(t); if (l) return ['lstat', l, k] } }
+  let m = /^(?:رده ?بندی|جدول) (.{3,30})$/.exec(t); if (m) { const l = leagueIn(m[1]); if (l) return ['table', l] }
   m = /^(?:نتیجه|بازی بعدی|بازی|گل(?:های)?) ?(?:ی |‌ی )?(.{2,25}?)[؟?]*$/.exec(t); if (m) { const tm = TEAMS.find(x => x[3].test(m[1])); if (tm) return ['team', tm[1]] }
   return null
 }
@@ -130,9 +150,19 @@ export async function footAnswer(env, chat, reply, w, cap) {
     return send(U.length ? '🔁 <b>تازه‌ترین خبرهای نقل‌وانتقالات</b>\n\n' + U.map(x => '• ' + esc(x.slice(0, 230))).join('\n\n') : 'الان خبر تازه‌ای از نقل‌وانتقالات ندارم؛ کمی بعد دوباره بپرس.')
   }
   // 28 Dec (owner): «جدول لیگ فرانسه رو بفرست» in a chat gets the up-to-date table as the full picture, like after a match
-  if (w[0] === 'table' && !cap && chat && w[1] !== 'irn.1') {
+  if (w[0] === 'table' && !cap && chat) {
     const rows = await tableRows(w[1]).catch(() => null), when = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
     if (rows && rows.length && await sendTablePhoto(env, chat, `📊 <b>جدول ${LN[w[1]] || ''}</b>`, tableSvg('جدول ' + (LN[w[1]] || ''), 'به‌روز تا ' + when, rows.slice(0, 24)), reply)) return { ok: true }
+  }
+  if (w[0] === 'lstat') { // exact numbers from the standings, no AI (28 Dec)
+    const rows = await tableRows(w[1]).catch(() => null), k = w[2], key = k.slice(0, 2), asc = k.endsWith('min')
+    const ok = rows && rows.length && rows.every(r => r[key] !== '' && r[key] != null && !isNaN(+r[key]))
+    if (!ok) return send('آمار گل این لیگ الان در دسترس نیست؛ کمی بعد دوباره بپرس.')
+    const S = rows.slice().sort((a, b) => asc ? a[key] - b[key] : b[key] - a[key]), cut = S[Math.min(4, S.length - 1)][key], top = S.filter(r => asc ? r[key] <= cut : r[key] >= cut).slice(0, 8)
+    const T = { gf_max: ['⚽ بهترین خط حمله', 'گل زده'], gf_min: ['🥶 ضعیف‌ترین خط حمله', 'گل زده'], ga_max: ['🕳 ضعیف‌ترین خط دفاع', 'گل خورده'], ga_min: ['🧱 بهترین خط دفاع', 'گل خورده'], gd_max: ['📈 بهترین تفاضل گل', 'تفاضل'] }[k]
+    const lead = top.filter(r => r[key] === top[0][key])
+    return send(`${T[0]} ${LN[w[1]] || ''}\n\n` + top.map((r, i) => `${fa(i + 1)}. ${esc(nm(r.name))} — <b>${key === 'gd' && r[key] > 0 ? '+' : ''}${fa(r[key])}</b> ${T[1]} (${fa(r.gp)} بازی، رتبه‌ی ${fa(r.rank)} جدول)`).join('\n')
+      + (lead.length > 1 ? `\n\n${lead.map(r => esc(nm(r.name))).join(' و ')} با ${fa(lead[0][key])} ${T[1]} مساوی‌اند.` : ''))
   }
   if (w[0] === 'table') { const t = await table(w[1]); return send(t ? `🏆 <b>جدول ${LN[w[1]]}</b>\n\n${t}` : 'جدول این لیگ الان در دسترس نیست.') }
   if (w[0] === 'today') {
@@ -293,7 +323,7 @@ export async function goalsCron(env) {
   for (const [k, q] of Object.entries(Q)) {
     if (q.due > Date.now()) continue
     delete Q[k]; const [c, lg] = [k.slice(0, k.lastIndexOf('|')), k.slice(k.lastIndexOf('|') + 1)]
-    const rows = lg === 'irn.1' ? null : await tableRows(lg, q.t).catch(() => null), cap = `📊 <b>جدول ${LN[lg] || ''}</b> — بعد از بازی‌های امروز`
+    const rows = await tableRows(lg, q.t).catch(() => null), cap = `📊 <b>جدول ${LN[lg] || ''}</b> — بعد از بازی‌های امروز`
     if (rows && rows.length && await sendTablePhoto(env, c, cap, tableSvg('جدول ' + (LN[lg] || ''), 'بعد از بازی‌های امروز', rows.slice(0, 24)))) continue
     const tb = lg === 'irn.1' ? await iranTable().catch(() => '') : await table(lg, q.t).catch(() => '')
     if (tb) await call(env, 'sendMessage', { chat_id: c, text: `📊 <b>جدول ${LN[lg] || ''} بعد از بازی‌های امروز</b>\n\n${tb}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
