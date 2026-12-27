@@ -50,6 +50,8 @@ export function judge(kinds) {
   const hit = fams.filter(o => o.hit), top = fams[0];
   const broad = hit.length >= 2 || (hit.length === 1 && top && hit[0] === top && top.rn >= rn * 0.8);
   const drop = rn >= 20 && pn >= 50 && exp >= 0.6 && rr <= exp - 0.3 && z >= 3 && broad;
+  // a smaller dip (owner, 27 Dec: «post even minor disruptions»): clearly below its usual level, but not a sudden drop
+  const minor = !drop && rn >= 12 && pn >= 30 && exp >= 0.5 && rr <= exp - 0.15 && z >= 2;
   // one family blocked while others still work: news of its own
   const block = !drop && hit.length === 1 && fams.some(o => o.holds && o !== hit[0]) ? hit[0] : null;
   // slow, not blocked: a family that still connects as before but whose delay went up by nearly a whole step of the
@@ -59,7 +61,7 @@ export function judge(kinds) {
     o.slow = o.d0 !== null && o.d1 !== null && o.p0 !== null && o.p1 !== null && o.p1 >= o.p0 - 0.1 && o.d1 >= o.d0 + 0.9;
   }
   const slow = drop ? [] : fams.filter(o => o.slow), slowAll = slow.length >= 2 || (slow.length === 1 && !!top && slow[0] === top && top.rn >= rn * 0.6);
-  return { rn, rok, pn, pok, pr, rr, exp, z, drop, block, fams, slow, slowAll };
+  return { rn, rok, pn, pok, pr, rr, exp, z, drop, minor, block, fams, slow, slowAll };
 }
 // ---- coarse tags beside the counters (newer apps): how a kind was reached and why a failure failed. Per (hour,
 // operator, family, tag) two counters, like everything else; no address, server or user.
@@ -160,7 +162,7 @@ export async function summary(db) {
   }
   const v = [...ops.values()].filter(o => o.n >= 3).map(o => {
     const j = judge(o.k);
-    o.pn = j.pn; o.pok = j.pok; o.pr = j.pr; o.rr = j.rr; o.exp = j.exp; o.z = j.z; o.drop = j.drop; o.block = j.block; o.fams = j.fams; o.slow = j.slow; o.slowAll = j.slowAll;
+    o.pn = j.pn; o.pok = j.pok; o.pr = j.pr; o.rr = j.rr; o.exp = j.exp; o.z = j.z; o.drop = j.drop; o.minor = j.minor; o.block = j.block; o.fams = j.fams; o.slow = j.slow; o.slowAll = j.slowAll;
     o.best = o.k.filter(x => x.n >= 5).sort((p, q) => wilson(q.ok, q.n) - wilson(p.ok, p.n) || q.n - p.n);
     // what works right now: families with enough reports in the last 2 hours, sure to be at 60% or more
     o.now = j.fams.filter(x => x.rn >= 8 && wilson(x.rok, x.rn) >= 0.6).sort((p, q) => wilson(q.rok, q.rn) - wilson(p.rok, p.rn));
@@ -259,6 +261,17 @@ export async function alertCheck(env) {
         text = `🚫 ${famLabel(b.f)} روی ${name} مختل شد\n\nدر دو ساعت گذشته ${famLabel(b.f)} روی ${name} از حدود ${FA(Math.round(b.p0 * 100))}٪ به ${FA(Math.round(b.p1 * 100))}٪ افتاده (${FA(b.rn)} اتصال)، ولی بقیهٔ نوع‌ها هنوز جواب می‌دهند.\n\n` +
           (nowL.length ? `✅ الان روی ${name} جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
           `📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #فیلترینگ ${tag(name)}\n\n${SIGN}`;
+      }
+    }
+    // a minor disruption: success clearly below this operator's usual level in the last 2 hours; at most once in 6 hours
+    if (!text && !was && o.minor) {
+      const mk = 'rad:mi:' + o.a
+      if (!(await kv.get(mk))) {
+        await kv.put(mk, '1', { expirationTtl: 6 * 3600 })
+        const nowL = o.now.slice(0, 3).map(x => `• ${famLabel(x.f)} — ${FA(pct(x.rok, x.rn))}٪`)
+        text = `🟡 اختلال جزئی روی ${name}\n\nدر دو ساعت گذشته موفقیت اتصال‌ها روی ${name} از حدود ${FA(Math.round(o.exp * 100))}٪ همیشگی به ${FA(Math.round(o.rr * 100))}٪ رسیده (${FA(o.rn)} اتصال). هنوز قطعی کامل نیست.\n\n` +
+          (nowL.length ? `✅ الان روی ${name} بهتر جواب می‌دهد:\n${nowL.join('\n')}\n\n` : '') +
+          `📡 رادار زنده: v2fall.com/radar\n🔒 داده‌ها ناشناس است: فقط شمارنده برای هر اپراتور.\n\n#رادار_فیلترینگ #اختلال ${tag(name)}\n\n${SIGN}`
       }
     }
     // slow, not cut: connections still work but their delay went up clearly; at most once in 12 hours per operator
