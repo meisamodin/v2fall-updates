@@ -387,6 +387,7 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
     const run = job.verify || job.tech ? runEnsemble : runChain // hard questions: several models, then one merged answer
     const r = await run(env, job.sys, [{ role: 'system', content: job.sys }, ...job.msgs.slice(1)], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
     job.draft = r && r.answer ? r.answer.replace(LINK, '').trim() : ''
+    job.by = (r && (r._m || r.by)) || ''
     if (r && r.by) await botCount(env, ['by:' + String(r.by).replace(/^ensemble\(.*?\)→/, 'ensemble→').slice(0, 50)])
     if (job.verify && job.draft && left() > 16000 && !/^ensemble/.test((r && r.by) || '')) return runJob(env, job, t0, 'verify')
   } else if (phase === 'verify') {
@@ -405,7 +406,7 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
   let a = job.draft || ''
   if (job.videos && job.videos.length && !/youtu\.?be/.test(a)) a += '\n\n🎬 ' + job.videos.map(v => `${v.t}\nhttps://youtu.be/${v.id}`).join('\n')
   if (!a) a = job.fallback
-  return { text: a.slice(0, 12000), rows: job.rows, q: job.q, md: true, img: job.img, chart: job.chart }
+  return { text: a.slice(0, 12000), rows: job.rows, q: job.q, md: true, img: job.img, chart: job.chart, by: job.by || '' }
 }
 export let useJobs = false
 export const setJobs = v => { useJobs = v }

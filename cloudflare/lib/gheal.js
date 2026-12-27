@@ -5,6 +5,7 @@
 import { FS } from './feed.js'
 import { COOL, LASTERR, runChain } from './llm.js'
 import { memLock } from './health.js'
+import { partsStuck } from './gself.js'
 
 async function call(env, method, body) {
   try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) }); return await r.json() } catch (e) { return null }
@@ -98,6 +99,9 @@ export async function healCron(env, { rerunFeed } = {}) {
       await fs.put('heal:ai', JSON.stringify(st), { expirationTtl: 7 * 86400 })
     }
   } catch (e) {}
+
+  // 3c) any timed job silent for 4× its interval with repeated errors
+  try { for (const x of await partsStuck(env)) if (x.k !== 'feedCron') seen.push(`«${x.name}» ${x.age} دقیقه است درست تمام نشده — آخرین خطا: ${x.err}`) } catch (e) {}
 
   // 4) one part failing over and over (the error log): name it with its latest error for the owner
   try {

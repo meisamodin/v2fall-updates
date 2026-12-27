@@ -154,8 +154,16 @@ const cold = m => (COOL.get(m) || 0) > Date.now()
 // is tried first
 const CK = () => new Request('https://mem.v2fall.internal/llm/state')
 const WIN = { m: '' }; let CLOAD = 0
-async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date.now(); try { const r = await caches.default.match(CK()); if (r) { const j = await r.json(); for (const [m, t] of Object.entries(j.c || {})) if (t > Date.now() && !((COOL.get(m) || 0) > t)) COOL.set(m, t); if (j.w) WIN.m = j.w } } catch (e) {} }
-async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
+// each model's record on this server: ok/fail counts that fade (×0.97 per update), average answer time, and people's
+// 👍/👎 — the chain tries the best record first, so a model that keeps failing or answering badly sinks by itself
+const SC = {}
+const scOf = m => SC[m] || (SC[m] = { ok: 1, bad: 0, ms: 6000, up: 0, dn: 0 })
+const scoreOf = m => { const r = SC[m]; if (!r) return 0.5; const rate = r.ok / (r.ok + r.bad + 0.001), vote = (r.up + 1) / (r.up + r.dn + 2); return rate * 0.6 + vote * 0.25 + Math.max(0, 1 - r.ms / 30000) * 0.15 }
+function scNote(m, good, ms) { const r = scOf(m); r.ok *= 0.97; r.bad *= 0.97; if (good) r.ok++; else r.bad++; if (ms) r.ms = r.ms * 0.8 + ms * 0.2 }
+export async function modelVote(m, up) { await stateLoad(); const k = String(m).replace(/^ensemble\(.*?\)→/, '').trim(); const r = scOf(k); if (up) r.up++; else r.dn++; await stateSave() }
+export function modelBoard() { return Object.entries(SC).map(([m, r]) => ({ m, score: Math.round(scoreOf(m) * 100), ok: Math.round(r.ok), bad: Math.round(r.bad), ms: Math.round(r.ms), up: r.up, dn: r.dn, cold: (COOL.get(m) || 0) > Date.now() })).sort((a, b) => b.score - a.score) }
+async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date.now(); try { const r = await caches.default.match(CK()); if (r) { const j = await r.json(); for (const [m, t] of Object.entries(j.c || {})) if (t > Date.now() && !((COOL.get(m) || 0) > t)) COOL.set(m, t); if (j.w) WIN.m = j.w; if (j.s) for (const [m, r] of Object.entries(j.s)) if (!SC[m]) SC[m] = r } } catch (e) {} }
+async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m, s: SC }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
@@ -164,24 +172,27 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
   await stateLoad()
-  const c0 = JSON.stringify([...COOL]), done = r => { const ch = JSON.stringify([...COOL]) !== c0; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
+  const c0 = JSON.stringify([...COOL]), done = r => { const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
   const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
-  const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0) pairs.unshift(pairs.splice(wi, 1)[0])
+  // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
+  pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
+  const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0])
   for (const [p, m] of pairs) {
     const key = env[p.key]
     {
       if (Date.now() > until || n >= tries) break
       if (cold(String(m))) { LASTERR['cold'] = (LASTERR['cold'] || 0) + 1; continue }
       n++
+      const t1 = Date.now()
       try {
         const a = p.kind === 'gemini'
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens, whole })
           : p.kind === 'claude' ? await callClaude(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
-        if (a) return done({ answer: a.text || a, by: String(a.by || m).replace(/:free$/, ''), _m: String(m) })
-        else if (!LASTERR[String(m)]) LASTERR[String(m)] = 'empty'
-      } catch (e) { LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
+        if (a) { scNote(String(m), true, Date.now() - t1); return done({ answer: a.text || a, by: String(a.by || m).replace(/:free$/, ''), _m: String(m) }) }
+        else { scNote(String(m), false); if (!LASTERR[String(m)]) LASTERR[String(m)] = 'empty' }
+      } catch (e) { scNote(String(m), false); LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }
     }
   }
   if (env.AI) {

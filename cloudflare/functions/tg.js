@@ -25,6 +25,8 @@ import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
 import { healReport } from '../lib/gheal.js';
 import { wxPostCmd } from '../lib/gwx.js';
+import { modelVote } from '../lib/llm.js';
+import { partsBoard, selfTest } from '../lib/gself.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
@@ -293,7 +295,7 @@ export async function deliver(env, d, a) {
   }
   if (!r || !r.ok) r = await sendAnswer(env, d.chat, a, { rows, replyTo: d.replyTo, thread: d.thread })
   if (+d.chat < 0) await memAdd(d.chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, d.toName || '')
-  if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo })
+  if (r && r.ok && +d.chat < 0 && typeof a === 'object' && a.q) await fbSave(env, d.chat, r.result.message_id, { q: a.q, a: String(a.text).slice(0, 2000), qm: d.replyTo, by: a.by || '' })
   if (r && r.ok && typeof a === 'object' && a.check && d.origin) await handoff(env, d.origin, { check: a.check, rows, d: { chat: d.chat, msg: mdChunks(a.text).length === 1 ? r.result.message_id : 0, replyTo: d.replyTo, thread: d.thread } })
   return r
 }
@@ -531,6 +533,7 @@ export async function onRequestPost(ctx) {
         const mid = c.message.message_id
         if (!(await once(`fbv/${gch}/${mid}/${c.from.id}`, 259200))) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: 'قبلاً ثبت شده' }); return new Response('ok') }
         const f = await fbGet(env, gch, mid)
+        if (f && f.by) await modelVote(f.by, d === 'gfb:+').catch(() => {})
         await botCount(env, [d === 'gfb:+' ? 'fb+' : 'fb-'])
         if (d === 'gfb:+') { await statAdd(env, gch, { up: 1 }); await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '💙 ممنون!' }); return new Response('ok') }
         await statAdd(env, gch, { dn: 1, miss: f && f.q })
@@ -1019,6 +1022,7 @@ export async function onRequestPost(ctx) {
       // /weather: Arvan Weather inside Telegram (a mini app in private chats, a link in groups)
       if (qc === 'weather' || qc === 'hava' || qc === 'havashenasi') { const AWU = 'https://meisamodin.github.io/arvan-weather/'; await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌤️ Arvan Weather — هواشناسی دقیق از ترکیب ۷ مدل جهانی، هشدار رنگی، رادار و هوش مصنوعی هوا.\nرایگان؛ اندروید، ویندوز و داخل همین تلگرام.', reply_markup: { inline_keyboard: [[m.chat.type === 'private' ? { text: '🌤️ باز کردن هواشناسی', web_app: { url: AWU } } : { text: '🌤️ باز کردن هواشناسی', url: AWU }], [{ text: '📥 دانلود اپ', url: AWU }]] } }); return new Response('ok'); }
       if (qc === 'wxpost' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await wxPostCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')) }); return new Response('ok'); }
+      if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
