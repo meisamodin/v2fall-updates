@@ -89,7 +89,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
   })
   if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + (r.status === 404 ? 86400e3 : 15 * 60000)); return '' }
   const j = await r.json().catch(() => ({}))
-  if (o.whole && j?.candidates?.[0]?.finishReason === 'MAX_TOKENS') { LASTERR[String(model)] = 'cut short'; return '' } // a cut answer would go out half
+  if (j?.candidates?.[0]?.finishReason === 'MAX_TOKENS' && (o.whole || JSON.stringify(j.candidates[0].content || '').length < 3000)) { LASTERR[String(model)] = 'cut short'; return '' } // a cut answer would go out half
   return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
 }
 
@@ -102,7 +102,7 @@ export async function callOpenRouter(key, models, msgs, signal, o = {}) {
   })
   if (!r.ok) { if (r.status === 429) COOL.set(String(models), Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => ({}))
-  if (o.whole && j?.choices?.[0]?.finish_reason === 'length') return ''
+  if (j?.choices?.[0]?.finish_reason === 'length' && (o.whole || JSON.stringify(j.choices[0].message || '').length < 3000)) return ''
   const t = String(j?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   return t ? { text: t, by: j.model || models[0] } : ''
 }
@@ -111,11 +111,13 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
     // Z.ai's GLM «flash» models think first by default (that took them past every time limit): answer straight away
-    body: JSON.stringify(Object.assign({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }, /api\.z\.ai|bigmodel\.cn/.test(url) ? { thinking: { type: 'disabled' } } : {})),
+    body: JSON.stringify(Object.assign({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }, /api\.z\.ai|bigmodel\.cn/.test(url) ? { thinking: { type: 'disabled' } } : /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : /siliconflow/.test(url) && /Qwen3/.test(model) ? { enable_thinking: false } : {})),
   })
   if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404 || r.status === 402) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => null)
-  if (o.whole && j?.choices?.[0]?.finish_reason === 'length') { LASTERR[String(model)] = 'cut short'; return '' }
+  // 28 Dec (owner: «why didn't it answer fully?» — a reply stopped mid-word): a reply cut off by the token limit is never sent;
+  // the chain moves on to the next model. Thinking models (gpt-oss, Qwen3) spend the budget on reasoning, so that's common.
+  if (j?.choices?.[0]?.finish_reason === 'length' && (o.whole || String(answerText(j) || '').length < 2500)) { LASTERR[String(model)] = 'cut short'; return '' }
   return answerText(j)
 }
 
@@ -138,7 +140,7 @@ export async function callClaude(key, model, msgs, signal, o = {}) {
   })
   if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404 || r.status === 529) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => null)
-  if (o.whole && j?.stop_reason === 'max_tokens') return ''
+  if (j?.stop_reason === 'max_tokens' && (o.whole || JSON.stringify(j.content || '').length < 3000)) return ''
   const t = j && Array.isArray(j.content) ? j.content.filter(x => x.type === 'text').map(x => x.text).join('').trim() : ''
   return t ? { text: t, by: model } : ''
 }
@@ -217,7 +219,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       if (cold(m)) continue
       try {
         const res = await env.AI.run(m, { messages: withSys, max_tokens: maxTokens, temperature: 0.3 })
-        if (whole && res?.choices?.[0]?.finish_reason === 'length') continue
+        if (res?.choices?.[0]?.finish_reason === 'length' && (whole || JSON.stringify(res.choices[0].message || '').length < 3000)) continue
         const a = answerText(res)
         if (a) return done({ answer: a, by: m.split('/').pop() })
       } catch (e) { if (/4006|neuron|quota|limit|not found|no such model|5007/i.test(e.message || '')) COOL.set(m, Date.now() + 20 * 60000) }

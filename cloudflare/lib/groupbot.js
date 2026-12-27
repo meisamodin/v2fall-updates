@@ -270,6 +270,10 @@ export function mediaOf(m) {
 }
 
 // ---- the answer ----
+// 28 Dec (owner): members in Kermanshah/Ilam/Kurdistan write in Southern Kurdish (Kalhori, Feyli, Laki) and Sorani. Understand them
+// and answer in the same dialect, natural and short; if unsure of a word, answer in Persian rather than guessing.
+const KURD = `\n\nKURDISH: people here may write in Southern Kurdish (Kalhori / Feyli / Laki, Persian script) or Sorani (Central Kurdish). Read them carefully — common Kalhori words: «ایوشن/ئۆشن» they say, «بسیاسه/بەسیاس/بستیه» it is closed, «جادگی/جاده» the road, «چوین/چۆین» how, «چە/چی» what, «هەس/هس» there is, «نیه/نییە» there isn't, «ئیمڕۆ/ایمرو» today, «سوو/سبەی» tomorrow, «وەفر/وەرف» snow, «وارو/واران» rain, «سەرما» cold, «گەرما» heat, «ئەڕا/ارا» for, «مە/من» I, «تۆ/تو» you, «خاس/خوەس» good, «گەپ» talk; Sorani: «چۆنە» how is it, «ئەمڕۆ» today, «سبەینێ» tomorrow, «بەفر» snow, «باران» rain, «ڕێگا» road, «داخراوە» closed, «کراوەیە» open, «هەیە/نییە» there is/isn't. When someone writes in Kurdish, reply in the same dialect and script they used (Kalhori in Persian-script Kalhori, Sorani in Sorani script), simple and natural; for anything precise (numbers, roads, warnings) you may add one short Persian line. Never mock a dialect. Facts for today: Donald Trump is the CURRENT US president (second term since Jan 2025).`
+
 export async function groupAnswer(env, { chat, user, who, text, replyText, media, seller, casual, quoted, auto }) {
   const t0 = Date.now()
   if (casual) return casualReply(env, { chat, user, who, text })
@@ -391,7 +395,7 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   const offline = [faq.length ? '💡 ' + String(faq[0].a).slice(0, 900) : ''].filter(Boolean).join('\n\n')
   const wxKey = String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' '), wxP = WXP.get(wxKey)
   const fallback = wxP ? wxP : (offline ? offline + '\n\n' : '') + (gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot')
-  const job = { sys: sys + await aliasNote(env, chat).catch(() => ''), msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
+  const job = { sys: sys + KURD + await aliasNote(env, chat).catch(() => ''), msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || WXCH.get(String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')) || '' }
   // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
