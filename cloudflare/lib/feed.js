@@ -495,13 +495,15 @@ export async function feedCmd(env, chat, arg) {
     if (!names.length && rest[0] && /^[A-Za-z]\w{3,31}$/.test(rest[0]) && !TOPIC[rest[0]]) names.push(rest.shift())
     if (!names.length) { await say(env, chat, '❗️ یوزرنیم واقعی کانال رو بذار (با حروف انگلیسی)، مثلاً:\n<code>/feed add @varzesh3 sport</code>\n<code>/feed add @farsna @isna_ir news</code>\nیا لینکش: <code>/feed add t.me/varzesh3 sport</code>\n\nموضوع را خودم از پست‌های کانال تشخیص می‌دهم؛ اگر خواستی خودت بنویس: news · sport · price · fun · tech · music · edu · game · film'); return }
     const given = rest[0] && TOPIC[rest[0]] ? rest.shift() : '', label = rest.join(' ').slice(0, 30), done = [], bad = []
-    const uniq = [...new Set(names.map(x => x.toLowerCase()))].slice(0, 60)
+    // no cap on how many (the owner asked, 27 Dec): the first 24 are read now; the rest are added straight away and each
+    // gets its topic the first time a run reads it (a Worker run has ~50 subrequests)
+    const all = [...new Set(names.map(x => x.toLowerCase()))], uniq = all.slice(0, 24)
+    for (const nm of all.slice(24)) { c.src = c.src.filter(x => x.name.toLowerCase() !== nm).concat({ name: nm, topic: given || 'news', label: label || nm, auto: false, given: !!given }); done.push([nm, given || 'news']) }
     for (let i = 0; i < uniq.length; i += 12) { // checked 12 at a time
       const part = uniq.slice(i, i + 12), got = await Promise.all(part.map(nm => readChannel(nm).catch(() => [])))
       const tps = await Promise.all(part.map((nm, j) => got[j].length ? (given || topicOf(env, got[j]).catch(() => 'news')) : ''))
       part.forEach((nm, j) => { if (!got[j].length) { bad.push(nm); return } c.src = c.src.filter(x => x.name.toLowerCase() !== nm).concat({ name: nm, topic: tps[j], label: label || nm, auto: !given }); done.push([nm, tps[j]]) })
     }
-    c.src = c.src.slice(-60)
     if (done.length) await cfgSave(env, c)
     await say(env, chat, (done.length ? `➕ اضافه شد:\n${done.map(([x, t]) => `• @${esc(x)}: ${esc(TOPIC[t] || t)}`).join('\n')}\n${given ? '' : '(موضوع از روی پست‌های کانال تشخیص داده شد)\n'}از پست‌های تازه شروع می‌کنم.` : '') + (bad.length ? `\n❗️ خوانده نشد: ${bad.map(x => '@' + esc(x)).join(' ')} (کانال باید عمومی باشد).` : '')); return }
   if (sub === 'del') { c.src = c.src.filter(x => x.name.toLowerCase() !== r.replace('@', '').toLowerCase()); await cfgSave(env, c); await say(env, chat, '🗑 حذف شد.'); return }

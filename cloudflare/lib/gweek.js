@@ -37,7 +37,7 @@ async function misses(env, days = 7) {
 }
 export async function weekReport(env, chat) {
   const st = await botStatsText(env).catch(() => ''), ms = await misses(env).catch(() => [])
-  const text = `📈 گزارش هفته برای تو\n\n${String(st).replace(/<[^>]+>/g, '').slice(0, 1800)}\n\n🕒 کانال: ${await hoursText(env).catch(() => '—')}\n\n❓ سؤال‌هایی که ربات خوب جواب نداد (${fa(ms.length)}):\n${ms.slice(0, 10).map(x => `• ${x.q.slice(0, 110)}${x.n > 1 ? ' (×' + fa(x.n) + ')' : ''}`).join('\n') || 'هیچ 👌'}`
+  const text = `📈 گزارش هفته برای تو\n\n${String(st).replace(/<[^>]+>/g, '').slice(0, 1800)}\n\n❓ سؤال‌هایی که ربات خوب جواب نداد (${fa(ms.length)}):\n${ms.slice(0, 10).map(x => `• ${x.q.slice(0, 110)}${x.n > 1 ? ' (×' + fa(x.n) + ')' : ''}`).join('\n') || 'هیچ 👌'}`
   return call(env, 'sendMessage', { chat_id: chat, text: text.slice(0, 4000), link_preview_options: { is_disabled: true }, ...(ms.length ? { reply_markup: { inline_keyboard: [[{ text: '📝 برای این سؤال‌ها جواب آماده کن', callback_data: 'wk:draft' }]] } } : {}) })
 }
 export async function weekCron(env) {
