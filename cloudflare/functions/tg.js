@@ -411,6 +411,7 @@ async function selfTick(ctx) {
   const host = new URL(ctx.request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com' : 'https://multiap-files.pages.dev'
   await fetch(host + '/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': await tickKey(ctx.env) }, body: '{"cron":1}' })
 }
+async function sha256hex(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('') }
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env); // KV with a D1 safety net (health.js)
   try { ctx.env = env } catch (e) {}
@@ -702,6 +703,28 @@ export async function onRequestPost(ctx) {
       const iq = u.inline_query, q = String(iq.query || '').trim().toLowerCase(), en = /^[a-z0-9 ]*$/.test(q) && q !== '';
       { const games = await inlineGames(env, iq).catch(() => []); if (games.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: games }); return new Response('ok') } } // «@v2fallbot بازی» (ginline.js)
       { const more = await inlineMore(env, iq).catch(() => []); if (more.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: more }); return new Response('ok'); } } // whispers, maths, dates, translation (gmore.js)
+      { // 27 Dec (owner): inline in any chat can do what the bot does in private — football, weather, prices, any question.
+        // The AI part is slow, so it gets ~8 s; if it isn't ready, the answer is kept and shows on the next keystroke.
+        const raw = String(iq.query || '').trim(), key = raw.replace(/[\s؟?!.،]+/g, ' ').trim().toLowerCase()
+        if (key.length >= 6 && !/^(نجوا|whisper)\b/i.test(raw) && !/رادار|radar|ایرانسل|همراه ?اول|رایتل|مخابرات|شاتل|آسیاتک|مبین|^دانلود|^نصب|v2fall|وی ?تو ?فال/i.test(raw)) {
+          const box = [], res = (id, title, text, html) => box.push({ type: 'article', id, title: title.slice(0, 64), description: String(text).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').slice(0, 110), input_message_content: { message_text: String(text).slice(0, 4000), ...(html ? { parse_mode: 'HTML' } : {}), link_preview_options: { is_disabled: true } } })
+          const fw = footWord(raw)
+          if (fw) { let t = ''; await footAnswer(env, 0, 0, fw, async x => { t += (t ? '\n\n' : '') + x; return { ok: true } }).catch(() => {}); if (t) res('ft' + key.length, '⚽ ' + raw, t, true) }
+          else {
+            const ck = 'iq:' + (await sha256hex(key)).slice(0, 24), hit = await kv.get(ck)
+            if (hit && hit !== '…') res('ai' + ck.slice(3, 15), '🤖 ' + raw, hit, false)
+            else {
+              const who = [iq.from.first_name, iq.from.last_name].filter(Boolean).join(' ') || 'user'
+              const job = (async () => { await kv.put(ck, '…', { expirationTtl: 120 }); const a = await groupAnswer(env, { chat: iq.from.id, user: iq.from.id, who, text: raw, replyText: '' }); const t = String(a && typeof a === 'object' ? a.text || '' : a || '').trim(); if (t) await kv.put(ck, t.slice(0, 4000), { expirationTtl: 1800 }); return t })()
+              if (hit !== '…') ctx.waitUntil(job.catch(() => {}))
+              const t = hit === '…' ? '' : await Promise.race([job, new Promise(r => setTimeout(() => r(''), 8000))]).catch(() => '')
+              if (t) res('ai' + ck.slice(3, 15), '🤖 ' + raw, t, false)
+              else box.push({ type: 'article', id: 'wait' + ck.slice(3, 15), title: '⏳ دارم جواب را آماده می‌کنم…', description: 'چند ثانیه بعد یک فاصله بزن تا جواب بیاید', input_message_content: { message_text: '🤖 ' + raw + '\n\nجوابش را در پیوی ربات بپرس: @v2fallbot' }, reply_markup: { inline_keyboard: [[{ text: '💬 پرسیدن در پیوی ربات', url: 'https://t.me/v2fallbot' }]] } })
+            }
+          }
+          if (box.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 30, is_personal: true, results: box }); return new Response('ok') }
+        }
+      }
       const a = AL_OPS.find(x => q && ((ISP[x] || []).some(n => String(n).toLowerCase().includes(q)) || String(x) === q));
       const text = env.STATS ? await (a ? botOpText(env.STATS, a, en) : botText(env.STATS, en)).catch(() => '📡 v2fall.com/radar') : '📡 v2fall.com/radar';
       const title = a ? '📡 ' + ((ISP[a] || [])[en ? 1 : 0] || 'AS' + a) : (en ? '📡 Filter Radar — every operator' : '📡 رادار فیلترینگ — همهٔ اپراتورها');

@@ -108,8 +108,8 @@ export function footWord(t) {
   m = /^(?:نتیجه|بازی بعدی|بازی|گل(?:های)?) ?(?:ی |‌ی )?(.{2,25}?)[؟?]*$/.exec(t); if (m) { const tm = TEAMS.find(x => x[3].test(m[1])); if (tm) return ['team', tm[1]] }
   return null
 }
-export async function footAnswer(env, chat, reply, w) {
-  const send = text => call(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } })
+export async function footAnswer(env, chat, reply, w, cap) {
+  const send = cap || (text => call(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } }))
   if (w[0] === 'transfer') { // the latest transfer news, plain lines, no source named
     const raw = await readChannel('varzesh3').catch(() => []), RX = /انتقال|قرارداد|جذب|جدایی|خرید|مذاکره|بمب|امضا|تمدید|پیوست|توافق|رضایت ?نامه|مازاد|لژیونر|فسخ/
     const L = (raw || []).slice(-40).reverse().map(x => String(x.text || '').replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/[🆔📲🔻👇]+.*$/s, '').replace(/\s+/g, ' ').trim()).filter(x => x.length > 25 && RX.test(x))
