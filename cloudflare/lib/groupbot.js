@@ -10,6 +10,7 @@
 //    times an hour per person, and says «I don't know» rather than inventing features.
 
 import { KB } from './kb.js'
+import { footballFor } from './gfoot.js'
 import { runChain, runEnsemble, callGemini } from './llm.js'
 import { botOpText, botText, ISP, siteSummary, SITES } from './radar.js'
 import { pvSummary, dcSummary, sniSummary, tunSummary, anomaly, changeList, PV, DC } from './radar2.js'
@@ -309,7 +310,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const [lv, radar, wx, web, faq, crowd, radarAll, vids, [facts, know, olderMsgs], gh, mk] = await Promise.all([
     latest(),
     (async () => opQ && env.STATS ? await botOpText(env.STATS, opQ, false).catch(() => '') : '')(),
-    cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => '')]).then(([w, p]) => w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day; the LIVE NOW lines are fresher than any daily archive — prefer them; for gold say the worked-out value and that shops add a margin):\n' + p : '')), ''),
+    cap(Promise.all([weatherFor(qn).catch(() => ''), pricesFor(qn).catch(() => ''), footballFor(qn).catch(() => '')]).then(([w, p, fb]) => (fb ? fb + '\n' : '') + w + (p ? (w ? '\n' : '') + 'LIVE MARKET PRICES — answer with these numbers, not from memory (PriceDB/tgju values are in RIAL unless marked toman; 1 toman = 10 rial; say the time they were updated if given, and that the free market moves during the day; the LIVE NOW lines are fresher than any daily archive — prefer them; for gold say the worked-out value and that shops add a margin):\n' + p : '')), ''),
     (!about && !(deep && !NEWSY.test(q))) || tech || (about && !gs.length && q.length > 12) || NEWSY.test(qn) ? cap(webSearch(tech ? q.slice(0, 200) + (/[a-z]/i.test(q) ? '' : ' linux server') : q, env).catch(() => ''), '') : '',
     faqFind(env, q).catch(() => []),
     opQ ? downCount(env, opQ).catch(() => 0) : 0,

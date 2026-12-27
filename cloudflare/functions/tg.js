@@ -32,6 +32,7 @@ import { guideSend, guideCb } from '../lib/gguide.js';
 import { weekReport, weekCb } from '../lib/gweek.js';
 import { earsHear, earsCb, earsCmd } from '../lib/gears.js';
 import { backupSend, restoreFrom, meText } from '../lib/gstrong.js';
+import { footWord, footAnswer, goalsCmd } from '../lib/gfoot.js';
 import { fixStart, fixCb, hopVia, fixMenu, fixDeskCb, isFixReply } from '../lib/gfix.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
@@ -831,6 +832,8 @@ export async function onRequestPost(ctx) {
       { const w3 = !cmd ? n3Word(gt) : null; if (N3_CMDS.includes(cmd) || w3) { if (await n3Cmd(gctx, gm, w3 ? w3[0] : cmd, w3 ? w3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 101–400 (gnext3.js)
       { const w2 = !cmd ? n2Word(gt) : null; if (N2_CMDS.includes(cmd) || w2) { if (await n2Cmd(gctx, gm, w2 ? w2[0] : cmd, w2 ? w2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 51–100 (gnext2.js)
       { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
+      { const fw = !cmd ? footWord(gt) : null; if (fw) { await footAnswer(env, gch, gm.message_id, fw); return new Response('ok') } // football: today, tables, a team (gfoot.js)
+        if (cmd === 'goals') { await goalsCmd(env, gch, cm ? cm[3] || '' : '', gf.id ? await gIsAdmin(env, gch, gf.id) : false); return new Response('ok') } }
       { const aw2 = !cmd ? alertWord(gt) : null; if (ALERT_CMDS.includes(cmd) || aw2) { if (await alertCmd(gctx, gm, aw2 ? aw2[0] : cmd, aw2 ? aw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // conversions, photo text/table/meme/QR, dictionary, quake, outage note, air, group price alert, panic, prayer times… (galert.js)
       { const nw = !cmd ? nextWord(gt) : ''; if (NEXT_CMDS.includes(cmd) || nw) { if (await nextCmd(gctx, gm, nw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // round 32 games (gnext.js)
       { const kw2 = !cmd ? workWord(gt) : null; if (WORK_CMDS.includes(cmd) || kw2) { if (await workCmd(gctx, gm, kw2 ? kw2[0] : cmd, kw2 ? kw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // best hours, appointments, my time, star of the week, cake, scams, internet poll (gwork.js)
@@ -1047,6 +1050,7 @@ export async function onRequestPost(ctx) {
         else await restoreFrom(env, m.chat.id, m.reply_to_message && m.reply_to_message.document)
         return new Response('ok')
       }
+      { const fw = !qc ? footWord(qt) : null; if (fw) { await footAnswer(env, m.chat.id, m.message_id, fw); return new Response('ok') } }
       if (qc === 'week' && String(m.from.id) === admin) { await weekReport(env, m.chat.id); return new Response('ok') }
       if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
