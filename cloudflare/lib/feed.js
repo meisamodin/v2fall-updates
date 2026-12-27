@@ -7,7 +7,7 @@ import { feedQuiet } from './health.js'
 import { seeImage } from './groupbot.js'
 // 28 Dec (owner: «why did it say former?»): models trained earlier call Trump «former president». Give them today's facts,
 // and never let them add or change anyone's title on their own.
-const NOWFACTS = `Facts for today (${new Date().getUTCFullYear()}): Donald Trump is the CURRENT president of the United States (second term since 20 January 2025) — never call him «former» / «سابق». Never add, drop or change anyone's title or role (current, former, acting) yourself: copy it from the source post, or use just the name. `
+const NOWFACTS = `Facts for today (${new Date().getUTCFullYear()}): Donald Trump is the CURRENT president of the United States (second term since 20 January 2025) — never call him «former» / «سابق». Never add, drop or change anyone's title or role (current, former, acting) yourself: copy it from the source post, or use just the name. Copy every person's NAME exactly as the source writes it — never swap in a better-known name you remember (e.g. «ابوعیسی» must not become «اسماعیل هنیه»), and never add people the source does not name. If unsure, leave the detail out. `
 
 // the feed's own state lives in D1 (table feedkv), not in KV: the feed writes on every run, and KV allows only so many
 // writes a day (when they run out, every KV write in the bot fails). KV stays the fallback when there is no D1.
