@@ -14,6 +14,8 @@ if [ "${1:-}" = remove ]; then
   rm -rf "$APP"; [ "${2:-}" = --purge ] && rm -rf "$DATA"; userdel v2fall-bot 2>/dev/null || true; echo "removed"; exit 0
 fi
 export DEBIAN_FRONTEND=noninteractive
+# a small server (1 GB RAM): 1 GB of swap so a busy moment doesn't kill the bot
+if [ "$(free -m | awk '/^Swap:/{print $2}')" = 0 ] && [ ! -f /swapfile ]; then fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg >/dev/null
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null && apt-get install -y -qq nodejs >/dev/null
@@ -33,7 +35,7 @@ Environment=BOT_ROOT=$APP/app/cloudflare BOT_DATA=$DATA PORT=8787 BIND=127.0.0.1
 ExecStart=/usr/bin/node $APP/app/bothost/server.mjs
 Restart=always
 RestartSec=3
-MemoryMax=700M
+MemoryMax=600M
 CPUQuota=80%
 NoNewPrivileges=true
 ProtectSystem=strict
