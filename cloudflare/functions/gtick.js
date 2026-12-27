@@ -25,6 +25,7 @@ import { alertCheck } from '../lib/radar.js'
 import { minorAlerts, quickAlerts } from '../lib/radar2.js'
 import { nationalAlerts } from '../lib/national.js'
 import { healCron } from '../lib/gheal.js'
+import { wxPostCron } from '../lib/gwx.js'
 // the radar's channel posts every minute from the ticker too (before: only when reports came in), each with its own lock
 const RSIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
 async function radarAlertCron(env) { await quickAlerts(env, RSIGN).catch(() => {}); await alertCheck(env).catch(() => {}); await minorAlerts(env, RSIGN).catch(() => {}); await nationalAlerts(env, RSIGN).catch(() => {}) }
@@ -57,6 +58,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(modCron(env).catch(e => oops(env, 'modCron', e)))
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     ctx.waitUntil(healCron(env, { rerunFeed: () => hop('feed') }).catch(e => oops(env, 'healCron', e)))
+    ctx.waitUntil(wxPostCron(env).catch(e => oops(env, 'wxPostCron', e)))
     return new Response('ok')
   }
   if (!b || !b.job || !b.at || b.at - Date.now() > 3600e3) return new Response('bad', { status: 400 })

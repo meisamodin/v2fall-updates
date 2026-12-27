@@ -24,6 +24,7 @@ import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
 import { healReport } from '../lib/gheal.js';
+import { wxPostCmd } from '../lib/gwx.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
@@ -1015,6 +1016,9 @@ export async function onRequestPost(ctx) {
         await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: new URL(request.url).origin + '/adm?t=' + t }]] } })
         return new Response('ok')
       }
+      // /weather: Arvan Weather inside Telegram (a mini app in private chats, a link in groups)
+      if (qc === 'weather' || qc === 'hava' || qc === 'havashenasi') { const AWU = 'https://meisamodin.github.io/arvan-weather/'; await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌤️ Arvan Weather — هواشناسی دقیق از ترکیب ۷ مدل جهانی، هشدار رنگی، رادار و هوش مصنوعی هوا.\nرایگان؛ اندروید، ویندوز و داخل همین تلگرام.', reply_markup: { inline_keyboard: [[m.chat.type === 'private' ? { text: '🌤️ باز کردن هواشناسی', web_app: { url: AWU } } : { text: '🌤️ باز کردن هواشناسی', url: AWU }], [{ text: '📥 دانلود اپ', url: AWU }]] } }); return new Response('ok'); }
+      if (qc === 'wxpost' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await wxPostCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')) }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
