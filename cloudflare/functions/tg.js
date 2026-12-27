@@ -801,6 +801,7 @@ export async function onRequestPost(ctx) {
       const cm = gt.match(/^\/(\w+)(@\w+)?\s*(.*)$/s)
       if (cm && cm[2] && !/^@v2fallbot$/i.test(cm[2])) return new Response('ok') // another bot's command
       const cmd = cm ? cm[1].toLowerCase() : ''
+      if (cmd === 'v2map') { await v2mapCmd((m, b) => tg(env, m, b), gch, cm ? cm[3] || '' : '', gm.message_id); return new Response('ok') } // V2Fall map pictures (gv2map.js)
       const mentioned = /@v2fallbot/i.test(gt)
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
@@ -835,7 +836,6 @@ export async function onRequestPost(ctx) {
       { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
       { const fw = !cmd ? footWord(gt) : null; if (fw) { await footAnswer(env, gch, gm.message_id, fw); return new Response('ok') } // football: today, tables, a team (gfoot.js)
         if (cmd === 'goals') { await goalsCmd(env, gch, cm ? cm[3] || '' : '', gf.id ? await gIsAdmin(env, gch, gf.id) : false); return new Response('ok') } }
-      if (cmd === 'v2map') { await v2mapCmd((m, b) => tg(env, m, b), gch, cm ? cm[3] || '' : '', gm.message_id); return new Response('ok') } // V2Fall map pictures (gv2map.js)
       { const aw2 = !cmd ? alertWord(gt) : null; if (ALERT_CMDS.includes(cmd) || aw2) { if (await alertCmd(gctx, gm, aw2 ? aw2[0] : cmd, aw2 ? aw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // conversions, photo text/table/meme/QR, dictionary, quake, outage note, air, group price alert, panic, prayer times… (galert.js)
       { const nw = !cmd ? nextWord(gt) : ''; if (NEXT_CMDS.includes(cmd) || nw) { if (await nextCmd(gctx, gm, nw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // round 32 games (gnext.js)
       { const kw2 = !cmd ? workWord(gt) : null; if (WORK_CMDS.includes(cmd) || kw2) { if (await workCmd(gctx, gm, kw2 ? kw2[0] : cmd, kw2 ? kw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // best hours, appointments, my time, star of the week, cake, scams, internet poll (gwork.js)
@@ -1179,6 +1179,7 @@ export async function onRequestPost(ctx) {
       return new Response('ok');
     }
     const cmd = (text.match(/^\/([a-z]+)/i) || [])[1];
+    if (/^v2map$/i.test(cmd || '')) { const ar = (String(text).match(/^\/v2map(?:@\w+)?\s*(.*)$/is) || [])[1] || ''; await v2mapCmd((mm, b) => tg(env, mm, b), chat, ar, m && m.message_id); return new Response('ok') }
     { // a custom amount: "/donate 300", or a plain number right after the "custom amount" button
       const dn = String(text).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,،٬\s]/g, '');
       const dm = dn.match(/^\/donate(\d+)$/i) || (/^\d+$/.test(dn) && await kv.get('don:w:' + chat) ? [0, dn] : null);
