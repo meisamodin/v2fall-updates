@@ -423,10 +423,10 @@ export function panel(s, pre = 'gh:') {
   rows.push([3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, pre + 'w:' + n, s.warn.max === n ? 'success' : undefined)).concat(['mute', 'kick', 'ban'].map(a => B({ mute: '🔇', kick: '👢', ban: '⛔️' }[a], pre + 'wa:' + a, s.warn.act === a ? 'success' : undefined))))
   rows.push([B(on(s.nsfw) + ' 🔞 فیلتر مستهجن', pre + 't:nsfw'), B(on(s.unpinch) + ' 📢 پین کانال', pre + 't:unpinch')])
   rows.push([B(on(s.checks && s.checks.user) + ' 🪪 یوزرنیم اجباری', pre + 't:chku'), B(on(s.checks && s.checks.photo) + ' 🖼 عکس پروفایل اجباری', pre + 't:chkp')])
-  rows.push([B(on(s.foot) + ' ⚽ گزارش زنده‌ی فوتبال', pre + 't:foot'), B(on(s.poll) + ' 🎯 پیش‌بینی بازی روز', pre + 't:poll')])
+  rows.push([B(on(s.foot) + ' ⚽ فوتبال زنده', pre + 't:foot'), B(on(s.poll) + ' 🎯 پیش‌بینی روز', pre + 't:poll')])
   rows.push([B(on(s.quake) + ' 🌍 خبر زلزله', pre + 't:quake'), B(on(s.morning) + ' 🌅 گزارش صبح هوا', pre + 't:morning')])
   rows.push([B(on(s.wxalert) + ' ⚠️ هشدار خودکار هوا', pre + 't:wxalert')])
-  rows.push([B('📖 راهنمای دستورها', pre + 'help')])
+  rows.push([B('📖 راهنمای دستورها', pre + 'help'), B('✖️ بستن پنل', pre + 'close', 'danger')])
   return { text, rows }
 }
 
@@ -596,6 +596,7 @@ export async function ghCb(ctx, c) {
   }
   if (p[1] === 'rules') { const s = await ghGet(env, chat); await ans((s.rules || 'قانونی ثبت نشده.').slice(0, 190), true); return true }
   if (!(await isAdmin(env, chat, uid))) { await ans('فقط ادمین‌ها.', true); return true }
+  if (p[1] === 'close') { await ans('بسته شد'); await call(env, 'deleteMessage', { chat_id: here, message_id: c.message.message_id }); return true }
   if (p[1] === 'help') { await ans(); await say(env, here, HELP + '\n\n' + MOD_HELP); return true }
   if (p[1] === 'uw') { const n = await warnAdd(env, chat, +p[2], -1); await ans(`اخطار برداشته شد (${fa(n)})`); await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   if (p[1] === 'un') { const r = await act(env, chat, +p[3], p[2] === 'ban' ? 'unban' : 'unmute'); await ans(why(r) || (p[2] === 'ban' ? '✅ رفع بن شد' : '🔊 رفع سکوت شد'), !!why(r)); if (!why(r)) await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
