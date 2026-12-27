@@ -228,14 +228,16 @@ async function sendGroup(env, chat, L, caption) {
 }
 // hashtags on every post (owner, 27 Dec), so posts can be found by topic in Telegram search: up to three, from the
 // words of the post itself
-const TAGS = [[/فوتبال|لیگ برتر|پرسپولیس|استقلال|سپاهان|تراکتور|رئال|بارسا|لیورپول|منچستر|جام جهانی|گل زد/, 'فوتبال'], [/ورزش|والیبال|کشتی|المپیک|بسکتبال|تنیس|فوتسال/, 'ورزش'],
+const TAGS = [[/میوه|سبزی|گوشت|مرغ|تخم[‌ ]?مرغ|برنج|نان|لبنیات|شیر |روغن|قند|شکر|گرانی|ارزانی/, 'قیمت_کالا'], [/وایرال|فضای مجازی|ترند|کاربران شبکه/, 'فضای_مجازی'], [/اجاره|مسکن|خانه|آپارتمان|ملک/, 'مسکن'], [/حقوق|دستمزد|کارگر|بازنشسته|معلم/, 'معیشت'], [/قیمت|نرخ|گران|تومان/, 'قیمت'], [/فوتبال|لیگ برتر|پرسپولیس|استقلال|سپاهان|تراکتور|رئال|بارسا|لیورپول|منچستر|جام جهانی|گل زد/, 'فوتبال'], [/ورزش|والیبال|کشتی|المپیک|بسکتبال|تنیس|فوتسال/, 'ورزش'],
   [/دلار|یورو|نرخ ارز|بازار ارز/, 'قیمت_دلار'], [/طلا|سکه/, 'طلا_و_سکه'], [/بورس|شاخص کل/, 'بورس'], [/بیت ?کوین|تتر|کریپتو|ارز دیجیتال|اتریوم/, 'ارز_دیجیتال'],
   [/تورم|بودجه|مالیات|یارانه|حقوق|بانک مرکزی|اقتصاد/, 'اقتصاد'], [/هوش مصنوعی|ChatGPT|چت ?جی ?پی ?تی|جمنای/i, 'هوش_مصنوعی'], [/گوشی|آیفون|اندروید|سامسونگ|اپل|شیائومی|لپ ?تاپ/, 'فناوری'],
   [/اینترنت|فیلترینگ|فیلتر|VPN|فیلترشکن|استارلینک/i, 'اینترنت'], [/زلزله/, 'زلزله'], [/برف|باران|بارش|سیل|آلودگی هوا|گرد و خاک|دمای هوا|هواشناسی/, 'هواشناسی'],
   [/خودرو|ایران[‌ ]?خودرو|سایپا|بنزین/, 'خودرو'], [/فیلم|سریال|سینما/, 'سینما'], [/آهنگ|خواننده|موسیقی|کنسرت/, 'موسیقی'], [/گیم|پلی[‌ ]?استیشن|بازی ویدیویی|ایکس ?باکس/, 'گیم'],
   [/مجلس|دولت|رئیس[‌ ]?جمهور|وزیر|انتخابات|سخنگو/, 'سیاست'], [/آمریکا|اروپا|روسیه|چین|اسرائیل|اوکراین|ترکیه|عراق|افغانستان/, 'جهان'], [/مدرسه|دانشگاه|کنکور|دانشجو/, 'آموزش'], [/سلامت|بیماری|دارو|بیمارستان|واکسن/, 'سلامت']]
-function tagsFor(text) { const t = String(text || ''), out = []; for (const [re, tag] of TAGS) { if (out.length >= 3) break; if (re.test(t)) out.push('#' + tag) } if (!out.length) out.push('#خبر'); return out.join(' ') }
+function tagsFor(text) { const t = String(text || ''), out = []; for (const [re, tag] of TAGS) { if (out.length >= 3) break; if (re.test(t) && !out.includes('#' + tag)) out.push('#' + tag) } if (out.includes('#قیمت_کالا')) { const i = out.indexOf('#قیمت'); if (i >= 0) out.splice(i, 1) } if (!out.length) out.push('#خبر_روز'); if (out.length < 3 && !out.includes('#خبر_روز')) out.push('#خبر'); return out.slice(0, 3).join(' ') }
+const cleanBody = (t, c) => { let x = String(t || '').split('\n').filter(l => !/^\s*(⏳ ارسال خودکار نشد|📰 (<b>)?پست پیشنهادی|🖼 |🎬 |🔗 t\.me\/|📰 این پست را)/.test(l)).join('\n'); if (c && c.sign) for (const sl of String(c.sign).split('\n').map(z => z.trim()).filter(Boolean)) x = x.split('\n').filter(l => l.trim() !== sl).join('\n'); x = x.split('\n').filter(l => !/^\s*(#[^\s#]+\s*)+$/.test(l)).join('\n'); return x.replace(/\n{3,}/g, '\n\n').trim() }
 async function publish(env, c, text, ph) {
+  text = cleanBody(text, c)
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
   if (c.tags !== false && !/(^|\s)#[^\s#]+\s*$/.test(text.trim())) text = text.trimEnd() + '\n\n' + tagsFor(text)
   const body = text + (c.sign ? '\n\n' + c.sign : ''), cap = body.length <= 1024
