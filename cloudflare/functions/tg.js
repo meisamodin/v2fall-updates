@@ -179,6 +179,9 @@ async function isMember(env, id) {
   const st = r.result && r.result.status;
   return st === 'member' || st === 'administrator' || st === 'creator' || (st === 'restricted' && r.result.is_member);
 }
+// where one-time login links must point: the machine that stored the key (on our own server updates reach the code
+// under the old address, so the request's own origin is not enough)
+const selfOrigin = request => (globalThis.process && process.env && process.env.BOT_ROOT) ? 'https://' + (process.env.BOT_PUBLIC || 'bot.v2fall.com') : new URL(request.url).origin
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try { return await r.json(); } catch (e) { return {}; }
@@ -1051,7 +1054,7 @@ export async function onRequestPost(ctx) {
       if (qc === 'web' && (String(m.from.id) === admin || webHelp) && m.chat.type === 'private') { // one-time login link for the web panel (functions/adm)
         const t = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
         await kv.put('adm:t:' + t, JSON.stringify({ uid: String(m.from.id), role: webHelp ? 'help' : 'owner' }), { expirationTtl: 600 })
-        await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: new URL(request.url).origin + '/adm?t=' + t }]] } })
+        await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: selfOrigin(request) + '/adm?t=' + t }]] } })
         return new Response('ok')
       }
       // /weather: Arvan Weather inside Telegram (a mini app in private chats, a link in groups)
@@ -1162,7 +1165,7 @@ export async function onRequestPost(ctx) {
       if (/^\/stats\b/.test(text)) {
         const k = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
         await kv.put('st:k:' + k, '1', { expirationTtl: 600 });
-        await say(env, chat, '📊 لینک ورود به صفحهٔ آمار (یک‌بارمصرف، ۱۰ دقیقه اعتبار؛ برای کسی نفرستید):', [[['📊', 'باز کردن آمار', 'url:' + new URL(request.url).origin + '/stats?k=' + k, 'primary']]]); return new Response('ok');
+        await say(env, chat, '📊 لینک ورود به صفحهٔ آمار (یک‌بارمصرف، ۱۰ دقیقه اعتبار؛ برای کسی نفرستید):', [[['📊', 'باز کردن آمار', 'url:' + selfOrigin(request) + '/stats?k=' + k, 'primary']]]); return new Response('ok');
       }
       // /rvdel <id>: take an approved review down
       { const dm = text.match(/^\/rvdel\s+([a-z0-9]{8})/); if (dm) { const l = await rvList(kv), n = l.length, r = l.filter(x => x.id !== dm[1]); await rvSave(kv, r); await say(env, chat, n > r.length ? '🗑 برداشته شد.' : 'پیدا نشد.'); return new Response('ok'); } }
