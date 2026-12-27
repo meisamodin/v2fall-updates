@@ -96,8 +96,8 @@ jobs:
           print('D1 kept', len(out), 'statements of', len(re.split(r';\n', s)))
           PY
           # KV: every key with its value (bulk reads of 100)
-          KV=$(curl -sS -H "$H" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="v2fall-codes") | .id' | head -1)
-          : > keys.txt; C=""; while :; do R=$(curl -sS -H "$H" "$A/storage/kv/namespaces/$KV/keys?limit=1000${C:+&cursor=$C}"); echo "$R" | jq -c '.result[] | {k: .name, exp: .expiration}' >> keys.txt; C=$(echo "$R" | jq -r '.result_info.cursor // empty'); [ -z "$C" ] && break; done
+          R=$(curl -sS -H "$H" "$A/storage/kv/namespaces?per_page=100"); KV=$(echo "$R" | jq -r '.result[]? | select(.title=="v2fall-codes") | .id' | head -1); echo "KV namespace: ${KV:-not found $(echo "$R" | jq -c .errors)}"
+          : > keys.txt; C=""; while :; do R=$(curl -sS -H "$H" "$A/storage/kv/namespaces/$KV/keys?limit=1000${C:+&cursor=$C}"); echo "$R" | jq -e .success >/dev/null || { echo "KV list: $(echo "$R" | jq -c .errors)"; break; }; echo "$R" | jq -c '.result[]? | {k: .name, exp: .expiration}' >> keys.txt; C=$(echo "$R" | jq -r '.result_info.cursor // empty'); [ -z "$C" ] && break; done
           echo "KV keys: $(wc -l < keys.txt)"
           python3 - <<'PY'
           import json, os, urllib.request
