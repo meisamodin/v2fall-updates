@@ -372,6 +372,7 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   if (+chat < 0) statAdd(env, chat, { q: 1, g: gs[0] && gs[0].s, op: STUCK.test(q) ? opQ || 0 : 0, miss: about && !gs.length && !faq.length && !log && !seen ? q : '' }).catch(() => {})
   const rows = about && !deep ? answerButtons(gs, opQ || person.op) : []
   if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
+  if (WXP.has(String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' '))) rows.push([['🌤️', 'اپ رایگان Arvan Weather', 'url:https://meisamodin.github.io/arvan-weather/']])
   if (+chat < 0) rows.push(fbRow())
   const videos = vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) ? vq.slice(0, 2) : []
   // the offline brain: when every AI is down the bot still answers from what it knows — an admin's earlier answer to a
@@ -1224,7 +1225,7 @@ function wxText(place, w) {
   const r1 = v => v == null ? '?' : Math.round(v), days = d.time || []
   const nowT = WXM.map(([m]) => pick('temperature_2m', m)).filter(v => v != null), avgT = nowT.length ? nowT.reduce((a, b) => a + b, 0) / nowT.length : null
   const wc = WXM.map(([m]) => pick('weather_code', m)).find(v => v != null)
-  const L = [`WEATHER DATA from Arvan Weather (weighted blend of ${WXM.length} global models: ${WXM.map(x => x[1]).join(', ')}) for ${place}. Answer in the user's language with emoji and full detail: now, then each day asked about (or the next 3 days) with high/low, rain or snow with amounts, wind and gusts, air quality or dust, anything to watch out for, and how sure the models are — 8 to 15 lines; a chart picture is sent with your answer. Say it comes from Arvan Weather's model blend; when models disagree, say how sure the forecast is. If the person wants more (radar, hourly, AI ask, alerts) mention the free Arvan Weather app: meisamodin.github.io/arvan-weather`,
+  const L = [`WEATHER DATA from Arvan Weather (weighted blend of ${WXM.length} global models: ${WXM.map(x => x[1]).join(', ')}) for ${place}. Answer in the user's language with emoji and full detail: now, then each day asked about (or the next 3 days) with high/low, rain or snow with amounts, wind and gusts, air quality or dust, anything to watch out for, and how sure the models are — 8 to 15 lines; a chart picture is sent with your answer. Say it comes from Arvan Weather's model blend; when models disagree, say how sure the forecast is. End with at most one short line that the free Arvan Weather app (the button under this message) has hourly forecasts, radar and alerts — never write its web address`,
     `NOW: ${r1(avgT)}°C (feels ${r1(pick('apparent_temperature', WXM[0][0]))}°C), ${WX[wc] || ''}, humidity ${r1(pick('relative_humidity_2m', WXM[0][0]))}%, wind ${r1(pick('wind_speed_10m', WXM[0][0]))} km/h, gusts ${r1(pick('wind_gusts_10m', WXM[0][0]))} km/h`]
   if (w.aq && w.aq.us_aqi != null) L.push(`AIR QUALITY: US AQI ${r1(w.aq.us_aqi)}, PM2.5 ${r1(w.aq.pm2_5)}, PM10 ${r1(w.aq.pm10)}, dust ${r1(w.aq.dust)} µg/m³`)
   days.forEach((t, i) => {
