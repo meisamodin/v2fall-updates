@@ -114,7 +114,15 @@ export async function goalsCmd(env, chat, arg, isAdm) {
   if (!key) return call(env, 'sendMessage', { chat_id: chat, text: 'تیم یا لیگ را نشناختم؛ مثلاً: /goals on پرسپولیس یا /goals on لیگ ایران یا /goals on همه' })
   const l = on ? [...new Set([...cur, key])].slice(0, 8) : cur.filter(x => x !== key)
   await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(l.length ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat)))
+  try { const g = JSON.parse(await env.CODES.get('gh:' + chat) || '{}'); g.foot = l.length > 0; await env.CODES.put('gh:' + chat, JSON.stringify(g)) } catch (e) {}
   return call(env, 'sendMessage', { chat_id: chat, text: on ? `✅ از این به بعد شروع، گل‌ها، کارت قرمز و نتیجه‌ی ${label(key)} همین‌جا می‌آید (بدون کلیپ).` : `↩️ پخش زنده‌ی ${label(key)} خاموش شد.` })
+}
+// the panel's switch (/panel → ⚽): all the big games on or off; returns the new state
+export async function footToggle(env, chat) {
+  const fs = FS(env), k = 'goals:' + chat, cur = JSON.parse(await fs.get(k) || '[]'), on = !cur.length
+  const l = on ? ['L:big'] : []
+  await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(on ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat)))
+  return on
 }
 // every minute: the scoreboards of what groups follow, and what happened since the last look
 export async function goalsCron(env) {
