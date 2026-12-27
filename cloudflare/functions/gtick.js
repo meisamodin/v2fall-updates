@@ -46,7 +46,8 @@ export async function onRequestPost(ctx) {
   const hop = kind => fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify({ cron: kind }) }).catch(e => oops(env, 'cron hop ' + kind, e))
   if (b && b.cron === 'feed') { ctx.waitUntil(track(env, 'feedCron', () => feedCron(env)).catch(e => oops(env, 'feedCron', e))); return new Response('ok') }
   if (b && b.cron === 'more') {
-    for (const [n, f] of [['watchCron', watchCron], ['smartCron', smartCron], ['plusCron', plusCron], ['workCron', workCron], ['alert2Cron', alert2Cron], ['bizCron', bizCron], ['n3Cron', n3Cron], ['radarSubCron', radarSubCron], ['fixCron', fixCron], ['mornCron', mornCron], ['nightCron', e => nightCron(e, RSIGN)], ['radarAlertCron', radarAlertCron], ['n4Cron', n4Cron]]) ctx.waitUntil(track(env, n, () => f(env)).catch(e => oops(env, n, e)))
+    for (const [n, f] of [['smartCron', smartCron], ['fixCron', fixCron]]) ctx.waitUntil(track(env, n, () => f(env)).catch(e => oops(env, n, e)))
+    ctx.waitUntil(hop('more2'))
     return new Response('ok')
   }
   if (b && b.cron) { // every 5 minutes from GitHub Actions (bot-cron.yml) or the bot's own traffic (tg.js selfTick): scheduled messages, giveaways, birthdays
