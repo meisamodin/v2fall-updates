@@ -1,0 +1,24 @@
+name: stats-debug
+# where did the /stats password go? Lists the D1 databases (name, created, size) and, for each, which meta keys exist
+# and how many rows the main tables have. Never prints a value.
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - run: |
+          A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          q() { curl -sS -X POST -H "$H" -H 'content-type: application/json' "$A/d1/database/$1/query" --data "$(jq -cn --arg s "$2" '{sql:$s}')" | jq -c '[.success, (.result[0].results // .errors)]' | cut -c1-1500; }
+          curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[]? | [.uuid, .name, .created_at, (.file_size|tostring), (.num_tables|tostring)] | @tsv' > dbs.txt
+          cut -f2- dbs.txt
+          while IFS=$'\t' read id name rest; do
+            echo "== $name ($rest)"
+            q "$id" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+            q "$id" "SELECT k, length(v) AS len FROM meta ORDER BY k"
+          done < dbs.txt
+          echo "== Pages binding"
+          P=$(curl -sS -H "$H" "$A/pages/projects/multiap-files" | jq -c '.result.deployment_configs.production.d1_databases')
+          echo "$P"
