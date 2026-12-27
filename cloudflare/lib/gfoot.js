@@ -154,7 +154,7 @@ export async function footToggle(env, chat) {
 // the match's extras and numbers (ESPN's match summary): woodwork, missed or saved penalties, VAR; corners, offsides…
 async function summary(lg, id) {
   const j = await jget(API + lg + '/summary?event=' + id, 45); if (!j) return null
-  const ke = (j.keyEvents || []).map(e => ({ id: e.id, t: String(e.type && (e.type.text || e.type.type) || ''), tx: String(e.text || e.shortText || ''), min: e.clock && e.clock.displayValue || '', team: e.team && e.team.displayName || '', who: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[0] || '' }))
+  const ke = (j.keyEvents || []).map(e => ({ id: e.id, t: String(e.type && (e.type.text || e.type.type) || ''), tx: String(e.text || e.shortText || ''), min: e.clock && e.clock.displayValue || '', team: e.team && e.team.displayName || '', who: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[0] || '', who2: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[1] || '' }))
   const st = {}; for (const t of (j.boxscore && j.boxscore.teams) || []) { const o = {}; for (const x of t.statistics || []) o[x.name] = x.displayValue; st[t.homeAway || (Object.keys(st).length ? 'away' : 'home')] = o }
   return { ke, st }
 }
@@ -183,6 +183,7 @@ function f11Match(b, id) {
         if (/^(goal|penaltyGoal|ownGoal)$/.test(ic)) { const ast = names[i + 1] && names[i + 1][0] === 'assist' ? names[i + 1][1] : ''; evs.push({ k: 'g:' + tm + ':' + who, goal: true, own: ic === 'ownGoal', pen: ic === 'penaltyGoal', min: tm, by: who, as: ast, home: side === 'h' }); if (sr && +sr[1] + +sr[2] >= hs + as) { hs = +sr[1]; as = +sr[2] } }
         else if (/red/i.test(ic)) evs.push({ k: 'r:' + tm + ':' + who, red: true, min: tm, by: who, home: side === 'h' })
         else if (/yellow/i.test(ic)) evs.push({ k: 'y:' + tm + ':' + who, yellow: true, min: tm, by: who, home: side === 'h' })
+        else if (ic === 'subOn') { const o = names[i + 1] && names[i + 1][0] === 'subOff' ? names[i + 1][1] : ''; evs.push({ k: 'u:' + tm + ':' + who, sub: true, min: tm, by: who, out: o, home: side === 'h' }) }
         else if (/missed|penaltyMiss|woodwork|post/i.test(ic)) evs.push({ k: 'x:' + tm + ':' + who + ic, xtra: /post|woodwork/i.test(ic) ? '🪵 <b>توپ به تیرک خورد!</b>' : '🧤 <b>پنالتی از دست رفت!</b>', min: tm, by: who, home: side === 'h' })
       }
     }
@@ -222,7 +223,8 @@ export async function goalsCron(env) {
     // the extras and numbers, only for games being played or just ended (one read each)
     const S = !String(m.id).startsWith('f11:') && (m.state === 'in' || (m.done && old && !old.done)) ? await summary(m.lg, m.id).catch(() => null) : null
     const xk = S ? S.ke.filter(e => XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
-    const all = [...m.evs, ...xk]
+    const subs2 = S ? S.ke.filter(e => /substitut/i.test(e.t)).map(e => ({ k: 'u:' + e.id, sub: true, min: e.min, by: e.who, out: e.who2, team: e.team })) : []
+    const all = [...m.evs, ...xk, ...subs2]
     // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too
     { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
       if (gh + ga >= (+m.hs || 0) + (+m.as || 0) && (gh > (+m.hs || 0) || ga > (+m.as || 0))) { m.hs = gh; m.as = ga } }
@@ -241,13 +243,14 @@ export async function goalsCron(env) {
         if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}`)
         else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
         else if (e.yellow) posts.push(`🟨 کارت زرد: ${esc(e.by || '')}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}`)
+        else if (e.sub) posts.push(`🔄 تعویض${side}: ${e.by ? '⬆️ ' + esc(e.by) : ''}${e.out ? '  ⬇️ ' + esc(e.out) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}`)
         else if (e.xtra) posts.push(`${e.xtra}${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
       }
       if (now.half && !old.half) posts.push(`⏸ <b>پایان نیمه‌ی اول</b>\n${sc}${S ? statLines(S.st, m) : ''}`)
       if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
-    for (const text of posts.slice(0, 6)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^🟨/.test(text) })
+    for (const text of posts.slice(0, 8)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text) })
   }
 }
 
