@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { omHandle, omStats } from './om.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
 const ROOT = process.env.BOT_ROOT || '/opt/v2fall-bot/app/cloudflare'
@@ -110,7 +111,10 @@ const MW = fs.existsSync(path.join(FN, '_middleware.js')) ? path.join(FN, '_midd
 
 const pending = new Set()
 async function handle(request) {
-  const u = new URL(request.url), r = routes.find(x => x.re.test(u.pathname))
+  const u0 = new URL(request.url)
+  if (u0.pathname === '/om' || u0.pathname === '/aw/om') return omHandle(request) // Open-Meteo shared cache for the app (om.mjs)
+  if (u0.pathname === '/om/stats') return new Response(JSON.stringify(omStats()), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+  const u = u0, r = routes.find(x => x.re.test(u.pathname))
   if (!r) return new Response('not found', { status: 404 })
   const mm = r.re.exec(u.pathname), params = {}; r.names.forEach(([n, all], i) => { params[n] = all ? (mm[i + 1] || '').split('/').filter(Boolean) : decodeURIComponent(mm[i + 1]) })
   const mod = await load(r.file), M = request.method[0] + request.method.slice(1).toLowerCase()
