@@ -153,3 +153,49 @@ export async function goalsCron(env) {
     for (const text of posts.slice(0, 4)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true })
   }
 }
+
+// ---- football groups (owner, 27 Dec): with live posts on, a group also gets at 11:00 Tehran the day's big games and,
+// if a group turned it on, a prediction poll on the biggest game of the day ----
+const BIGT = ['Persepolis', 'Esteghlal', 'Sepahan', 'Tractor', 'Real Madrid', 'Barcelona', 'Manchester United', 'Manchester City', 'Liverpool', 'Arsenal', 'Chelsea', 'Bayern Munich', 'Paris Saint-Germain', 'Juventus', 'Internazionale', 'AC Milan']
+const weight = m => (BIGT.some(t => same(m.h, t)) ? 3 : TEAMS.some(t => same(m.h, t[1])) ? 1 : 0) + (BIGT.some(t => same(m.a, t)) ? 3 : TEAMS.some(t => same(m.a, t[1])) ? 1 : 0) + (m.lg === 'irn.1' ? 2 : /champions/.test(m.lg) ? 2 : 0)
+export async function pollToggle(env, chat) {
+  const fs = FS(env), L = JSON.parse(await fs.get('goals:polls') || '[]'), on = !L.includes(chat)
+  await fs.put('goals:polls', JSON.stringify(on ? [...L, chat] : L.filter(x => x !== chat))); return on
+}
+export async function footDailyCron(env) {
+  const fs = FS(env), open = JSON.parse(await fs.get('goals:autopred') || '[]')
+  // the automatic prediction game (the same as /predict) closes itself with the real score when the game ends
+  if (open.length && new Date().getUTCMinutes() % 2 === 0) {
+    const { predEnd } = await import('./gnext9.js'), left = []
+    for (const p of open) {
+      const m = (await board(p.lg, new Date(p.t), new Date(p.t + 864e5))).find(x => x.id === p.id)
+      if (m && m.done) await call(env, 'sendMessage', { chat_id: p.c, text: '⚽️ بازی تمام شد — نتیجه‌ی پیش‌بینی‌ها:\n\n' + await predEnd(env, p.c, `/result ${m.hs ?? 0}-${m.as ?? 0}`) })
+      else if (Date.now() - p.t < 864e5) left.push(p)
+    }
+    if (left.length !== open.length) await fs.put('goals:autopred', JSON.stringify(left))
+  }
+  const t = new Date(Date.now() + 3.5 * 36e5); if (t.getUTCHours() !== 11) return
+  const day = t.toISOString().slice(0, 10); if ((await fs.get('goals:daily')) === day) return
+  const chats = []; for (const c of JSON.parse(await fs.get('goals:chats') || '[]')) if (JSON.parse(await fs.get('goals:' + c) || '[]').includes('L:big')) chats.push(c)
+  const polls = JSON.parse(await fs.get('goals:polls') || '[]')
+  if (!chats.length && !polls.length) return
+  await fs.put('goals:daily', day)
+  const end = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), 23, 59) - 3.5 * 36e5)
+  const ms = (await Promise.all(BIG.map(l => board(l, new Date(), new Date(Date.now() + 864e5))))).flat().filter(m => m.state === 'pre' && new Date(m.t) <= end && new Date(m.t) > Date.now())
+  const uniq = [...new Map(ms.map(m => [m.id, m])).values()]
+  if (!uniq.length) return
+  const by = {}; for (const m of uniq.sort((a, b) => weight(b) - weight(a) || new Date(a.t) - new Date(b.t)).slice(0, 14)) (by[m.lg] = by[m.lg] || []).push(m)
+  const text = `📅 <b>بازی‌های مهم امروز</b> (ساعت‌ها به وقت تهران)\n\n${BIG.filter(l => by[l]).map(l => `🏆 <b>${LN[l] || l}</b>\n${by[l].sort((a, b) => new Date(a.t) - new Date(b.t)).map(m => `🕒 ${fa(teh(m.t).toISOString().slice(11, 16))} ${esc(nm(m.h))} - ${esc(nm(m.a))}`).join('\n')}`).join('\n\n')}\n\n⚽ گل‌ها و نتیجه‌ها همین‌جا زنده اعلام می‌شوند.`
+  for (const c of chats) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true })
+  const top = uniq.sort((a, b) => weight(b) - weight(a))[0]
+  if (top && weight(top) >= 3 && polls.length) {
+    const { predNew } = await import('./gnext9.js')
+    for (const c of polls) {
+      if (await env.CODES.get('pred:' + c)) continue // a game someone opened by hand stays as it is
+      const msg = await predNew(env, c, `/predict ${nm(top.h)} - ${nm(top.a)}`)
+      await call(env, 'sendMessage', { chat_id: c, text: `🎯 بازی روز (ساعت ${fa(teh(top.t).toISOString().slice(11, 16))})\n` + msg.replace(/بعد از بازی ادمین می‌زند: \/result ۲-۱/, 'بعد از سوت پایان، ربات خودش نتیجه و برنده‌ها را اعلام می‌کند.') })
+      open.push({ c, id: top.id, lg: top.lg, t: new Date(top.t).getTime() })
+    }
+    await fs.put('goals:autopred', JSON.stringify(open))
+  }
+}

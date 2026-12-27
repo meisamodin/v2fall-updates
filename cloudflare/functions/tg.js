@@ -13,6 +13,7 @@ import { priceAsk, priceCard, diagnoseReport } from '../lib/groupbot.js';
 import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
+import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
 import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake, mornWord, mornSet } from '../lib/gnext9.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
@@ -414,6 +415,22 @@ export async function onRequestPost(ctx) {
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
   ctx.waitUntil(selfTick(ctx).catch(() => {})) // the 5-minute timers also run from the bot's own traffic (GitHub's cron is often late)
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
+  { // the owner's silence switch (ghush.js): checked before anything else, so a silenced group gets nothing at all
+    const hm = u.message || u.edited_message, hc = hm ? hm.chat : u.callback_query && u.callback_query.message && u.callback_query.message.chat
+    const hf = hm ? hm.from : u.callback_query && u.callback_query.from
+    const hw = hm && hf && String(hf.id) === admin ? hushWord(hm.text) : null
+    if (hw) {
+      const grp = /group/.test(hc.type || '')
+      const out = await hushDo(env, tg, hw, grp ? hc.id : '', grp ? hc.title : '')
+      await tg(env, 'sendMessage', { chat_id: admin, text: out })
+      if (grp) await tg(env, 'deleteMessage', { chat_id: hc.id, message_id: hm.message_id }).catch(() => null)
+      return new Response('ok')
+    }
+    if (hc && /group|channel/.test(hc.type || '') && await isHushed(kv, hc.id)) {
+      if (u.callback_query) await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id }).catch(() => null)
+      return new Response('ok')
+    }
+  }
   const gctx = { env, tg, isAdmin: gIsAdmin, waitUntil: p => ctx.waitUntil(p), host: new URL(request.url).hostname }; // games (games.js)
   if (u.business_connection || u.business_message || u.edited_business_message || u.deleted_business_messages) { await business(gctx, u).catch(e => console.log('biz', e && e.stack)); return new Response('ok'); } // Telegram Business away replies (gmore.js)
   if (u.callback_query && !u.callback_query.message && await inlineGameCb(env, u.callback_query).catch(() => false)) return new Response('ok'); // games played in inline messages (ginline.js)

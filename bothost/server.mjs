@@ -134,10 +134,17 @@ async function handle(request) {
 // a call the code makes to its own bot routes on Cloudflare comes here instead
 const SELF_HOSTS = new Set(['dl.v2fall.com', 'multiap-files.pages.dev', 'dl.multiapvps.org', ...(process.env.SELF_HOSTS || '').split(',').filter(Boolean)])
 const SELF_PATHS = /^\/(tg|gtick)(\/|$)/
+let HUSH = { at: 0, set: new Set() }
+const hushed = () => { if (Date.now() - HUSH.at > 15000) { HUSH.at = Date.now(); try { const r = prep('SELECT v FROM _kv WHERE k = ?').get('hush:chats'); const ids = r ? Object.keys(JSON.parse(String(r.v))) : []; HUSH.set = new Set(ids) } catch (e) {} } return HUSH.set }
 const realFetch = globalThis.fetch
 globalThis.fetch = async (input, init) => {
   const req = input instanceof Request ? input : null, url = new URL(req ? req.url : String(input))
   if (SELF_HOSTS.has(url.hostname) && SELF_PATHS.test(url.pathname)) return handle(new Request(req || url.href, req ? init : Object.assign({ duplex: 'half' }, init)))
+  // the owner's silence switch (lib/ghush.js): nothing the bot sends — answers, scheduled posts, polls — reaches a silenced group
+  if (url.hostname === 'api.telegram.org' && /\/(send\w+|copyMessages?|forwardMessages?)$/.test(url.pathname) && !req) {
+    const b = init && init.body, chat = typeof b === 'string' ? (() => { try { return JSON.parse(b).chat_id } catch (e) { return null } })() : b && typeof b.get === 'function' ? b.get('chat_id') : url.searchParams.get('chat_id')
+    if (chat != null && hushed().has(String(chat))) return new Response(JSON.stringify({ ok: true, result: { message_id: 0, chat: { id: chat } }, hushed: true }), { headers: { 'content-type': 'application/json' } })
+  }
   return realFetch(input, init)
 }
 Object.defineProperty(Request.prototype, 'cf', { get() { return {} }, configurable: true })

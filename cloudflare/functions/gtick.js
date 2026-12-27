@@ -31,7 +31,8 @@ import { weekCron, hoursLearn } from '../lib/gweek.js'
 import { earsCron } from '../lib/gears.js'
 import { backupCron, usageCron } from '../lib/gstrong.js'
 import { pxCron } from '../lib/galert.js'
-import { goalsCron } from '../lib/gfoot.js'
+import { goalsCron, footDailyCron } from '../lib/gfoot.js'
+import { quakeCron, morningCron, wxAlertCron } from '../lib/gwxg.js'
 // the radar's channel posts every minute from the ticker too (before: only when reports came in), each with its own lock
 const RSIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
 async function radarAlertCron(env) { await quickAlerts(env, RSIGN).catch(() => {}); await alertCheck(env).catch(() => {}); await minorAlerts(env, RSIGN).catch(() => {}); await nationalAlerts(env, RSIGN).catch(() => {}) }
@@ -82,6 +83,10 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(track(env, 'pxCron', () => pxCron(env)).catch(e => oops(env, 'pxCron', e)))
     ctx.waitUntil(track(env, 'goalsCron', () => goalsCron(env)).catch(e => oops(env, 'goalsCron', e)))
     ctx.waitUntil(track(env, 'hoursLearn', () => hoursLearn(env)).catch(e => oops(env, 'hoursLearn', e)))
+    ctx.waitUntil(track(env, 'footDailyCron', () => footDailyCron(env)).catch(e => oops(env, 'footDailyCron', e)))
+    if (new Date().getUTCMinutes() % 3 === 0) ctx.waitUntil(track(env, 'quakeCron', () => quakeCron(env)).catch(e => oops(env, 'quakeCron', e)))
+    ctx.waitUntil(track(env, 'morningCron', () => morningCron(env)).catch(e => oops(env, 'morningCron', e)))
+    ctx.waitUntil(track(env, 'wxAlertCron', () => wxAlertCron(env)).catch(e => oops(env, 'wxAlertCron', e)))
     ctx.waitUntil(track(env, 'wxPostCron', () => wxPostCron(env)).catch(e => oops(env, 'wxPostCron', e)))
     return new Response('ok')
   }
