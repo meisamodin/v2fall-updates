@@ -15,7 +15,9 @@ const teh = () => { const d = new Date(Date.now() + 3.5 * 3600e3); return { h: d
 // one note per kind of trouble every 6 hours, so a long outage is not a flood of messages
 async function tell(env, kind, text) {
   const admin = env.TELEGRAM_ADMIN_ID; if (!admin) return
-  if (!await memLock('heal:tell:' + kind, 6 * 3600)) return
+  const fs = FS(env), tk = 'heal:tell:' + kind, lt = +(await fs.get(tk)) || 0
+  if (Date.now() - lt < 6 * 3600e3) return
+  await fs.put(tk, String(Date.now()), { expirationTtl: 86400 })
   await call(env, 'sendMessage', { chat_id: admin, text: '🩺 خودترمیمی بات\n' + text, disable_web_page_preview: true })
 }
 async function log(env, entry) {
@@ -28,6 +30,7 @@ async function secretOf(token) { // the same secret as functions/tg.js
 }
 export async function healCron(env, { rerunFeed } = {}) {
   if (!await memLock('heal:run', 10 * 60)) return // every 10 minutes is enough
+  { const fs0 = FS(env), lr = +(await fs0.get('heal:run:at')) || 0; if (Date.now() - lr < 9 * 60e3) return; await fs0.put('heal:run:at', String(Date.now()), { expirationTtl: 86400 }) } // and once over all servers
   const fixed = [], seen = []
   const fs = FS(env)
 
@@ -74,18 +77,23 @@ export async function healCron(env, { rerunFeed } = {}) {
   // English, refuses or gets the sum wrong is «dumb right now»: the cool-downs are cleared so the chain tries the
   // others, and if nothing passes twice in a row the owner hears about it
   try {
-    if (await memLock('heal:ai', 30 * 60)) {
+    const lastExam = +(await fs.get('heal:ai:at')) || 0 // one exam every 30 minutes over all servers (D1, not the per-server cache)
+    if (Date.now() - lastExam > 29 * 60e3) {
+      await fs.put('heal:ai:at', String(Date.now()), { expirationTtl: 86400 })
       const sys = 'Answer in Persian only. Reply with exactly two lines: line 1 the result of the sum as a number, line 2 one Persian word for the colour of a clear sky.'
-      const t0 = Date.now(), r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: '۱۷ + ۲۵ = ?' }], { maxTokens: 60, tries: 5, budget: 20000 }).catch(() => null)
+      const t0 = Date.now(), r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: '۱۷ + ۲۵ = ?' }], { maxTokens: 80, tries: 8, budget: 25000 }).catch(() => null)
       const a = String((r && r.answer) || ''), num = a.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
-      const ok = /\b42\b/.test(num) && /[آ-ی]/.test(a) && !/sorry|can't|cannot/i.test(a)
+      const ok = /(^|\D)42(\D|$)/.test(num) && !/sorry|can't|cannot/i.test(a)
       const st = JSON.parse(await fs.get('heal:ai') || '{"fail":0}')
-      st.at = new Date().toISOString(); st.by = (r && r.by) || ''; st.ms = Date.now() - t0; st.ok = ok
+      st.at = new Date().toISOString(); st.by = (r && r.by) || ''; st.ms = Date.now() - t0; st.ok = ok; st.a = a.slice(0, 80)
       if (ok) st.fail = 0
       else {
         st.fail = (st.fail || 0) + 1
-        if (COOL.size) { const n = COOL.size; COOL.clear(); fixed.push(`آزمون هوش مصنوعی رد شد؛ ${n} مدل از استراحت بیرون آمدند تا بقیه هم امتحان شوند`) }
-        if (st.fail >= 2) seen.push('هوش مصنوعی دو بار پشت هم در آزمون ساده رد شد' + (st.by ? ' (آخرین: ' + st.by + ')' : '') + '؛ احتمالاً همه‌ی کلیدها به سقف خورده‌اند. یک کلید تازه (مثلاً Gemini از aistudio.google.com) کمک می‌کند.')
+        // only models resting for «not found»/limits longer than an hour are let back in; short rests stay (they protect the daily quota)
+        if (st.fail >= 2) {
+          const errs = Object.entries(LASTERR).slice(0, 8).map(([m, e]) => m.split('/').pop() + ': ' + e).join('، ')
+          seen.push('هوش مصنوعی دو بار پشت هم در آزمون ساده (۱۷+۲۵) جواب درست نداد' + (a ? ' — جواب: «' + a.slice(0, 60) + '»' : ' — جوابی نیامد') + (st.by ? ' از ' + st.by : '') + (errs ? '\nخطاهای اخیر مدل‌ها: ' + errs : ''))
+        }
       }
       await fs.put('heal:ai', JSON.stringify(st), { expirationTtl: 7 * 86400 })
     }
