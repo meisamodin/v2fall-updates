@@ -49,9 +49,26 @@ export async function footballFor(q) {
   return out.join('\n').slice(0, 3500)
 }
 async function iranNews() { try { const p = await readChannel('varzesh3'); return p.slice(-8).reverse().map(x => '• ' + String(x.text).replace(/\s+/g, ' ').slice(0, 220)).join('\n') } catch (e) { return '' } }
+// ESPN has no table for Iran's league: Wikipedia's current-season article has it (the Sports table module's numbers,
+// kept up to date by editors after each round); the order there is the standing
+export async function iranTable() {
+  const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, season = `${y}–${String(y + 1).slice(2)}`
+  for (const page of [`${season} Persian Gulf Pro League`, `Template:${season} Persian Gulf Pro League table`]) {
+    const j = await jget('https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=wikitext&formatversion=2&origin=*&page=' + encodeURIComponent(page), 1800)
+    const w = j && j.parse && j.parse.wikitext; if (!w || !/win_[A-Z]{2,4}\s*=/.test(w)) continue
+    const order = ((/\|\s*team_order\s*=\s*([^|}]+)/.exec(w) || [])[1] || '').split(',').map(x => x.trim()).filter(Boolean)
+    const v = (k, c) => +((new RegExp('\\|\\s*' + k + '_' + c + '\\s*=\\s*(-?\\d+)').exec(w) || [])[1] || 0)
+    const name = c => { const m = new RegExp('\\|\\s*name_' + c + '\\s*=\\s*\\[\\[(?:[^\\]|]*\\|)?([^\\]]+)\\]\\]').exec(w); return m ? m[1].trim() : c }
+    const rows = order.map(c => ({ c, n: name(c), w: v('win', c), d: v('draw', c), l: v('loss', c), gf: v('gf', c), ga: v('ga', c), adj: v('adjust_points', c) }))
+      .map(r => ({ ...r, p: r.w * 3 + r.d + r.adj, g: r.w + r.d + r.l }))
+    if (rows.length < 8) continue
+    return rows.slice(0, 16).map((r, i) => `${fa(i + 1)}. ${esc(nm(r.n))} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(r.gf - r.ga)})`).join('\n') + `\n<i>منبع: ویکی‌پدیا، فصل ${fa(season.replace('–', '-'))}</i>`
+  }
+  return ''
+}
 async function table(lg) {
   const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
-  if (!ents || !ents.length) return ''
+  if (!ents || !ents.length) return lg === 'irn.1' ? iranTable() : ''
   const st = (e, k) => { const s = (e.stats || []).find(x => x.name === k || x.abbreviation === k); return s ? s.value ?? s.displayValue : '' }
   return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).slice(0, 12).map((e, i) => `${fa(st(e, 'rank') || i + 1)}. ${esc(nm(e.team.displayName))} — <b>${fa(st(e, 'points'))}</b> امتیاز (${fa(st(e, 'gamesPlayed'))} بازی، تفاضل ${fa(st(e, 'pointDifferential') ?? '')})`).join('\n')
 }
