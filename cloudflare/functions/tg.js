@@ -719,7 +719,7 @@ export async function onRequestPost(ctx) {
           if (fw) { let t = ''; await footAnswer(env, 0, 0, fw, async x => { t += (t ? '\n\n' : '') + x; return { ok: true } }).catch(() => {}); if (t) res('ft' + key.length, '⚽ ' + raw, t, true) }
           // weather and prices straight from the data, no AI needed (fast)
           let fast = ''
-          if (!fw) { fast = await Promise.race([weatherFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), 6000))]); if (fast) res('wx' + key.length, '🌤 ' + raw, fast, false) }
+          if (!fw) { fast = await Promise.race([weatherFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), 6000))]); if (fast) { fast = wxBrief(fast); if (fast) res('wx' + key.length, '🌤 ' + raw, fast, false) } }
           if (!fw && !fast && /قیمت|دلار|طلا|سکه|یورو|تتر|بیت ?کوین|ترون|price|usd|btc/i.test(raw)) { fast = await Promise.race([pricesFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), 5000))]); if (fast) res('pr' + key.length, '💱 ' + raw, String(fast).replace(/^LIVE MARKET PRICES[^\n]*\n?/i, ''), false) }
           if (fw || fast) {}
           else {
@@ -1317,3 +1317,23 @@ export async function onRequestPost(ctx) {
   return new Response('ok');
 }
 export const onRequestGet = () => new Response('V2Fall bot');
+
+// 28 Dec (owner screenshot): inline weather sent the raw English data block meant for the AI. Turn that block into a short
+// Persian card instead (now + the next 3 days), never the instructions or the per-model line.
+function wxBrief(data) {
+  const L = String(data || '').split('\n'), fa = x => String(x).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]).replace(/-/g, '−')
+  const place = ((L[0] || '').match(/\) for (.+?)\. Answer/) || [])[1] || ''
+  const now = L.find(l => l.startsWith('NOW:')), out = []
+  if (!now) return ''
+  const n = now.match(/NOW: (-?\d+|\?)°C \(feels (-?\d+|\?)°C\), ([^,]*), humidity (\d+|\?)%, wind (\d+|\?) km\/h, gusts (\d+|\?)/)
+  out.push('🌤 هوای ' + (place || 'اینجا') + ' (آروان هواشناسی)')
+  if (n) out.push(`🌡 الان ${fa(n[1])}° (احساس ${fa(n[2])}°) ${n[3] ? '· ' + n[3] : ''}\n💧 رطوبت ${fa(n[4])}٪ · 💨 باد ${fa(n[5])} (تند‌باد ${fa(n[6])}) کیلومتر`)
+  const aq = L.find(l => l.startsWith('AIR QUALITY:')), a = aq && aq.match(/US AQI (\d+)/)
+  if (a) out.push('🌫 شاخص هوا ' + fa(a[1]))
+  const days = L.filter(l => /^\d{4}-\d{2}-\d{2}:/.test(l)).slice(0, 3), names = ['امروز', 'فردا', 'پس‌فردا']
+  days.forEach((l, i) => { const m = l.match(/^[\d-]+: (-?\d+|\?)–(-?\d+|\?)°C, ([^,]*), rain ([\d.]+) mm.*?snow ([\d.]+) cm, gusts (\d+)/); if (!m) return
+    const r = +m[4], sn = +m[5]
+    out.push(`📅 ${names[i]}: ${fa(m[1])}° تا ${fa(m[2])}°${m[3] ? ' · ' + m[3] : ''}${sn >= 0.5 ? ' · ❄️ ' + fa(sn.toFixed(0)) + ' سانت برف' : r >= 0.5 ? ' · 🌧 ' + fa(r.toFixed(1)) + ' میلی‌متر' : ''}${+m[6] >= 40 ? ' · 💨 ' + fa(m[6]) : ''}`) })
+  out.push('📱 جزئیات ساعتی، رادار و هشدارها در اپ آروان هواشناسی')
+  return out.join('\n')
+}
