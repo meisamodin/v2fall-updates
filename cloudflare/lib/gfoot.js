@@ -31,7 +31,10 @@ async function board(lg, from, to) { const j = await jget(API + lg + '/scoreboar
 function ev(e) {
   const c = e.competitions && e.competitions[0] || {}, cs = c.competitors || [], h = cs.find(x => x.homeAway === 'home') || cs[0] || {}, a = cs.find(x => x.homeAway === 'away') || cs[1] || {}, st = (e.status || c.status || {}).type || {}
   const goals = (c.details || []).filter(d => d.scoringPlay).map(d => ({ min: d.clock && d.clock.displayValue, by: d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName, team: d.team && d.team.id }))
-  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals }
+  // every goal and red card, with an id that stays the same between reads (for the live posts)
+  const evs = (c.details || []).filter(d => d.scoringPlay || d.redCard).map(d => { const tx = (d.type && d.type.text) || '', by = d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName || '', min = d.clock && d.clock.displayValue || ''
+    return { k: (d.scoringPlay ? 'g' : 'r') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, home: d.team && h.team && d.team.id === h.team.id } })
+  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, half: st.name === 'STATUS_HALFTIME', clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
 }
 const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${nm(m.a)}`
 
@@ -98,30 +101,47 @@ export async function footAnswer(env, chat, reply, w) {
 }
 
 // /goals on|off <team> — goals live in the group (an admin turns it on)
+// live match posts in a group: a team, a league, or all the big games — kick-off, every goal with its scorer and minute,
+// red cards, half-time and full-time. Text only: no goal clips (they belong to the broadcasters).
+const BIG = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
 export async function goalsCmd(env, chat, arg, isAdm) {
   const fs = FS(env), k = 'goals:' + chat, cur = JSON.parse(await fs.get(k) || '[]')
-  const on = !/\b(off|خاموش)\b/.test(arg), tm = TEAMS.find(x => x[3].test(arg))
-  if (!arg.trim()) return call(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>گل‌های زنده</b>\nادمین بنویسد: <code>/goals on پرسپولیس</code> — هر گل و پایان بازی همین‌جا خبر داده می‌شود.\nخاموش: <code>/goals off پرسپولیس</code>\n\nالان: ${cur.length ? cur.map(nm).join('، ') : 'هیچ تیمی'}` })
+  const on = !/(^|\s)(off|خاموش)(\s|$)/.test(arg), tm = TEAMS.find(x => x[3].test(arg)), lg = LEAGUES.find(l => l[2].test(arg)) || (/لیگ ?(برتر )?ایران|لیگ ?برتر$|خلیج ?فارس/.test(arg) ? ['irn.1', 'لیگ برتر ایران'] : null), all = /همه|all/i.test(arg)
+  const label = x => x === 'L:big' ? 'همه‌ی بازی‌های مهم' : x.startsWith('L:') ? (LN[x.slice(2)] || x.slice(2)) : nm(x)
+  if (!arg.trim()) return call(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>پخش زنده‌ی بازی‌ها در گروه</b>\nشروع بازی، هر گل با گلزن و دقیقه، کارت قرمز، بین دو نیمه و پایان بازی — فقط متن، بدون کلیپ.\n\nادمین بنویسد:\n<code>/goals on پرسپولیس</code> — یک تیم\n<code>/goals on لیگ ایران</code> — همه‌ی بازی‌های یک لیگ\n<code>/goals on همه</code> — لیگ ایران، لیگ‌های بزرگ اروپا و جام‌ها\n<code>/goals off ...</code> — خاموش\n\nالان: ${cur.length ? cur.map(label).join('، ') : 'خاموش'}` })
   if (!isAdm) return call(env, 'sendMessage', { chat_id: chat, text: 'این را ادمین گروه روشن می‌کند.' })
-  if (!tm) return call(env, 'sendMessage', { chat_id: chat, text: 'تیم را نشناختم؛ مثلاً: /goals on پرسپولیس' })
-  const l = on ? [...new Set([...cur, tm[1]])].slice(0, 6) : cur.filter(x => x !== tm[1])
-  await fs.put(k, JSON.stringify(l)); const all = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(l.length ? [...new Set([...all, chat])] : all.filter(x => x !== chat)))
-  return call(env, 'sendMessage', { chat_id: chat, text: on ? `✅ از این به بعد گل‌ها و پایان بازی‌های ${tm[0]} همین‌جا می‌آید.` : `↩️ خبر گل‌های ${tm[0]} خاموش شد.` })
+  const key = all ? 'L:big' : tm ? tm[1] : lg ? 'L:' + lg[0] : null
+  if (!key) return call(env, 'sendMessage', { chat_id: chat, text: 'تیم یا لیگ را نشناختم؛ مثلاً: /goals on پرسپولیس یا /goals on لیگ ایران یا /goals on همه' })
+  const l = on ? [...new Set([...cur, key])].slice(0, 8) : cur.filter(x => x !== key)
+  await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(l.length ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat)))
+  return call(env, 'sendMessage', { chat_id: chat, text: on ? `✅ از این به بعد شروع، گل‌ها، کارت قرمز و نتیجه‌ی ${label(key)} همین‌جا می‌آید (بدون کلیپ).` : `↩️ پخش زنده‌ی ${label(key)} خاموش شد.` })
 }
-// every 2 minutes: the scoreboards of the followed teams' leagues, and what changed since last time
+// every minute: the scoreboards of what groups follow, and what happened since the last look
 export async function goalsCron(env) {
   const fs = FS(env), chats = JSON.parse(await fs.get('goals:chats') || '[]'); if (!chats.length) return
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
-  const lgs = [...new Set(Object.keys(subs).flatMap(t => { const x = TEAMS.find(y => y[1] === t); return x ? [x[2], 'uefa.champions', 'afc.champions'] : [] }))]
-  const subOf = n => Object.keys(subs).filter(t => same(n, t)).flatMap(t => subs[t])
-  const live = (await Promise.all(lgs.map(l => board(l, new Date())))).flat().filter(m => (subOf(m.h).length || subOf(m.a).length) && m.state !== 'pre')
-  for (const m of live) {
-    const k = 'goals:m:' + m.id, old = JSON.parse(await fs.get(k) || 'null'), now = { hs: m.hs, as: m.as, done: !!m.done }
-    if (old && old.hs === now.hs && old.as === now.as && old.done === now.done) continue
+  const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
+  const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
+  const ms = (await Promise.all(lgs.map(l => board(l, new Date())))).flat().filter(m => m.state !== 'pre')
+  const seenId = new Set()
+  for (const m of ms) {
+    if (seenId.has(m.id)) continue; seenId.add(m.id)
+    const to = who(m); if (!to.length) continue
+    const k = 'goals:m:' + m.id, old = JSON.parse(await fs.get(k) || 'null')
+    const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: m.evs.map(e => e.k) }
+    const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
+    const posts = []
+    if (!old) { // first look: a game that has just started is announced; one already running is only noted (no flood)
+      if (m.state === 'in' && !m.evs.length && !m.done) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
+    } else {
+      for (const e of m.evs.filter(e => !(old.seen || []).includes(e.k))) {
+        if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + fa(String(e.min).replace(/'/g, '')) : ''}\n${sc}${lgN}`)
+        else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + fa(String(e.min).replace(/'/g, '')) : ''} (${esc(nm(e.home ? m.h : m.a))})\n${sc}`)
+      }
+      if (now.half && !old.half) posts.push(`⏸ <b>پایان نیمه‌ی اول</b>\n${sc}`)
+      if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${fa(String(e.min).replace(/'/g, ''))}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}`) }
+    }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
-    if (!old && m.state === 'in' && +m.hs === 0 && +m.as === 0) continue // kick-off: nothing to say yet
-    const g = m.goals[m.goals.length - 1], scorer = g && g.by ? `\n⚽ ${esc(g.by)} ${fa(g.min || '')}` : ''
-    const text = now.done && !(old && old.done) ? `🏁 پایان بازی\n${nm(m.h)} <b>${fa(m.hs)} - ${fa(m.as)}</b> ${nm(m.a)}` : `⚽ گــل!\n${nm(m.h)} <b>${fa(m.hs)} - ${fa(m.as)}</b> ${nm(m.a)}${scorer}${m.clock ? '\n⏱ ' + fa(m.clock) : ''}`
-    for (const c of [...new Set([...subOf(m.h), ...subOf(m.a)])]) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML' })
+    for (const text of posts.slice(0, 4)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true })
   }
 }
