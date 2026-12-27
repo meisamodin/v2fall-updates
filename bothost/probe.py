@@ -16,3 +16,6 @@ for u in sys.argv[1:]:
     for k in ['data-match', 'data-id', 'match-row', 'score', 'goal']:
         j = b.find(k)
         if j >= 0: print(f'--- around {k}:', b[max(0, j - 400):j + 900])
+    for k in ['standings-row', 'region-row']:
+        j = b.find(k)
+        if j >= 0: print(f'--- block {k}:', b[max(0, j - 300):j + 3500])
