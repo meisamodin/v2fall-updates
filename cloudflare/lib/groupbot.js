@@ -779,8 +779,11 @@ ${today()}
 FACTS:
 ${FACTS}
 ${mem.length ? "\nTHE GROUP'S RECENT TALK:\n" + memText(mem, 8) : ''}${fs.me.length ? '\nWHAT YOU KNOW ABOUT ' + (who || 'THEM') + ' (#' + user + '):\n' + fs.me.join('\n') : ''}${fs.group.length ? '\nABOUT THIS GROUP:\n' + fs.group.join('\n') : ''}`
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 200 })
-  const a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 600) : ''
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: q }], { budget: 15000, maxTokens: 600 })
+  // 28 Dec (owner: «why doesn't it finish?»): the 200-token cap cut these short replies mid-word. More room now, and a reply
+  // that still doesn't end a sentence is trimmed back to its last full sentence.
+  let a = r && r.answer ? r.answer.replace(LINK, '').replace(/\*\*/g, '').trim().slice(0, 700) : ''
+  if (a && !/[.!؟?…)»\]\p{Extended_Pictographic}]\s*$/u.test(a)) { const k = Math.max(...['.', '!', '؟', '?', '…', '\n'].map(c => a.lastIndexOf(c))); if (k > 20) a = a.slice(0, k + 1).trim() }
   if (a) await botCount(env, ['ans:casual', +chat < 0 ? 'ans:g' : 'ans:p', 'who:' + user])
   return a ? { text: a, rows: null } : ''
 }
