@@ -89,7 +89,7 @@ async function tableRows(lg, hl) {
   if (!ents || !ents.length) return null
   const st = (e, k) => { const s = (e.stats || []).find(x => x.name === k || x.abbreviation === k); return s ? s.value ?? s.displayValue : '' }
   const H = (hl || []).map(String), mark = e => H.some(h => same(e.team.displayName, h) || h === e.team.displayName)
-  return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).map((e, i) => ({ rank: st(e, 'rank') || i + 1, name: nm(e.team.displayName), gp: st(e, 'gamesPlayed'), gd: st(e, 'pointDifferential') ?? 0, pts: st(e, 'points'), hl: mark(e), zc: e.note && e.note.color ? '#' + String(e.note.color).replace(/^#/, '') : '' }))
+  return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).map((e, i) => ({ rank: st(e, 'rank') || i + 1, name: nm(e.team.displayName), gp: st(e, 'gamesPlayed'), gd: st(e, 'pointDifferential') ?? 0, pts: st(e, 'points'), w: st(e, 'wins'), d: st(e, 'ties'), l: st(e, 'losses'), gf: st(e, 'pointsFor'), ga: st(e, 'pointsAgainst'), hl: mark(e), zc: e.note && e.note.color ? '#' + String(e.note.color).replace(/^#/, '') : '', zn: e.note && e.note.description || '' }))
 }
 async function table(lg, hl) {
   const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
