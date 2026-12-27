@@ -11,7 +11,7 @@ try { console.log('live:', d.prepare("SELECT k, v FROM feedkv WHERE k LIKE 'goal
 for (const lg of ['eng.1', 'irn.1']) {
   const t0 = Date.now()
   try {
-    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/scoreboard?limit=200&dates=` + new Date().toISOString().slice(0, 10).replace(/-/g, ''), { headers: { 'User-Agent': 'Mozilla/5.0 V2FallBot' }, signal: AbortSignal.timeout(7000), cf: { cacheTtl: 60 } })
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/scoreboard?limit=200&dates=` + new Date().toISOString().slice(0, 10).replace(/-/g, ''), { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36', 'Accept': 'application/json' }, signal: AbortSignal.timeout(7000), cf: { cacheTtl: 60 } })
     const j = await r.json(); console.log(lg, r.status, Date.now() - t0 + 'ms', (j.events || []).map(e => `${e.shortName} ${e.status.type.state} ${e.status.displayClock}`).join(' | '))
   } catch (e) { console.log(lg, 'ERR', e.message, e.cause && e.cause.message) }
 }

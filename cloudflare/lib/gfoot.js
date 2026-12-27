@@ -8,7 +8,7 @@ const call = async (env, method, body) => { try { const r = await fetch(`https:/
 const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const API = 'https://site.api.espn.com/apis/site/v2/sports/soccer/'
-async function jget(u, ttl = 60) { try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 V2FallBot' }, signal: AbortSignal.timeout(7000), cf: { cacheTtl: ttl, cacheEverything: true } }); return r.ok ? await r.json() : null } catch (e) { return null } }
+async function jget(u, ttl = 60) { try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36', 'Accept': 'application/json' }, signal: AbortSignal.timeout(7000), cf: { cacheTtl: ttl, cacheEverything: true } }); return r.ok ? await r.json() : null } catch (e) { return null } }
 
 export const LEAGUES = [['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
 const LN = Object.fromEntries(LEAGUES.map(l => [l[0], l[1]]))
