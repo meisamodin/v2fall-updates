@@ -239,13 +239,13 @@ export async function goalsCron(env) {
     } else {
       // only what has just happened: never old cards or replays of a game (after a restart or a new kind of event)
       const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) }
-      const fresh = e => m.state === 'in' && !m.done && (!minute || em(e) >= minute - 6)
+      const fresh = e => e.goal || e.red ? !m.done || !old.done : m.state === 'in' && !m.done && (!minute || em(e) >= minute - 12) // goals and red cards always (the source can list them minutes late); the rest only while fresh
       for (const e of all.filter(e => !(old.seen || []).includes(e.k) && fresh(e))) {
         const side = e.home === undefined ? (e.team ? ` (${esc(nm(e.team))})` : '') : ` (${esc(nm(e.home ? m.h : m.a))})`
         if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}`)
         else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
         else if (e.yellow) posts.push(`🟨 کارت زرد: ${esc(e.by || '')}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}`)
-        else if (e.sub) posts.push(`🔄 تعویض${side}: ${e.by ? '⬆️ ' + esc(e.by) : ''}${e.out ? '  ⬇️ ' + esc(e.out) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}`)
+        else if (e.sub) posts.push(`🔄 <b>تعویض</b>${side}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.by ? '\n🟢 ورود: ' + esc(e.by) : ''}${e.out ? '\n🔴 خروج: ' + esc(e.out) : ''}`)
         else if (e.xtra) posts.push(`${e.xtra}${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
       }
       if (now.half && !old.half && !old.halfSaid) { posts.push(`⏸ <b>پایان نیمه‌ی اول</b>${lgN}\n${sc}${(() => { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}`).join('\n'); return gl ? '\n' + gl : '' })()}${S ? statLines(S.st, m) : ''}`); now.halfSaid = 1 }
@@ -253,7 +253,7 @@ export async function goalsCron(env) {
       if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
-    for (const text of posts.slice(0, 8)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text) })
+    for (const text of posts.slice(0, 8)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
 }
 
