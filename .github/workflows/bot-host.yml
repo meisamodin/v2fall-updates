@@ -1,0 +1,141 @@
+name: bot-host
+# The V2Fall bot on its own server (bothost/): deploy the code, bring the data from Cloudflare, switch Telegram to it,
+# or back. Needs these secrets: BOT_SERVER (the server's IP), BOT_SSH_KEY (a private key root on it accepts),
+# BOT_DOMAIN (e.g. bot.v2fall.com, a DNS name pointing at the server — orange cloud on is fine).
+#   deploy   copy the code and settings, install/update and restart the service (also runs on every bot change)
+#   migrate  copy the bot's data (D1 without the heavy radar tables, and KV) from Cloudflare to the server
+#   switch   Telegram's webhook to the server; the Cloudflare copy stops its timers (BOT_ELSEWHERE)
+#   back     everything back to Cloudflare
+on:
+  workflow_dispatch:
+    inputs:
+      action: { description: 'deploy | migrate | switch | back', default: deploy }
+  push:
+    branches: [main]
+    paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
+concurrency: { group: bot-host, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      ACTION: ${{ inputs.action || 'deploy' }}
+      SRV: ${{ secrets.BOT_SERVER }}
+      DOM: ${{ secrets.BOT_DOMAIN }}
+      TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Not set up yet?
+        id: ok
+        run: |
+          if [ -z "$SRV" ] || [ -z "${{ secrets.BOT_SSH_KEY }}" ]; then echo "BOT_SERVER / BOT_SSH_KEY are not set: nothing to do"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.go == '1'
+      - name: SSH
+        if: steps.ok.outputs.go == '1'
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "${{ secrets.BOT_SSH_KEY }}" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          printf 'Host bot\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/id\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n' "$SRV" > ~/.ssh/config
+          ssh bot true
+      - name: Deploy
+        if: steps.ok.outputs.go == '1' && (env.ACTION == 'deploy' || env.ACTION == 'migrate' || env.ACTION == 'switch')
+        env:
+          S_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          S_TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+          S_GEMINI_KEY: ${{ secrets.GEMINI_KEY || secrets.GEMINI_API_KEY }}
+          S_GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          S_CEREBRAS_KEY: ${{ secrets.CEREBRAS_KEY }}
+          S_OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          S_MISTRAL_KEY: ${{ secrets.MISTRAL_KEY }}
+          S_OPENAI_KEY: ${{ secrets.OPENAI_KEY }}
+          S_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
+          S_DEEPSEEK_KEY: ${{ secrets.DEEPSEEK_KEY }}
+          S_GITHUB_MODELS_KEY: ${{ secrets.GH_MODELS_KEY }}
+          S_SAMBANOVA_KEY: ${{ secrets.SAMBANOVA_KEY }}
+          S_NVIDIA_KEY: ${{ secrets.NVIDIA_KEY }}
+          S_HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          S_COHERE_KEY: ${{ secrets.COHERE_KEY }}
+          S_BASETEN_KEY: ${{ secrets.BASETEN_KEY }}
+          S_ZAI_KEY: ${{ secrets.ZAI_KEY }}
+          S_SILICONFLOW_KEY: ${{ secrets.SILICONFLOW_KEY }}
+          S_MOONSHOT_KEY: ${{ secrets.MOONSHOT_KEY }}
+          S_GH_FIX_TOKEN: ${{ secrets.GH_FIX_TOKEN }}
+          S_DASHSCOPE_KEY: ${{ secrets.DASHSCOPE_KEY }}
+          S_SCALEWAY_KEY: ${{ secrets.SCALEWAY_KEY }}
+          S_VERCEL_AI_KEY: ${{ secrets.VERCEL_AI_KEY }}
+          S_POLLINATIONS_KEY: ${{ secrets.POLLINATIONS_KEY }}
+          S_CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          S_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          S_CF_TURN_KEY_ID: ${{ secrets.CF_TURN_KEY_ID }}
+          S_CF_TURN_KEY_TOKEN: ${{ secrets.CF_TURN_KEY_TOKEN }}
+          S_RADAR_CHANNEL: ${{ secrets.RADAR_CHANNEL }}
+          S_RADAR_DAILY_CHAT: ${{ secrets.RADAR_DAILY_CHAT }}
+        run: |
+          python3 -c 'import json,os; print(json.dumps({k[2:]: v for k, v in os.environ.items() if k.startswith("S_") and v}))' > env.json
+          git rev-parse --short HEAD > .commit
+          tar czf app.tgz cloudflare/functions cloudflare/lib bothost .commit $( [ -f cloudflare/package.json ] && echo cloudflare/package.json )
+          ssh bot 'mkdir -p /opt/v2fall-bot'
+          scp -q app.tgz env.json bothost/setup.sh bot:/opt/v2fall-bot/ && rm -f env.json
+          ssh bot "BOT_DOMAIN='$DOM' bash /opt/v2fall-bot/setup.sh"
+      - name: Migrate the data from Cloudflare
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'migrate'
+        run: |
+          A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          DB=$(curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[] | select(.name=="v2fall-stats") | .uuid' | head -1)
+          # D1: an export (polled until ready), without the big statistics tables (the bot reads them from Cloudflare's APIs)
+          B='{"output_format":"polling"}'; URL=""
+          for i in $(seq 1 60); do R=$(curl -sS -X POST -H "$H" -H 'content-type: application/json' "$A/d1/database/$DB/export" -d "$B"); URL=$(echo "$R" | jq -r '.result.result.signed_url // empty'); [ -n "$URL" ] && break; BM=$(echo "$R" | jq -r '.result.at_bookmark // empty'); [ -n "$BM" ] && B="{\"output_format\":\"polling\",\"current_bookmark\":\"$BM\"}"; sleep 5; done
+          [ -n "$URL" ] && curl -sS -o dump.sql "$URL" || echo "D1 export failed: $R"
+          python3 - <<'PY'
+          import re
+          try: s = open('dump.sql').read()
+          except Exception: s = ''
+          out = [st for st in re.split(r';\n(?=CREATE|INSERT|PRAGMA)', s) if not re.match(r'(CREATE TABLE|INSERT INTO)\s+"?(radar\w*|cdns|counts|botlog|cip\w*|crash\w*)"?\b', st.strip())]
+          open('d1.sql', 'w').write(';\n'.join(out))
+          print('D1 kept', len(out), 'statements of', len(re.split(r';\n', s)))
+          PY
+          # KV: every key with its value (bulk reads of 100)
+          KV=$(curl -sS -H "$H" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="v2fall-codes") | .id' | head -1)
+          : > keys.txt; C=""; while :; do R=$(curl -sS -H "$H" "$A/storage/kv/namespaces/$KV/keys?limit=1000${C:+&cursor=$C}"); echo "$R" | jq -c '.result[] | {k: .name, exp: .expiration}' >> keys.txt; C=$(echo "$R" | jq -r '.result_info.cursor // empty'); [ -z "$C" ] && break; done
+          echo "KV keys: $(wc -l < keys.txt)"
+          python3 - <<'PY'
+          import json, os, urllib.request
+          A = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}"
+          H = {'Authorization': 'Bearer ' + os.environ['CLOUDFLARE_API_TOKEN'], 'Content-Type': 'application/json'}
+          ns = json.load(urllib.request.urlopen(urllib.request.Request(A + '/storage/kv/namespaces?per_page=100', headers=H)))
+          kv = [x['id'] for x in ns['result'] if x['title'] == 'v2fall-codes'][0]
+          keys = [json.loads(l) for l in open('keys.txt') if l.strip()]
+          out = open('kv.jsonl', 'w'); n = 0
+          for i in range(0, len(keys), 100):
+              part = keys[i:i + 100]
+              try:
+                  r = json.load(urllib.request.urlopen(urllib.request.Request(A + f'/storage/kv/namespaces/{kv}/bulk/get', data=json.dumps({'keys': [k['k'] for k in part], 'type': 'text'}).encode(), headers=H, method='POST'), timeout=60))
+                  vals = r['result']['values']
+              except Exception as e:
+                  vals = {}
+                  for k in part:
+                      try: vals[k['k']] = urllib.request.urlopen(urllib.request.Request(A + f"/storage/kv/namespaces/{kv}/values/{urllib.request.quote(k['k'], safe='')}", headers=H), timeout=30).read().decode('utf-8', 'replace')
+                      except Exception: pass
+              for k in part:
+                  if vals.get(k['k']) is not None: out.write(json.dumps({'k': k['k'], 'v': vals[k['k']], 'exp': k.get('exp')}, ensure_ascii=False) + '\n'); n += 1
+          print('KV values', n)
+          PY
+          scp -q d1.sql kv.jsonl bot:/var/lib/v2fall-bot/ && rm -f dump.sql d1.sql kv.jsonl keys.txt
+          ssh bot 'systemctl stop v2fall-bot; cd /var/lib/v2fall-bot && sudo -u v2fall-bot BOT_DATA=/var/lib/v2fall-bot node --no-warnings /opt/v2fall-bot/app/bothost/import.mjs d1.sql kv.jsonl; rm -f d1.sql kv.jsonl; systemctl start v2fall-bot'
+      - name: Switch Telegram to the server
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'switch'
+        run: |
+          [ -n "$DOM" ] || { echo "BOT_DOMAIN is not set"; exit 1; }
+          SEC=$(printf %s "v2fall-tg:$TOKEN" | sha256sum | cut -c1-32)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://$DOM/tg" -H 'content-type: application/json' -d '{}')
+          echo "the server answers: $code (403 = alive and checking the secret)"; [ "$code" = 403 ] || { echo "the server is not answering on https://$DOM/tg yet"; exit 1; }
+          printf 1 | npx --yes wrangler@4 pages secret put BOT_ELSEWHERE --project-name multiap-files >/dev/null && echo "Cloudflare copy: timers off"
+          curl -sS "https://api.telegram.org/bot$TOKEN/setWebhook" --data-urlencode "url=https://$DOM/tg" --data-urlencode "secret_token=$SEC" -d max_connections=40 -d drop_pending_updates=false | jq -c '{ok, description}'
+      - name: Back to Cloudflare
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'back'
+        run: |
+          SEC=$(printf %s "v2fall-tg:$TOKEN" | sha256sum | cut -c1-32)
+          npx --yes wrangler@4 pages secret delete BOT_ELSEWHERE --project-name multiap-files --force >/dev/null 2>&1 || true
+          curl -sS "https://api.telegram.org/bot$TOKEN/setWebhook" --data-urlencode "url=https://dl.v2fall.com/tg" --data-urlencode "secret_token=$SEC" -d max_connections=40 | jq -c '{ok, description}'
+          ssh bot 'systemctl stop v2fall-bot' || true

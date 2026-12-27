@@ -1,0 +1,151 @@
+// The V2Fall bot on its own server (27 Dec): the same code as on Cloudflare (cloudflare/functions + lib), run by
+// Node with small stand-ins for what Cloudflare gave it — D1 and KV in one SQLite file, the edge cache in memory,
+// Workers AI through Cloudflare's REST API, and the 1-minute timer. No daily limits: only the server's own size.
+// Everything else (the website, mini app, radar, Arvan Weather's APIs) stays on Cloudflare; a call the code makes to
+// its own bot routes (/tg, /gtick…) on dl.v2fall.com is answered here instead of going back to Cloudflare.
+//   node server.mjs        (env: BOT_ROOT = the cloudflare/ folder, BOT_DATA = the data folder, PORT)
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+
+const ROOT = process.env.BOT_ROOT || '/opt/v2fall-bot/app/cloudflare'
+const DATA = process.env.BOT_DATA || '/var/lib/v2fall-bot'
+const PORT = +(process.env.PORT || 8787)
+const HOST = process.env.BIND || '127.0.0.1'
+fs.mkdirSync(DATA, { recursive: true })
+const log = (...a) => console.log(new Date().toISOString(), ...a)
+
+// ---- SQLite: D1 and KV in one file ----
+const db = new DatabaseSync(path.join(DATA, 'bot.sqlite'))
+db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS _kv (k TEXT PRIMARY KEY, v BLOB, bin INTEGER DEFAULT 0, exp INTEGER, meta TEXT)")
+const stCache = new Map()
+const prep = sql => { let s = stCache.get(sql); if (!s) { s = db.prepare(sql); stCache.set(sql, s); if (stCache.size > 2000) stCache.delete(stCache.keys().next().value) } return s }
+const conv = v => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v instanceof ArrayBuffer ? Buffer.from(v) : ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : v
+const plain = r => r ? Object.assign({}, r) : r
+const isRead = sql => /^\s*(SELECT|WITH|PRAGMA|VALUES|EXPLAIN)\b/i.test(sql) || /\bRETURNING\b/i.test(sql)
+class Stmt {
+  constructor(sql, args = []) { this.sql = sql; this.args = args }
+  bind(...a) { return new Stmt(this.sql, a) }
+  async all() { const s = prep(this.sql); const rows = isRead(this.sql) ? s.all(...this.args.map(conv)) : (s.run(...this.args.map(conv)), []); return { results: rows.map(plain), success: true, meta: {} } }
+  async first(col) { const s = prep(this.sql); if (!isRead(this.sql)) { s.run(...this.args.map(conv)); return null } const r = s.get(...this.args.map(conv)); return r ? (col ? r[col] : plain(r)) : null }
+  async run() { const s = prep(this.sql); if (isRead(this.sql)) { const rows = s.all(...this.args.map(conv)); return { results: rows.map(plain), success: true, meta: { changes: 0 } } } const r = s.run(...this.args.map(conv)); return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } } }
+  async raw() { const s = prep(this.sql); return s.all(...this.args.map(conv)).map(r => Object.values(r)) }
+}
+const D1 = {
+  prepare: sql => new Stmt(sql),
+  async batch(list) { db.exec('BEGIN'); try { const out = []; for (const s of list) out.push(await s.run()); db.exec('COMMIT'); return out } catch (e) { try { db.exec('ROLLBACK') } catch (x) {} throw e } },
+  async exec(sql) { db.exec(sql); return { count: 1 } },
+  async dump() { return new ArrayBuffer(0) }
+}
+const now = () => Date.now()
+const KV = {
+  async get(k, o) {
+    const type = typeof o === 'string' ? o : o && o.type || 'text', r = prep('SELECT v, bin, exp FROM _kv WHERE k = ?').get(String(k))
+    if (!r || (r.exp && r.exp < now())) return null
+    if (type === 'json') { try { return JSON.parse(r.bin ? Buffer.from(r.v).toString() : r.v) } catch (e) { return null } }
+    if (type === 'arrayBuffer') { const b = Buffer.from(r.bin ? r.v : String(r.v)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+    if (type === 'stream') return new Response(r.bin ? r.v : r.v).body
+    return r.bin ? Buffer.from(r.v).toString() : r.v
+  },
+  async getWithMetadata(k, o) { const v = await KV.get(k, o), r = prep('SELECT meta FROM _kv WHERE k = ?').get(String(k)); return { value: v, metadata: r && r.meta ? JSON.parse(r.meta) : null } },
+  async put(k, v, o = {}) {
+    const exp = o.expirationTtl ? now() + o.expirationTtl * 1000 : o.expiration ? o.expiration * 1000 : null
+    let bin = 0; if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) { v = conv(v); bin = 1 } else if (v && typeof v.getReader === 'function') { v = Buffer.from(await new Response(v).arrayBuffer()); bin = 1 } else v = String(v)
+    prep('INSERT INTO _kv (k, v, bin, exp, meta) VALUES (?, ?, ?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, bin = excluded.bin, exp = excluded.exp, meta = excluded.meta').run(String(k), v, bin, exp, o.metadata ? JSON.stringify(o.metadata) : null)
+  },
+  async delete(k) { prep('DELETE FROM _kv WHERE k = ?').run(String(k)) },
+  async list(o = {}) {
+    const pre = o.prefix || '', lim = Math.min(1000, o.limit || 1000), after = o.cursor || ''
+    const rows = prep('SELECT k, exp, meta FROM _kv WHERE k >= ? AND k > ? AND (exp IS NULL OR exp > ?) ORDER BY k LIMIT ?').all(pre, after, now(), lim + 1).filter(r => r.k.startsWith(pre))
+    const more = rows.length > lim, ks = rows.slice(0, lim)
+    return { keys: ks.map(r => ({ name: r.k, expiration: r.exp ? Math.floor(r.exp / 1000) : undefined, metadata: r.meta ? JSON.parse(r.meta) : undefined })), list_complete: !more, cursor: more ? ks[ks.length - 1].k : undefined }
+  }
+}
+setInterval(() => { try { prep('DELETE FROM _kv WHERE exp IS NOT NULL AND exp < ?').run(now()) } catch (e) {} }, 3600e3)
+
+// ---- the edge cache, in memory ----
+const CACHE = new Map()
+globalThis.caches = { default: {
+  async match(req) { const k = typeof req === 'string' ? req : req.url, e = CACHE.get(k); if (!e) return undefined; if (e.exp < now()) { CACHE.delete(k); return undefined } return new Response(e.body, { status: e.status, headers: e.headers }) },
+  async put(req, res) {
+    const k = typeof req === 'string' ? req : req.url, cc = res.headers.get('Cache-Control') || '', m = /s-maxage=(\d+)/.exec(cc) || /max-age=(\d+)/.exec(cc)
+    if (/no-store/.test(cc)) return
+    const body = Buffer.from(await res.arrayBuffer()); CACHE.set(k, { body, status: res.status, headers: [...res.headers], exp: now() + (m ? +m[1] : 3600) * 1000 })
+    if (CACHE.size > 5000) for (const [kk, e] of CACHE) { if (e.exp < now() || CACHE.size > 4000) CACHE.delete(kk); else break }
+  },
+  async delete(req) { return CACHE.delete(typeof req === 'string' ? req : req.url) }
+} }
+
+// ---- the environment ----
+const envFile = path.join(DATA, 'env.json')
+const ENV = Object.assign({}, fs.existsSync(envFile) ? JSON.parse(fs.readFileSync(envFile, 'utf8')) : {})
+for (const [k, v] of Object.entries(process.env)) if (/^[A-Z][A-Z0-9_]+$/.test(k) && !(k in ENV) && /KEY|TOKEN|ADMIN|CHANNEL|CHAT|ACCOUNT|RATE|CAP/.test(k)) ENV[k] = v
+ENV.STATS = D1; ENV.CODES = KV; ENV.CF_PAGES_BRANCH = 'main'
+try { ENV.CF_PAGES_COMMIT_SHA = fs.readFileSync(path.join(ROOT, '..', '.commit'), 'utf8').trim() } catch (e) {}
+ENV.BOT_HOST = 'self' // the code can tell it runs on its own server
+// Workers AI through Cloudflare's REST API (the same free daily allowance as before)
+if (ENV.CF_API_TOKEN && (ENV.CF_ACCOUNT_ID || ENV.CLOUDFLARE_ACCOUNT_ID)) ENV.AI = { async run(model, input) {
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ENV.CF_ACCOUNT_ID || ENV.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`, { method: 'POST', headers: { Authorization: 'Bearer ' + ENV.CF_API_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(input, (k, v) => v instanceof Uint8Array || v instanceof ArrayBuffer ? [...new Uint8Array(v)] : v) })
+  const ct = r.headers.get('content-type') || ''
+  if (!ct.includes('json')) { if (!r.ok) throw new Error('Workers AI ' + r.status); return new Uint8Array(await r.arrayBuffer()) }
+  const j = await r.json(); if (!j.success) throw new Error('Workers AI: ' + JSON.stringify(j.errors || j).slice(0, 200)); return j.result
+} }
+// static files: from the site on Cloudflare
+ENV.ASSETS = { fetch: req => fetch('https://dl.v2fall.com' + new URL(typeof req === 'string' ? req : req.url).pathname) }
+
+// ---- routes: Pages Functions file names → paths ----
+const FN = path.join(ROOT, 'functions'), routes = []
+function walk(dir) { for (const f of fs.readdirSync(dir)) { const p = path.join(dir, f); if (fs.statSync(p).isDirectory()) walk(p); else if (f.endsWith('.js') && f !== '_middleware.js') {
+  const rel = path.relative(FN, p).replace(/\\/g, '/').replace(/\.js$/, '').replace(/(^|\/)index$/, '')
+  const parts = rel ? rel.split('/') : [], names = []
+  const re = '^/' + parts.map(s => { let m = /^\[\[(\w+)\]\]$/.exec(s); if (m) { names.push([m[1], 1]); return '(.*)' } m = /^\[(\w+)\]$/.exec(s); if (m) { names.push([m[1], 0]); return '([^/]+)' } return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }).join('/') + '/?$'
+  routes.push({ re: new RegExp(re), names, file: p, score: parts.filter(s => !s.startsWith('[')).length * 10 - (re.includes('(.*)') ? 5 : 0) })
+} } }
+walk(FN); routes.sort((a, b) => b.score - a.score)
+const mods = new Map(), load = f => { let m = mods.get(f); if (!m) { m = import(pathToFileURL(f).href); mods.set(f, m) } return m }
+const MW = fs.existsSync(path.join(FN, '_middleware.js')) ? path.join(FN, '_middleware.js') : null
+
+const pending = new Set()
+async function handle(request) {
+  const u = new URL(request.url), r = routes.find(x => x.re.test(u.pathname))
+  if (!r) return new Response('not found', { status: 404 })
+  const mm = r.re.exec(u.pathname), params = {}; r.names.forEach(([n, all], i) => { params[n] = all ? (mm[i + 1] || '').split('/').filter(Boolean) : decodeURIComponent(mm[i + 1]) })
+  const mod = await load(r.file), M = request.method[0] + request.method.slice(1).toLowerCase()
+  const fn = mod['onRequest' + M] || mod.onRequest
+  if (!fn) return new Response('method not allowed', { status: 405 })
+  const ctx = { request, env: Object.assign({}, ENV), params, data: {}, functionPath: u.pathname, waitUntil: p => { const q = Promise.resolve(p).catch(e => log('waitUntil:', e && e.message)); pending.add(q); q.finally(() => pending.delete(q)) }, passThroughOnException() {} }
+  if (MW) { const mw = await load(MW); if (mw.onRequest) { ctx.next = async () => fn(ctx); return mw.onRequest(ctx) } }
+  return fn(ctx)
+}
+
+// a call the code makes to its own bot routes on Cloudflare comes here instead
+const SELF_HOSTS = new Set(['dl.v2fall.com', 'multiap-files.pages.dev', 'dl.multiapvps.org', ...(process.env.SELF_HOSTS || '').split(',').filter(Boolean)])
+const SELF_PATHS = /^\/(tg|gtick)(\/|$)/
+const realFetch = globalThis.fetch
+globalThis.fetch = async (input, init) => {
+  const req = input instanceof Request ? input : null, url = new URL(req ? req.url : String(input))
+  if (SELF_HOSTS.has(url.hostname) && SELF_PATHS.test(url.pathname)) return handle(new Request(req || url.href, req ? init : Object.assign({ duplex: 'half' }, init)))
+  return realFetch(input, init)
+}
+Object.defineProperty(Request.prototype, 'cf', { get() { return {} }, configurable: true })
+
+// ---- HTTP ----
+http.createServer(async (req, res) => {
+  try {
+    const chunks = []; for await (const c of req) chunks.push(c)
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost'
+    const r = new Request('https://' + host + req.url, { method: req.method, headers: Object.entries(req.headers).filter(([k]) => !/^(connection|transfer-encoding|keep-alive|upgrade)$/i.test(k)).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : v]), body: /GET|HEAD/.test(req.method) ? undefined : Buffer.concat(chunks), duplex: 'half' })
+    const out = await handle(r)
+    const body = out.body ? Buffer.from(await out.arrayBuffer()) : null
+    res.writeHead(out.status, Object.fromEntries([...out.headers].filter(([k]) => !/^content-(length|encoding)$/i.test(k))))
+    res.end(body)
+  } catch (e) { log('error', req.url, e && e.stack || e); if (!res.headersSent) res.writeHead(500); res.end('error') }
+}).listen(PORT, HOST, () => log(`v2fall bot on ${HOST}:${PORT} — ${routes.length} routes`))
+
+// ---- the timer: what GitHub Actions' bot-cron did every 5 minutes, now every minute from here ----
+const tickKey = crypto.createHash('sha256').update('v2fall-gtick:' + (ENV.TELEGRAM_BOT_TOKEN || '')).digest('hex').slice(0, 32)
+setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
+process.on('unhandledRejection', e => log('unhandled', e && e.message))

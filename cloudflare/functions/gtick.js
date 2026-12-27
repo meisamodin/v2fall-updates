@@ -39,6 +39,7 @@ async function radarAlertCron(env) { await quickAlerts(env, RSIGN).catch(() => {
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
+  if (env.BOT_ELSEWHERE && !env.BOT_HOST) return new Response('elsewhere') // the bot runs on its own server (bothost/): its timers run there
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
   // the feed and the newer jobs each get a request of their own: one request may open only ~50 connections, and the
