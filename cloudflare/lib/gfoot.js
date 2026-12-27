@@ -90,23 +90,30 @@ async function table(lg) {
 export function footWord(t) {
   t = String(t || '').replace(/@v2fallbot/ig, '').replace(/\u200c/g, ' ').trim(); if (t.length > 60) return null
   if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
+  if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
   let m = /^جدول (.{3,30})$/.exec(t); if (m) { const l = LEAGUES.find(x => x[2].test(m[1])); if (l) return ['table', l[0]] }
   m = /^(?:نتیجه|بازی بعدی|بازی|گل(?:های)?) ?(?:ی |‌ی )?(.{2,25}?)[؟?]*$/.exec(t); if (m) { const tm = TEAMS.find(x => x[3].test(m[1])); if (tm) return ['team', tm[1]] }
   return null
 }
 export async function footAnswer(env, chat, reply, w) {
   const send = text => call(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } })
+  if (w[0] === 'transfer') { // the latest transfer news, plain lines, no source named
+    const raw = await readChannel('varzesh3').catch(() => []), RX = /انتقال|قرارداد|جذب|جدایی|خرید|مذاکره|بمب|امضا|تمدید|پیوست|توافق|رضایت ?نامه|مازاد|لژیونر|فسخ/
+    const L = (raw || []).slice(-40).reverse().map(x => String(x.text || '').replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/[🆔📲🔻👇]+.*$/s, '').replace(/\s+/g, ' ').trim()).filter(x => x.length > 25 && RX.test(x))
+    const seen = new Set(), U = L.filter(x => { const k = x.slice(0, 40); if (seen.has(k)) return false; seen.add(k); return true }).slice(0, 7)
+    return send(U.length ? '🔁 <b>تازه‌ترین خبرهای نقل‌وانتقالات</b>\n\n' + U.map(x => '• ' + esc(x.slice(0, 230))).join('\n\n') : 'الان خبر تازه‌ای از نقل‌وانتقالات ندارم؛ کمی بعد دوباره بپرس.')
+  }
   if (w[0] === 'table') { const t = await table(w[1]); return send(t ? `🏆 <b>جدول ${LN[w[1]]}</b>\n\n${t}` : 'جدول این لیگ الان در دسترس نیست.') }
   if (w[0] === 'today') {
     const now = new Date(), L = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
     const all = (await Promise.all(L.map(l => board(l, now)))).flat(); if (!all.length) return send('⚽ امروز در لیگ‌های مهم بازی‌ای نیست.')
-    return send('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l]}</b>\n` + x.map(line).join('\n') : '' }).join('') + '\n\n<i>ساعت‌ها به وقت تهران · منبع: ESPN</i>')
+    return send('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l]}</b>\n` + x.map(line).join('\n') : '' }).join('') + '\n\n<i>ساعت‌ها به وقت تهران</i>')
   }
   if (w[0] === 'team') {
     const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), all = (await Promise.all([tm[2], 'uefa.champions', 'uefa.europa', 'afc.champions'].map(l => board(l, new Date(now - 21 * 864e5), new Date(+now + 30 * 864e5))))).flat().filter(m => same(m.h, tm[1]) || same(m.a, tm[1])).sort((a, b) => new Date(a.t) - new Date(b.t))
     if (!all.length) return send(`برای ${tm[0]} بازی‌ای پیدا نکردم.`)
     const past = all.filter(m => m.state !== 'pre').slice(-4), next = all.filter(m => m.state === 'pre').slice(0, 3)
-    return send(`⚽ <b>${tm[0]}</b>\n\n${past.length ? '<b>آخرین بازی‌ها</b>\n' + past.map(m => line(m) + (m.goals.length ? '\n   ⚽ ' + m.goals.map(g => esc(g.by || '') + ' ' + fa(g.min || '')).join('، ') : '')).join('\n') : ''}${next.length ? '\n\n<b>بازی‌های بعدی</b>\n' + next.map(m => line(m) + ` (${LN[m.lg] || ''})`).join('\n') : ''}\n\n<i>ساعت‌ها به وقت تهران · منبع: ESPN</i>`)
+    return send(`⚽ <b>${tm[0]}</b>\n\n${past.length ? '<b>آخرین بازی‌ها</b>\n' + past.map(m => line(m) + (m.goals.length ? '\n   ⚽ ' + m.goals.map(g => esc(g.by || '') + ' ' + fa(g.min || '')).join('، ') : '')).join('\n') : ''}${next.length ? '\n\n<b>بازی‌های بعدی</b>\n' + next.map(m => line(m) + ` (${LN[m.lg] || ''})`).join('\n') : ''}\n\n<i>ساعت‌ها به وقت تهران</i>`)
   }
 }
 
