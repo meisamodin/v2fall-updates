@@ -707,6 +707,11 @@ export async function onRequestPost(ctx) {
         // The AI part is slow, so it gets ~8 s; if it isn't ready, the answer is kept and shows on the next keystroke.
         const raw = String(iq.query || '').trim(), key = raw.replace(/[\s؟?!.،]+/g, ' ').trim().toLowerCase()
         if (key.length >= 6 && !/^(نجوا|whisper)\b/i.test(raw) && !/رادار|radar|ایرانسل|همراه ?اول|رایتل|مخابرات|شاتل|آسیاتک|مبین|^دانلود|^نصب|v2fall|وی ?تو ?فال/i.test(raw)) {
+          // only for channel members, like private chat (owner, 27 Dec)
+          if (String(iq.from.id) !== admin && !(await kv.get('tgm:' + iq.from.id))) {
+            if (await isMember(env, iq.from.id)) await kv.put('tgm:' + iq.from.id, '1', { expirationTtl: 6 * 3600 })
+            else { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 10, is_personal: true, button: { text: '📢 اول عضو کانال @v2fall شو', start_parameter: 'join' }, results: [{ type: 'article', id: 'join', title: '📢 برای این قابلیت عضو کانال @v2fall شو', description: 'بعد از عضویت دوباره همین را بنویس', input_message_content: { message_text: '📢 کانال V2Fall: @v2fall' }, reply_markup: { inline_keyboard: [[{ text: '📢 عضویت در کانال', url: 'https://t.me/v2fall' }]] } }] }); return new Response('ok') }
+          }
           const box = [], res = (id, title, text, html) => box.push({ type: 'article', id, title: title.slice(0, 64), description: String(text).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').slice(0, 110), input_message_content: { message_text: String(text).slice(0, 4000), ...(html ? { parse_mode: 'HTML' } : {}), link_preview_options: { is_disabled: true } } })
           const fw = footWord(raw)
           if (fw) { let t = ''; await footAnswer(env, 0, 0, fw, async x => { t += (t ? '\n\n' : '') + x; return { ok: true } }).catch(() => {}); if (t) res('ft' + key.length, '⚽ ' + raw, t, true) }
