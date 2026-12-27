@@ -102,7 +102,8 @@ export async function callOAI(url, key, model, msgs, signal, o = {}) {
   const r = await fetch(url, {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'HTTP-Referer': 'https://v2fall.com', 'X-Title': 'V2Fall' },
-    body: JSON.stringify({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }),
+    // Z.ai's GLM «flash» models think first by default (that took them past every time limit): answer straight away
+    body: JSON.stringify(Object.assign({ model, messages: msgs, max_tokens: o.maxTokens || MAX_TOKENS, temperature: 0.3 }, /api\.z\.ai|bigmodel\.cn/.test(url) ? { thinking: { type: 'disabled' } } : {})),
   })
   if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404 || r.status === 402) COOL.set(model, Date.now() + 15 * 60000); return '' }
   const j = await r.json().catch(() => null)
@@ -189,7 +190,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
           ? await callGemini(key, m, sys, messages, AbortSignal.timeout(leftP()), { json, maxTokens, whole })
           : p.kind === 'claude' ? await callClaude(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
           : p.kind === 'openrouter' ? await callOpenRouter(key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
-          : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole })
+          : await callOAI(p.url, key, m, withSys, AbortSignal.timeout(p.key === 'ZAI_KEY' ? Math.max(leftP(), Math.min(25000, until - Date.now())) : leftP()), { maxTokens, whole })
         if (a) { scNote(String(m), true, Date.now() - t1); return done({ answer: a.text || a, by: String(a.by || m).replace(/:free$/, ''), _m: String(m) }) }
         else { scNote(String(m), false); if (!LASTERR[String(m)]) LASTERR[String(m)] = 'empty' }
       } catch (e) { scNote(String(m), false); LASTERR[String(m)] = String(e && (e.name === 'TimeoutError' ? 'timeout' : e.message) || e).slice(0, 60) }

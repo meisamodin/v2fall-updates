@@ -214,7 +214,7 @@ export async function seeImage(env, bytes, q, raw) {
   for (const [key, url, model, alt] of [['ZAI_KEY', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.6v-flash'], ['GITHUB_MODELS_KEY', 'https://models.github.ai/inference/chat/completions', 'openai/gpt-4.1'], ['GITHUB_MODELS_KEY', 'https://models.github.ai/inference/chat/completions', 'openai/gpt-4o'], ['GROQ_KEY', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct'], ['OPENROUTER_KEY', 'https://openrouter.ai/api/v1/chat/completions', 'google/gemma-3-27b-it:free', ['google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.2-24b-instruct:free', 'qwen/qwen2.5-vl-72b-instruct:free']], ['MISTRAL_KEY', 'https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest']]) {
     if (env[key]) need(model, (async () => {
       const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(13000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[key] },
-        body: JSON.stringify({ model, ...(alt ? { models: alt } : {}), max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
+        body: JSON.stringify({ model, ...(alt ? { models: alt } : {}), ...(/z\.ai/.test(url) ? { thinking: { type: 'disabled' } } : {}), max_tokens: 1500, messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: uri } }] }] }) })
       if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100))
       return (await r.json())?.choices?.[0]?.message?.content
     })())
