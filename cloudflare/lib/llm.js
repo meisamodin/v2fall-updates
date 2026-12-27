@@ -43,6 +43,10 @@ export const PROVIDERS = [
   { key: 'DASHSCOPE_KEY', kind: 'oai', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', models: ['qwen-max', 'qwen-plus', 'qwen-turbo'] },
   { key: 'SCALEWAY_KEY', kind: 'oai', url: 'https://api.scaleway.ai/v1/chat/completions', models: ['qwen3-235b-a22b-instruct-2507', 'gpt-oss-120b', 'llama-3.3-70b-instruct'] },
   { key: 'VERCEL_AI_KEY', kind: 'oai', url: 'https://ai-gateway.vercel.sh/v1/chat/completions', models: ['openai/gpt-4.1', 'google/gemini-2.5-pro', 'deepseek/deepseek-v3.1'] },
+  // SiliconFlow (China): free models with an account — Qwen, GLM and DeepSeek distills
+  { key: 'SILICONFLOW_KEY', kind: 'oai', url: 'https://api.siliconflow.com/v1/chat/completions', models: ['Qwen/Qwen3-8B', 'THUDM/GLM-4-9B-0414', 'deepseek-ai/DeepSeek-R1-0528-Qwen3-8B'] },
+  // Moonshot (Kimi, China): pay-as-you-go with a small starting credit
+  { key: 'MOONSHOT_KEY', kind: 'oai', url: 'https://api.moonshot.ai/v1/chat/completions', models: ['kimi-k2-0905-preview', 'moonshot-v1-32k'] },
   { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
 ]
 // free models that need no key at all (shared, rate-limited): the last resort, and one voice in the ensemble
