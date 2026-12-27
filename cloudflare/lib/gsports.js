@@ -32,15 +32,31 @@ export async function nbaText() {
   return `🏀 <b>نتایج NBA دیشب</b>\n\n${rows.join('\n')}${st ? '\n\n🏆 <b>صدر کنفرانس‌ها</b>\n' + st : ''}`
 }
 const OTHER = /کشتی|والیبال|فوتسال|بسکتبال|تکواندو|وزنه[‌ ]?برداری|جودو|کاراته|تنیس|هندبال|ووشو|بوکس|دوومیدانی|شنا|تیراندازی|دوچرخه|اسکی|المپیک|بازی‌های آسیایی|قهرمانی جهان|لیگ ملت‌ها/
+// without the AI: one clean line per news item — its first real sentence, no «tap the names…» or «follow…» lines
+const CTA = /لمس|کلیک|ببینید|ببین|دنبال کن|عضو شو|عضو شوید|لینک|اینجا|👇|🔗|⬇️|join|کانال|صفحه‌ی ما|بیشتر بخوانید/i
+function tidy(news) {
+  const out = [], seen = new Set()
+  for (const x of news) {
+    const ls = String(x).split(/\n+/).map(l => l.replace(/^[\s\p{Extended_Pictographic}\uFE0F\u200D🇦-🇿]+/u, '').trim()).filter(l => l.length > 12 && !CTA.test(l))
+    if (!ls.length) continue
+    let t = ls[0]; const cut = t.search(/[.!؟?](\s|$)/); if (cut > 40) t = t.slice(0, cut + 1)
+    if (t.length > 170) t = t.slice(0, t.lastIndexOf(' ', 165)) + '…'
+    const k = t.slice(0, 30); if (seen.has(k)) continue; seen.add(k)
+    const e = /والیبال/.test(t) ? '🏐' : /کشتی/.test(t) ? '🤼' : /فوتسال/.test(t) ? '⚽' : /بسکتبال/.test(t) ? '🏀' : /تکواندو|کاراته|جودو|ووشو|بوکس/.test(t) ? '🥋' : /وزنه/.test(t) ? '🏋️' : /تنیس/.test(t) ? '🎾' : '🏅'
+    out.push(e + ' ' + t); if (out.length >= 6) break
+  }
+  return out.join('\n')
+}
 export async function otherText(env, fs) {
   const seen = JSON.parse(await fs.get('sp:seen') || '[]'), news = []
-  for (const ch of ['varzesh3']) { const L = await readChannel(ch).catch(() => []); for (const p of L.slice(-40)) { const t = String(p.text || ''); if (!OTHER.test(t) || seen.includes(ch + p.id)) continue; seen.push(ch + p.id); news.push(t.replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 400)) } }
+  for (const ch of ['varzesh3']) { const L = await readChannel(ch).catch(() => []); for (const p of L.slice(-40)) { const t = String(p.text || ''); if (!OTHER.test(t) || seen.includes(ch + p.id)) continue; seen.push(ch + p.id); news.push(t.replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 600)) } }
   await fs.put('sp:seen', JSON.stringify(seen.slice(-300)))
   if (!news.length) return ''
   let body = ''
   try { const r = await runChain(env, 'You edit a Persian sports channel. Turn these news items about Iranian and world sports other than football (wrestling, volleyball, futsal, basketball, taekwondo…) into 4-8 short Persian bullet lines, each starting with a fitting emoji, the most important first, keeping every name, score and result exactly and fixing spelling. Never name a news agency, website, channel or @id. No opinion. Only the lines.', [{ role: 'user', content: news.slice(0, 14).join('\n---\n') }], { budget: 40000 })
     body = String(r && r.answer || '').trim() } catch (e) {}
-  if (!body) body = news.slice(0, 6).map(x => '• ' + x.slice(0, 200)).join('\n')
+  if (!body) body = tidy(news)
+  body = esc(body.replace(/\*\*/g, '')).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
   return `🤼 <b>ورزش‌های دیگر امروز</b>\n\n${faFix(body)}`
 }
 export async function sportsCron(env) {

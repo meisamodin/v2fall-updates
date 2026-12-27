@@ -1,3 +1,4 @@
+import { tableSvg, sendTablePhoto } from './gtable.js'
 // Football (owner asked 27 Dec: the bot should talk football in football groups). Live scores, fixtures, results and
 // league tables from ESPN's public scoreboard (no key), Iranian football news from the varzesh3 channel's public page,
 // all in Persian; the AI gets the same facts as context so it answers with today's numbers, not from memory.
@@ -22,7 +23,7 @@ const TEAMS = [['پرسپولیس', 'Persepolis', 'irn.1', /پرسپولیس|پ�
   ['پاری‌سن‌ژرمن', 'Paris Saint-Germain', 'fra.1', /پاری ?سن ?ژرمن|پی ?اس ?جی|psg/i]]
 const norm = x => String(x || '').toLowerCase().replace(/\b(fc|f\.c\.|cf|sc|club)\b|[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
 const same = (espn, ours) => { const a = norm(espn), b = norm(ours); return !!a && (a === b || a.startsWith(b + ' ') || (b.length > 5 && a.includes(b))) && !(b === 'esteghlal' && a.includes('khuzestan')) }
-const NMX = { 'Al Nassr': 'النصر', 'Al Hilal': 'الهلال', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الاهلی', 'Al Ahli Saudi': 'الاهلی عربستان', 'Al Wasl': 'الوصل', 'Al Sadd': 'السد', 'Al Duhail': 'الدحیل', 'Al Gharafa': 'الغرافه', 'Al Rayyan': 'الریان', 'Sharjah': 'الشارجه', 'Al Ain': 'العین', 'Shabab Al Ahli': 'شباب الاهلی', 'Al Shorta': 'الشرطه', 'Al Wahda': 'الوحده', 'Al Taawoun': 'التعاون', 'Al Qadsiah': 'القادسیه', 'Al Shabab': 'الشباب', 'Al Fateh': 'الفتح', 'Pakhtakor': 'پاختاکور', 'Nasaf': 'نساف', 'Ulsan HD': 'اولسان', 'Al Hussein': 'الحسین', 'Kawasaki Frontale': 'کاوازاکی', 'Yokohama F. Marinos': 'یوکوهاما', 'Johor Darul Ta\'zim': 'جوهور', 'Buriram United': 'بوریرام', 'Shanghai Port': 'شانگهای پورت',
+const NMX = { 'Hull City': 'هال سیتی', 'Sunderland': 'ساندرلند', 'Leeds United': 'لیدز', 'Burnley': 'برنلی', 'Ipswich Town': 'ایپسویچ', 'Coventry City': 'کاونتری', 'Al Nassr': 'النصر', 'Al Hilal': 'الهلال', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الاهلی', 'Al Ahli Saudi': 'الاهلی عربستان', 'Al Wasl': 'الوصل', 'Al Sadd': 'السد', 'Al Duhail': 'الدحیل', 'Al Gharafa': 'الغرافه', 'Al Rayyan': 'الریان', 'Sharjah': 'الشارجه', 'Al Ain': 'العین', 'Shabab Al Ahli': 'شباب الاهلی', 'Al Shorta': 'الشرطه', 'Al Wahda': 'الوحده', 'Al Taawoun': 'التعاون', 'Al Qadsiah': 'القادسیه', 'Al Shabab': 'الشباب', 'Al Fateh': 'الفتح', 'Pakhtakor': 'پاختاکور', 'Nasaf': 'نساف', 'Ulsan HD': 'اولسان', 'Al Hussein': 'الحسین', 'Kawasaki Frontale': 'کاوازاکی', 'Yokohama F. Marinos': 'یوکوهاما', 'Johor Darul Ta\'zim': 'جوهور', 'Buriram United': 'بوریرام', 'Shanghai Port': 'شانگهای پورت',
   'Tottenham Hotspur': 'تاتنهام', 'Newcastle United': 'نیوکاسل', 'Aston Villa': 'استون ویلا', 'West Ham United': 'وستهام', 'Everton': 'اورتون', 'Brighton & Hove Albion': 'برایتون', 'Crystal Palace': 'کریستال پالاس', 'Fulham': 'فولام', 'Brentford': 'برنتفورد', 'Wolverhampton Wanderers': 'ولوز', 'Nottingham Forest': 'ناتینگهام فارست', 'AFC Bournemouth': 'بورنموث', 'Leeds United': 'لیدز', 'Sunderland': 'ساندرلند', 'Burnley': 'برنلی', 'Coventry City': 'کاونتری', 'Ipswich Town': 'ایپسویچ', 'Leicester City': 'لستر', 'Southampton': 'ساوتهمپتون',
   'Sevilla': 'سویا', 'Real Sociedad': 'رئال سوسیداد', 'Villarreal': 'ویارئال', 'Real Betis': 'رئال بتیس', 'Athletic Club': 'اتلتیک بیلبائو', 'Valencia': 'والنسیا', 'Girona': 'جیرونا', 'Celta Vigo': 'سلتاویگو', 'AS Roma': 'رم', 'Lazio': 'لاتزیو', 'Atalanta': 'آتالانتا', 'Fiorentina': 'فیورنتینا', 'Bologna': 'بولونیا', 'Torino': 'تورینو', 'RB Leipzig': 'لایپزیش', 'Eintracht Frankfurt': 'آینتراخت فرانکفورت', 'VfB Stuttgart': 'اشتوتگارت', 'Borussia Mönchengladbach': 'مونشن‌گلادباخ', 'VfL Wolfsburg': 'ولفسبورگ', 'Olympique de Marseille': 'مارسی', 'Marseille': 'مارسی', 'Lyon': 'لیون', 'Monaco': 'موناکو', 'AS Monaco': 'موناکو', 'Lille': 'لیل', 'Benfica': 'بنفیکا', 'FC Porto': 'پورتو', 'Sporting CP': 'اسپورتینگ', 'Ajax Amsterdam': 'آژاکس', 'PSV Eindhoven': 'آیندهوون', 'Feyenoord Rotterdam': 'فاینورد', 'Galatasaray': 'گالاتاسرای', 'Fenerbahce': 'فنرباغچه', 'Celtic': 'سلتیک', 'Club Brugge': 'کلوب بروژ' }
 const nm = n => { const t = TEAMS.find(x => same(n, x[1])); return t ? t[0] : NMX[n] || n }
@@ -82,6 +83,13 @@ export async function iranTable() {
     return rows.slice(0, 16).map((r, i) => `${fa(i + 1)}. ${esc(nm(r.n))} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(r.gf - r.ga)})`).join('\n')
   }
   return ''
+}
+async function tableRows(lg, hl) {
+  const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
+  if (!ents || !ents.length) return null
+  const st = (e, k) => { const s = (e.stats || []).find(x => x.name === k || x.abbreviation === k); return s ? s.value ?? s.displayValue : '' }
+  const H = (hl || []).map(String), mark = e => H.some(h => same(e.team.displayName, h) || h === e.team.displayName)
+  return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).map((e, i) => ({ rank: st(e, 'rank') || i + 1, name: nm(e.team.displayName), gp: st(e, 'gamesPlayed'), gd: st(e, 'pointDifferential') ?? 0, pts: st(e, 'points'), hl: mark(e), zc: e.note && e.note.color ? '#' + String(e.note.color).replace(/^#/, '') : '' }))
 }
 async function table(lg, hl) {
   const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
@@ -265,6 +273,8 @@ export async function goalsCron(env) {
   for (const [k, q] of Object.entries(Q)) {
     if (q.due > Date.now()) continue
     delete Q[k]; const [c, lg] = [k.slice(0, k.lastIndexOf('|')), k.slice(k.lastIndexOf('|') + 1)]
+    const rows = lg === 'irn.1' ? null : await tableRows(lg, q.t).catch(() => null), cap = `📊 <b>جدول ${LN[lg] || ''}</b> — بعد از بازی‌های امروز`
+    if (rows && rows.length && await sendTablePhoto(env, c, cap, tableSvg('جدول ' + (LN[lg] || ''), 'بعد از بازی‌های امروز', rows.slice(0, 24)))) continue
     const tb = lg === 'irn.1' ? await iranTable().catch(() => '') : await table(lg, q.t).catch(() => '')
     if (tb) await call(env, 'sendMessage', { chat_id: c, text: `📊 <b>جدول ${LN[lg] || ''} بعد از بازی‌های امروز</b>\n\n${tb}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
   }

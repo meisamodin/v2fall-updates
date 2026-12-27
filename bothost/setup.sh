@@ -25,13 +25,18 @@ mkdir -p "$APP/app" "$DATA"
 rm -rf "$APP/app.new" && mkdir -p "$APP/app.new" && tar xzf "$APP/app.tgz" -C "$APP/app.new" && rm -rf "$APP/app.old" && { [ -d "$APP/app" ] && mv "$APP/app" "$APP/app.old" || true; } && mv "$APP/app.new" "$APP/app"
 install -m 600 -o v2fall-bot "$APP/env.json" "$DATA/env.json" && rm -f "$APP/env.json"
 chown -R v2fall-bot "$DATA"; chown -R root:root "$APP"; chmod -R a+rX "$APP"
+# league-table pictures: resvg and the Vazirmatn font (MIT / OFL), kept between deploys; the bot runs without them
+if [ ! -f "$APP/render/node_modules/vazirmatn/fonts/ttf/Vazirmatn-Bold.ttf" ] || [ ! -d "$APP/render/node_modules/@resvg/resvg-js" ]; then
+  mkdir -p "$APP/render" && (cd "$APP/render" && { [ -f package.json ] || echo '{"name":"render","private":true}' > package.json; } && npm i --silent --no-audit --no-fund @resvg/resvg-js@2 vazirmatn >/dev/null 2>&1) || echo "render: install failed (text tables only)"
+  chmod -R a+rX "$APP/render" 2>/dev/null || true
+fi
 cat > /etc/systemd/system/v2fall-bot.service <<UNIT
 [Unit]
 Description=V2Fall Telegram bot
 After=network-online.target
 [Service]
 User=v2fall-bot
-Environment=BOT_ROOT=$APP/app/cloudflare BOT_DATA=$DATA PORT=8787 BIND=127.0.0.1 NODE_OPTIONS=--no-warnings
+Environment=BOT_ROOT=$APP/app/cloudflare BOT_DATA=$DATA RENDER_DIR=$APP/render PORT=8787 BIND=127.0.0.1 NODE_OPTIONS=--no-warnings
 ExecStart=/usr/bin/node $APP/app/bothost/server.mjs
 Restart=always
 RestartSec=3

@@ -11,6 +11,14 @@ import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { omHandle, omStats } from './om.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
+// pictures (league tables): resvg + the Vazirmatn font, installed once by setup.sh in /opt/v2fall-bot/render; the bot
+// works without them (it then sends text)
+try {
+  const RD = process.env.RENDER_DIR || '/opt/v2fall-bot/render', req = createRequire(path.join(RD, 'x.js')), { Resvg } = req('@resvg/resvg-js')
+  const fd = path.join(RD, 'node_modules/vazirmatn/fonts/ttf'), files = ['Regular', 'SemiBold', 'Bold', 'ExtraBold'].map(w => path.join(fd, `Vazirmatn-${w}.ttf`)).filter(f => fs.existsSync(f))
+  if (files.length) globalThis.__svgPng = svg => new Resvg(svg, { font: { fontFiles: files, loadSystemFonts: false, defaultFontFamily: 'Vazirmatn' } }).render().asPng()
+} catch (e) { console.log('render: off (' + String(e && e.message || e).slice(0, 80) + ')') }
 
 const ROOT = process.env.BOT_ROOT || '/opt/v2fall-bot/app/cloudflare'
 const DATA = process.env.BOT_DATA || '/var/lib/v2fall-bot'
