@@ -9,7 +9,7 @@ import { seeImage } from './groupbot.js'
 // the feed's own state lives in D1 (table feedkv), not in KV: the feed writes on every run, and KV allows only so many
 // writes a day (when they run out, every KV write in the bot fails). KV stays the fallback when there is no D1.
 let FT = false
-function FS(env) {
+export function FS(env) {
   const d = env.STATS
   if (!d || !d.prepare) return env.CODES
   const ready = async () => { if (!FT) { await d.prepare('CREATE TABLE IF NOT EXISTS feedkv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)').run(); FT = true } }

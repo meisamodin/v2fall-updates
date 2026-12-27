@@ -23,6 +23,7 @@ import { helpSend, helpCb } from '../lib/helpcenter.js';
 import { whois, nameSeen } from '../lib/ident.js';
 import { seenIn } from '../lib/gmore.js';
 import { oops, healthText, withKV } from '../lib/health.js';
+import { healReport } from '../lib/gheal.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
@@ -1014,6 +1015,7 @@ export async function onRequestPost(ctx) {
         await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔐 لینک ورود به پنل وب (یک‌بارمصرف، ۱۰ دقیقه):', reply_markup: { inline_keyboard: [[{ text: '🖥 ورود به پنل', url: new URL(request.url).origin + '/adm?t=' + t }]] } })
         return new Response('ok')
       }
+      if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'feed' && String(m.from.id) === admin) { await feedCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
       if (MORE_CMDS.includes(qc)) { await moreCmd(gctx, m, qc, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok'); }
