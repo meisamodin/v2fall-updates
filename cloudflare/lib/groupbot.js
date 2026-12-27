@@ -303,6 +303,10 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const mem = await memRead(chat, env, 60)
   if (/^(خلاصه|summary|summarize|جمع ?بندی)/i.test(q) || HIST_Q.test(q)) return summarize(env, chat, q, mem)
   const deep = !!file || (!!seen && !STUCK.test(q) && !/v2fall|vfall|خطا|error|failed|timeout|connect/i.test(seen.slice(0, 400)) && (q.length < 4 || /حل|جواب|سوال|سؤال|چیه|چیست|answer|solve|this|این/i.test(q))) || DEEP.test(q + ' ' + seen.slice(0, 600) + ' ' + quoted.slice(0, 600))
+  // the weather comes short first; a reply «کامل بگو» to that short answer asks for the full report of the same place
+  let wxFull = false
+  { const m = /^🌤️ آب‌وهوای ([^\n]+)/.exec(String(replyText || '')); if (m && /کامل|بیشتر|جزئیات|مفصل|full|detail|more/i.test(q)) { q = 'آب و هوای ' + m[1].trim() + ' — گزارش کامل و مفصل'; wxFull = true; replyText = '' } }
+  if (/کامل|مفصل|جزئیات|full report|detail/i.test(q)) wxFull = true
   const qn = q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' ')
   const about = (isAboutV2(qn + ' ' + seen) && !(deep && !/v2fall|vfall|وی ?(تو|۲|2) ?فال/i.test(q))) || (!!replyText && isAboutV2(qn)) || !!log || (!!seller && isAboutV2(qn + ' panel'))
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
@@ -365,6 +369,12 @@ ALL GUIDES:
 ${all}
 ${ctx ? '\nMOST RELEVANT GUIDES:\n' + ctx : ''}
 ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: text»; the person asking now is #' + user + '. Use it for follow-ups and for «what did X say»; do not drag its topics into an answer about something else):\n' + memText(mem, 60) : ''}`
+  // short weather by default (the plain forecast + its chart, no AI wait); the full report when asked
+  { const k = String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')
+    if (!wxFull && !media && WXP.has(k) && !mk && !/قیمت|فوتبال|بازی/.test(q)) {
+      const rows = [[['🌤️', 'اپ رایگان Arvan Weather', 'url:https://meisamodin.github.io/arvan-weather/']]]; if (+chat < 0) rows.push(fbRow())
+      await botCount(env, [+chat < 0 ? 'ans:g' : 'ans:p', 'who:' + user, 'wx:short']).catch(() => {})
+      return { text: WXP.get(k) + '\n\n📝 گزارش کامل می‌خوای؟ روی همین پیام ریپلای بزن و بنویس «کامل بگو».', rows, q, md: false, chart: WXCH.get(k) || '' } } }
   const msgs = [{ role: 'system', content: sys }]
   if (replyText) msgs.push({ role: 'assistant', content: String(replyText).slice(0, 900) })
   msgs.push({ role: 'user', content: qn.trim() || q || 'Answer or solve the question in this picture; if there is none, explain what it shows and what to do.' })
