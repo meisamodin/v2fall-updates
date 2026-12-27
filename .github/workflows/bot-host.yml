@@ -14,7 +14,7 @@ on:
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
-concurrency: { group: bot-host, cancel-in-progress: false }
+concurrency: { group: "${{ (inputs.action == 'diag' || inputs.action == 'probe') && format('bot-look-{0}', github.run_id) || 'bot-host' }}", cancel-in-progress: false } # looking never waits behind (or cancels) a deploy
 permissions: { contents: read }
 jobs:
   run:
