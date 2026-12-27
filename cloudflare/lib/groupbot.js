@@ -642,6 +642,7 @@ export async function statAdd(env, chat, f) {
   if (f.g) { s.g = s.g || {}; s.g[f.g] = (s.g[f.g] || 0) + 1 }
   if (f.op) { s.op = s.op || {}; s.op[f.op] = (s.op[f.op] || 0) + 1 }
   if (f.down) { s.down = s.down || {}; s.down[f.down] = (s.down[f.down] || 0) + 1 }
+  if (f.miss) try { const d = env.STATS; if (d && d.prepare) { await d.prepare('CREATE TABLE IF NOT EXISTS qmiss (t INTEGER, chat TEXT, q TEXT)').run(); await d.prepare('INSERT INTO qmiss (t, chat, q) VALUES (?1, ?2, ?3)').bind(Date.now(), String(chat), String(f.miss).slice(0, 300)).run() } } catch (e) {}
   if (f.miss) { s.miss = (s.miss || []).filter(x => x !== f.miss); s.miss.push(String(f.miss).slice(0, 160)); s.miss = s.miss.slice(-15) }
   if (!s.from) s.from = Math.floor(Date.now() / 1000)
   if (f.q) { const g = await grpGet(env, chat); if (g.t || g.since) await grpSet(env, chat, { q: (g.q || 0) + f.q }) }

@@ -55,7 +55,7 @@ async function folderChannels(link) {
   return [...out]
 }
 // the newest posts of a public channel, from its web page
-async function readChannel(name) {
+export async function readChannel(name) {
   const r = await fetch(`https://t.me/s/${name}`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })
   if (!r.ok) return []
   const h = await r.text(), out = []
@@ -241,6 +241,10 @@ function tagsFor(text) { const t = String(text || ''), out = []; for (const [re,
 const cleanBody = (t, c) => { let x = String(t || '').split('\n').filter(l => !/^\s*(⏳ ارسال خودکار نشد|📰 (<b>)?پست پیشنهادی|🖼 |🎬 |🔗 t\.me\/|📰 این پست را)/.test(l)).join('\n'); if (c && c.sign) for (const sl of String(c.sign).split('\n').map(z => z.trim()).filter(Boolean)) x = x.split('\n').filter(l => l.trim() !== sl).join('\n'); x = x.split('\n').filter(l => !/^\s*(#[^\s#]+\s*)+$/.test(l)).join('\n'); return x.replace(/\n{3,}/g, '\n\n').trim() }
 async function publish(env, c, text, ph) {
   text = cleanBody(text, c)
+  // last guard: the same text never goes out twice in 6 hours, whichever run or button sends it (atomic in D1)
+  try { const d = env.STATS; if (d && d.prepare) { await FS(env).get('feed:lock'); const n = text.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 160), now = Date.now()
+    const r = await d.prepare("INSERT INTO feedkv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, exp = excluded.exp WHERE feedkv.exp < ?4").bind('pub:' + n, String(now), now + 6 * 3600e3, now).run()
+    if (r && r.meta && r.meta.changes === 0) return { ok: false, dup: true } } } catch (e) {}
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
   if (c.tags !== false && !/(^|\s)#[^\s#]+\s*$/.test(text.trim())) text = text.trimEnd() + '\n\n' + tagsFor(text)
   const body = text + (c.sign ? '\n\n' + c.sign : ''), cap = body.length <= 1024
@@ -323,6 +327,12 @@ async function weekReport(env, c, force) {
   return true
 }
 
+async function runLock(env) {
+  const d = env.STATS; if (!d || !d.prepare) return true
+  try { await FS(env).get('feed:lock') // makes sure the table exists
+    const now = Date.now(), r = await d.prepare("INSERT INTO feedkv (k, v, exp) VALUES ('feed:runlock', ?1, NULL) ON CONFLICT (k) DO UPDATE SET v = excluded.v WHERE CAST(feedkv.v AS INTEGER) < ?2").bind(String(now), now - 240e3).run()
+    return !!(r && r.meta && r.meta.changes) } catch (e) { return true }
+}
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
@@ -331,6 +341,8 @@ export async function feedCron(env) {
   await FS(env).put('cron:last', String(Date.now())).catch(() => {})
   const T0 = Date.now(), dbg = o => FS(env).put('dbg:feed', JSON.stringify(Object.assign({ at: new Date().toISOString(), ms: Date.now() - T0, mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, on: c.on, src: (c.src || []).length }, o)), { expirationTtl: 3 * 86400 }).catch(() => {})
   
+  // one run at a time (27 Dec: the timer and the self-heal rerun both posted the same news): an atomic D1 lock for 4 minutes
+  if (!(await runLock(env))) { await dbg({ skip: 'another run' }).catch(() => {}); return }
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
   if (c.on && c.to) await queueTick(env, c).catch(() => {})
@@ -371,7 +383,10 @@ export async function feedCron(env) {
   const liveKey = 'feed:live:' + hour, liveN = +(await FS(env).get(liveKey)) || 0
   const liveT = cand.filter(x => x.live).slice(0, Math.max(0, 8 - liveN))
   if (liveT.length) await FS(env).put(liveKey, String(liveN + liveT.length), { expirationTtl: 7200 })
-  const norm = cand.filter(x => !x.hot && !x.live).slice(0, Math.max(0, Math.min(5, c.rate - sent)))
+  // the channel's own audience (learned hourly from the views of its posts): busy hours get up to half again as many
+  // posts, quiet hours fewer — the hourly cap stays the owner's /feed rate on average
+  let rateNow = c.rate; try { const hv = JSON.parse(await FS(env).get('feed:hours') || 'null'); if (hv && hv.f) { const k = hv.f[String(teh().h)]; if (k) rateNow = Math.max(1, Math.round(c.rate * Math.max(0.5, Math.min(1.5, k)))) } } catch (e) {}
+  const norm = cand.filter(x => !x.hot && !x.live).slice(0, Math.max(0, Math.min(5, rateNow - sent)))
   const hotT = cand.filter(x => x.hot && !x.live).slice(0, Math.max(0, 3 - hotN))
   const take = liveT.concat(hotT, norm).slice(0, 8)
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
