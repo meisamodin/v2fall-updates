@@ -22,7 +22,10 @@ const TEAMS = [['پرسپولیس', 'Persepolis', 'irn.1', /پرسپولیس|پ�
   ['پاری‌سن‌ژرمن', 'Paris Saint-Germain', 'fra.1', /پاری ?سن ?ژرمن|پی ?اس ?جی|psg/i]]
 const norm = x => String(x || '').toLowerCase().replace(/\b(fc|f\.c\.|cf|sc|club)\b|[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
 const same = (espn, ours) => { const a = norm(espn), b = norm(ours); return !!a && (a === b || a.startsWith(b + ' ') || (b.length > 5 && a.includes(b))) && !(b === 'esteghlal' && a.includes('khuzestan')) }
-const nm = n => { const t = TEAMS.find(x => same(n, x[1])); return t ? t[0] : n }
+const NMX = { 'Al Nassr': 'النصر', 'Al Hilal': 'الهلال', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الاهلی', 'Al Ahli Saudi': 'الاهلی عربستان', 'Al Wasl': 'الوصل', 'Al Sadd': 'السد', 'Al Duhail': 'الدحیل', 'Al Gharafa': 'الغرافه', 'Al Rayyan': 'الریان', 'Sharjah': 'الشارجه', 'Al Ain': 'العین', 'Shabab Al Ahli': 'شباب الاهلی', 'Al Shorta': 'الشرطه', 'Al Wahda': 'الوحده', 'Al Taawoun': 'التعاون', 'Al Qadsiah': 'القادسیه', 'Al Shabab': 'الشباب', 'Al Fateh': 'الفتح', 'Pakhtakor': 'پاختاکور', 'Nasaf': 'نساف', 'Ulsan HD': 'اولسان', 'Al Hussein': 'الحسین', 'Kawasaki Frontale': 'کاوازاکی', 'Yokohama F. Marinos': 'یوکوهاما', 'Johor Darul Ta\'zim': 'جوهور', 'Buriram United': 'بوریرام', 'Shanghai Port': 'شانگهای پورت',
+  'Tottenham Hotspur': 'تاتنهام', 'Newcastle United': 'نیوکاسل', 'Aston Villa': 'استون ویلا', 'West Ham United': 'وستهام', 'Everton': 'اورتون', 'Brighton & Hove Albion': 'برایتون', 'Crystal Palace': 'کریستال پالاس', 'Fulham': 'فولام', 'Brentford': 'برنتفورد', 'Wolverhampton Wanderers': 'ولوز', 'Nottingham Forest': 'ناتینگهام فارست', 'AFC Bournemouth': 'بورنموث', 'Leeds United': 'لیدز', 'Sunderland': 'ساندرلند', 'Burnley': 'برنلی', 'Coventry City': 'کاونتری', 'Ipswich Town': 'ایپسویچ', 'Leicester City': 'لستر', 'Southampton': 'ساوتهمپتون',
+  'Sevilla': 'سویا', 'Real Sociedad': 'رئال سوسیداد', 'Villarreal': 'ویارئال', 'Real Betis': 'رئال بتیس', 'Athletic Club': 'اتلتیک بیلبائو', 'Valencia': 'والنسیا', 'Girona': 'جیرونا', 'Celta Vigo': 'سلتاویگو', 'AS Roma': 'رم', 'Lazio': 'لاتزیو', 'Atalanta': 'آتالانتا', 'Fiorentina': 'فیورنتینا', 'Bologna': 'بولونیا', 'Torino': 'تورینو', 'RB Leipzig': 'لایپزیش', 'Eintracht Frankfurt': 'آینتراخت فرانکفورت', 'VfB Stuttgart': 'اشتوتگارت', 'Borussia Mönchengladbach': 'مونشن‌گلادباخ', 'VfL Wolfsburg': 'ولفسبورگ', 'Olympique de Marseille': 'مارسی', 'Marseille': 'مارسی', 'Lyon': 'لیون', 'Monaco': 'موناکو', 'AS Monaco': 'موناکو', 'Lille': 'لیل', 'Benfica': 'بنفیکا', 'FC Porto': 'پورتو', 'Sporting CP': 'اسپورتینگ', 'Ajax Amsterdam': 'آژاکس', 'PSV Eindhoven': 'آیندهوون', 'Feyenoord Rotterdam': 'فاینورد', 'Galatasaray': 'گالاتاسرای', 'Fenerbahce': 'فنرباغچه', 'Celtic': 'سلتیک', 'Club Brugge': 'کلوب بروژ' }
+const nm = n => { const t = TEAMS.find(x => same(n, x[1])); return t ? t[0] : NMX[n] || n }
 const teh = t => new Date(new Date(t).getTime() + 3.5 * 36e5)
 const when = t => { const d = teh(t), n = teh(Date.now()), day = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())) / 864e5); const hm = fa(String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0')); return (day === 0 ? 'امروز' : day === 1 ? 'فردا' : day === -1 ? 'دیروز' : new Date(t).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' })) + ' ' + hm }
 const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '')
@@ -32,8 +35,9 @@ function ev(e) {
   const c = e.competitions && e.competitions[0] || {}, cs = c.competitors || [], h = cs.find(x => x.homeAway === 'home') || cs[0] || {}, a = cs.find(x => x.homeAway === 'away') || cs[1] || {}, st = (e.status || c.status || {}).type || {}
   const goals = (c.details || []).filter(d => d.scoringPlay).map(d => ({ min: d.clock && d.clock.displayValue, by: d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName, team: d.team && d.team.id }))
   // every goal and red card, with an id that stays the same between reads (for the live posts)
-  const evs = (c.details || []).filter(d => d.scoringPlay || d.redCard).map(d => { const tx = (d.type && d.type.text) || '', by = d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName || '', min = d.clock && d.clock.displayValue || ''
-    return { k: (d.scoringPlay ? 'g' : 'r') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, home: d.team && h.team && d.team.id === h.team.id } })
+  const evs = (c.details || []).filter(d => d.scoringPlay || d.redCard || d.yellowCard).map(d => { const tx = (d.type && d.type.text) || '', by = d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName || '', min = d.clock && d.clock.displayValue || ''
+    const as = d.scoringPlay && d.athletesInvolved && d.athletesInvolved[1] && d.athletesInvolved[1].displayName || ''
+    return { k: (d.scoringPlay ? 'g' : d.redCard ? 'r' : 'y') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, yellow: !!d.yellowCard && !d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, as, home: d.team && h.team && d.team.id === h.team.id } })
   return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, half: st.name === 'STATUS_HALFTIME', clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
 }
 const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${nm(m.a)}`
@@ -147,32 +151,97 @@ export async function footToggle(env, chat) {
   return on
 }
 // every minute: the scoreboards of what groups follow, and what happened since the last look
+// the match's extras and numbers (ESPN's match summary): woodwork, missed or saved penalties, VAR; corners, offsides…
+async function summary(lg, id) {
+  const j = await jget(API + lg + '/summary?event=' + id, 45); if (!j) return null
+  const ke = (j.keyEvents || []).map(e => ({ id: e.id, t: String(e.type && (e.type.text || e.type.type) || ''), tx: String(e.text || e.shortText || ''), min: e.clock && e.clock.displayValue || '', team: e.team && e.team.displayName || '', who: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[0] || '' }))
+  const st = {}; for (const t of (j.boxscore && j.boxscore.teams) || []) { const o = {}; for (const x of t.statistics || []) o[x.name] = x.displayValue; st[t.homeAway || (Object.keys(st).length ? 'away' : 'home')] = o }
+  return { ke, st }
+}
+const STATS = [['possessionPct', 'مالکیت توپ', '٪'], ['totalShots', 'شوت'], ['shotsOnTarget', 'شوت در چارچوب'], ['wonCorners', 'کرنر'], ['offsides', 'آفساید'], ['foulsCommitted', 'خطا'], ['yellowCards', 'کارت زرد'], ['saves', 'سیو دروازه‌بان']]
+const statLines = (S, m) => { if (!S || !S.home || !S.away) return ''; const r = STATS.filter(([k]) => S.home[k] != null && S.away[k] != null).map(([k, n, u]) => `${fa(Math.round(parseFloat(S.home[k]) || 0))}${u || ''} ${n} ${fa(Math.round(parseFloat(S.away[k]) || 0))}${u || ''}`); return r.length ? `\n\n📊 <b>آمار</b> (${esc(nm(m.h))} | ${esc(nm(m.a))})\n` + r.join('\n') : '' }
+const XTRA = [[/woodwork|hit the (post|bar|crossbar)|post|crossbar/i, '🪵 <b>توپ به تیرک خورد!</b>'], [/penalty.*(miss|saved)|saved.*penalty/i, '🧤 <b>پنالتی از دست رفت!</b>'], [/VAR|disallowed|overturned/i, '📺 <b>بازبینی VAR</b>']]
+
+// Iran's league, read from a Persian football site (ESPN has no Iranian games): the league page lists the round,
+// each match page has the score and every incident (goal with assist, cards)
+const F11 = 'https://footba11.co'
+async function f11(path, ttl = 50) { try { const r = await fetch(F11 + path, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: ttl, cacheEverything: true } }); return r.ok ? await r.text() : '' } catch (e) { return '' } }
+const strip = x => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+function f11Match(b, id) {
+  const sb = /class="scoreboard[^"]*"[^>]*data-status="(\d+)"[^>]*data-time="(\d+)"/.exec(b); if (!sb) return null
+  const tn = [...b.matchAll(/class="teamname[^"]*">\s*<a[^>]*>([^<]+)<\/a>/g)].map(x => x[1].trim()); if (tn.length < 2) return null
+  const status = +sb[1], t0 = +sb[2] * 1000, evs = []; let hs = 0, as = 0
+  for (const row of b.split('incident-row').slice(1)) {
+    const tm = strip((/class="flex-item time">([^<]*)</.exec(row) || [])[1] || '')
+    const hi = row.indexOf('flex-item home'), ti = row.indexOf('flex-item time'), ai = row.indexOf('flex-item away')
+    for (const [side, part] of [['h', hi >= 0 && ti > hi ? row.slice(hi, ti) : ''], ['a', ai >= 0 ? row.slice(ai) : '']]) {
+      if (!part) continue
+      const names = [...part.matchAll(/incident-icon ([a-zA-Z]+)"[\s\S]*?<a [^>]*>\s*([^<]+?)\s*<\/a>/g)].map(x => [x[1], x[2]])
+      const sr = /score-result">\s*(\d+)\s*-\s*(\d+)/.exec(part)
+      for (let i = 0; i < names.length; i++) {
+        const [ic, who] = names[i]
+        if (/^(goal|penaltyGoal|ownGoal)$/.test(ic)) { const ast = names[i + 1] && names[i + 1][0] === 'assist' ? names[i + 1][1] : ''; evs.push({ k: 'g:' + tm + ':' + who, goal: true, own: ic === 'ownGoal', pen: ic === 'penaltyGoal', min: tm, by: who, as: ast, home: side === 'h' }); if (sr && +sr[1] + +sr[2] >= hs + as) { hs = +sr[1]; as = +sr[2] } }
+        else if (/red/i.test(ic)) evs.push({ k: 'r:' + tm + ':' + who, red: true, min: tm, by: who, home: side === 'h' })
+        else if (/yellow/i.test(ic)) evs.push({ k: 'y:' + tm + ':' + who, yellow: true, min: tm, by: who, home: side === 'h' })
+        else if (/missed|penaltyMiss|woodwork|post/i.test(ic)) evs.push({ k: 'x:' + tm + ':' + who + ic, xtra: /post|woodwork/i.test(ic) ? '🪵 <b>توپ به تیرک خورد!</b>' : '🧤 <b>پنالتی از دست رفت!</b>', min: tm, by: who, home: side === 'h' })
+      }
+    }
+  }
+  const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
+  const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
+  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), evs: evs.reverse() }
+}
+async function iranLive(env) {
+  const fs = FS(env), page = await f11('/tournament/27', 50); if (!page) return []
+  const out = []
+  for (const x of [...page.matchAll(/match\/(\d+)[^"]*"[^>]*data-status="(\d+)"/g)].slice(0, 40)) {
+    const id = x[1], st = +x[2], tk = 'f11:t:' + id
+    let t = +(await fs.get(tk) || 0)
+    if (st === 6 && !(await fs.get('goals:m:f11:' + id))) continue // long finished, never followed
+    if (!t || Math.abs(Date.now() - t) < 4 * 36e5) {
+      const b = await f11('/match/' + id, 40); const m = b && f11Match(b, id); if (!m) continue
+      t = new Date(m.t).getTime(); await fs.put(tk, String(t), { expirationTtl: 10 * 86400 })
+      if (m.state !== 'pre') out.push(m)
+    }
+  }
+  return out
+}
+
 export async function goalsCron(env) {
   const fs = FS(env), chats = JSON.parse(await fs.get('goals:chats') || '[]'); if (!chats.length) return
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
   const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
   const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
-  const ms = (await Promise.all(lgs.map(l => board(l, new Date())))).flat().filter(m => m.state !== 'pre')
-  const seenId = new Set()
+  const ms = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date())))).flat().filter(m => m.state !== 'pre')
+  if (lgs.includes('irn.1')) ms.push(...await iranLive(env).catch(() => []))
+  const seenId = new Set(), mn = x => fa(String(x || '').replace(/'/g, '').replace(/^(\d+)\+(\d+)$/, '$1+$2'))
   for (const m of ms) {
     if (seenId.has(m.id)) continue; seenId.add(m.id)
     const to = who(m); if (!to.length) continue
     const k = 'goals:m:' + m.id, old = JSON.parse(await fs.get(k) || 'null')
-    const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: m.evs.map(e => e.k) }
+    // the extras and numbers, only for games being played or just ended (one read each)
+    const S = !String(m.id).startsWith('f11:') && (m.state === 'in' || (m.done && old && !old.done)) ? await summary(m.lg, m.id).catch(() => null) : null
+    const xk = S ? S.ke.filter(e => XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
+    const all = [...m.evs, ...xk]
+    const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: all.map(e => e.k) }
     const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
+    const minute = parseInt(String(m.clock || m.min || '0')) || 0
     const posts = []
-    if (!old) { // first look: a game that has just started is announced; one already running is only noted (no flood)
-      if (m.state === 'in' && !m.evs.length && !m.done) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
+    if (!old) { // first look: only a game that has really just started is announced (no flood, no repeat of the list)
+      if (m.state === 'in' && !m.done && minute <= 4 && !all.length) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
     } else {
-      for (const e of m.evs.filter(e => !(old.seen || []).includes(e.k))) {
-        if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + fa(String(e.min).replace(/'/g, '')) : ''}\n${sc}${lgN}`)
-        else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + fa(String(e.min).replace(/'/g, '')) : ''} (${esc(nm(e.home ? m.h : m.a))})\n${sc}`)
+      for (const e of all.filter(e => !(old.seen || []).includes(e.k))) {
+        const side = e.home === undefined ? (e.team ? ` (${esc(nm(e.team))})` : '') : ` (${esc(nm(e.home ? m.h : m.a))})`
+        if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}`)
+        else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
+        else if (e.yellow) posts.push(`🟨 کارت زرد: ${esc(e.by || '')}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}`)
+        else if (e.xtra) posts.push(`${e.xtra}${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
       }
-      if (now.half && !old.half) posts.push(`⏸ <b>پایان نیمه‌ی اول</b>\n${sc}`)
-      if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${fa(String(e.min).replace(/'/g, ''))}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}`) }
+      if (now.half && !old.half) posts.push(`⏸ <b>پایان نیمه‌ی اول</b>\n${sc}${S ? statLines(S.st, m) : ''}`)
+      if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
-    for (const text of posts.slice(0, 4)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true })
+    for (const text of posts.slice(0, 6)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^🟨/.test(text) })
   }
 }
 
