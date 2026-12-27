@@ -9,7 +9,7 @@ name: bot-host
 on:
   workflow_dispatch:
     inputs:
-      action: { description: 'deploy | migrate | switch | back', default: deploy }
+      action: { description: 'deploy | migrate | kv | switch | back   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
@@ -79,9 +79,10 @@ jobs:
           scp -q app.tgz env.json bothost/setup.sh bot:/opt/v2fall-bot/ && rm -f env.json
           ssh bot "BOT_DOMAIN='$DOM' bash /opt/v2fall-bot/setup.sh"
       - name: Migrate the data from Cloudflare
-        if: steps.ok.outputs.go == '1' && env.ACTION == 'migrate'
+        if: steps.ok.outputs.go == '1' && (env.ACTION == 'migrate' || env.ACTION == 'kv')
         run: |
           A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          if [ "$ACTION" = migrate ]; then
           DB=$(curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[] | select(.name=="v2fall-stats") | .uuid' | head -1)
           # D1: an export (polled until ready), without the big statistics tables (the bot reads them from Cloudflare's APIs)
           B='{"output_format":"polling"}'; URL=""
@@ -95,6 +96,8 @@ jobs:
           open('d1.sql', 'w').write(';\n'.join(out))
           print('D1 kept', len(out), 'statements of', len(re.split(r';\n', s)))
           PY
+          fi
+          [ -f d1.sql ] || : > d1.sql
           # KV: every key with its value (bulk reads of 100)
           R=$(curl -sS -H "$H" "$A/storage/kv/namespaces?per_page=100"); KV=$(echo "$R" | jq -r '.result[]? | select(.title=="v2fall-codes") | .id' | head -1); echo "KV namespace: ${KV:-not found $(echo "$R" | jq -c .errors)}"
           : > keys.txt; C=""; while :; do R=$(curl -sS -H "$H" "$A/storage/kv/namespaces/$KV/keys?limit=1000${C:+&cursor=$C}"); echo "$R" | jq -e .success >/dev/null || { echo "KV list: $(echo "$R" | jq -c .errors)"; break; }; echo "$R" | jq -c '.result[]? | {k: .name, exp: .expiration}' >> keys.txt; C=$(echo "$R" | jq -r '.result_info.cursor // empty'); [ -z "$C" ] && break; done
@@ -122,7 +125,7 @@ jobs:
           print('KV values', n)
           PY
           scp -q d1.sql kv.jsonl bot:/var/lib/v2fall-bot/ && rm -f dump.sql d1.sql kv.jsonl keys.txt
-          ssh bot 'systemctl stop v2fall-bot; cd /var/lib/v2fall-bot && sudo -u v2fall-bot BOT_DATA=/var/lib/v2fall-bot node --no-warnings /opt/v2fall-bot/app/bothost/import.mjs d1.sql kv.jsonl; rm -f d1.sql kv.jsonl; systemctl start v2fall-bot'
+          ssh bot 'systemctl stop v2fall-bot; cd /var/lib/v2fall-bot && sudo -u v2fall-bot BOT_DATA=/var/lib/v2fall-bot KV_KEEP='$( [ "$ACTION" = kv ] && echo 1 )' node --no-warnings /opt/v2fall-bot/app/bothost/import.mjs d1.sql kv.jsonl; rm -f d1.sql kv.jsonl; systemctl start v2fall-bot'
       - name: Switch Telegram to the server
         if: steps.ok.outputs.go == '1' && env.ACTION == 'switch'
         run: |

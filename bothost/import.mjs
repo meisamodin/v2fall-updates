@@ -13,7 +13,7 @@ if (sqlFile && fs.existsSync(sqlFile)) {
   db.exec('COMMIT'); console.log('D1:', ok, 'statements', bad ? '(' + bad + ' skipped)' : '')
 }
 if (kvFile && fs.existsSync(kvFile)) {
-  const put = db.prepare('INSERT OR REPLACE INTO _kv (k, v, bin, exp) VALUES (?, ?, 0, ?)'); let n = 0
+  const put = db.prepare((process.env.KV_KEEP ? 'INSERT OR IGNORE' : 'INSERT OR REPLACE') + ' INTO _kv (k, v, bin, exp) VALUES (?, ?, 0, ?)'); let n = 0
   db.exec('BEGIN')
   for (const line of fs.readFileSync(kvFile, 'utf8').split('\n')) { if (!line.trim()) continue; try { const o = JSON.parse(line); if (o.v == null) continue; put.run(o.k, typeof o.v === 'string' ? o.v : JSON.stringify(o.v), o.exp ? o.exp * 1000 : null); n++ } catch (e) {} }
   db.exec('COMMIT'); console.log('KV:', n, 'keys')
