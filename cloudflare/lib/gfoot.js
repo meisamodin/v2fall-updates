@@ -55,6 +55,16 @@ async function iranNews() { try { const p = await readChannel('varzesh3'); retur
 // ESPN has no table for Iran's league: Wikipedia's current-season article has it (the Sports table module's numbers,
 // kept up to date by editors after each round); the order there is the standing
 export async function iranTable() {
+  // the freshest table first (updated right after each game); sources are never named in what the bot says
+  try {
+    const r = await fetch('https://footba11.co/tournament/27', { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 600, cacheEverything: true } })
+    if (r.ok) {
+      const b = await r.text(), i = b.indexOf('_overall'), part = i > 0 ? b.slice(i) : b
+      const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points') } }).filter(r => r.n && r.p !== '')
+      const seen = new Set(), L = rows.filter(r => !seen.has(r.n) && seen.add(r.n))
+      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); return `${fa(k + 1)}. ${esc(r.n)} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(isNaN(f - a) ? 0 : f - a)})` }).join('\n')
+    }
+  } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, season = `${y}–${String(y + 1).slice(2)}`
   for (const page of [`${season} Persian Gulf Pro League`, `Template:${season} Persian Gulf Pro League table`]) {
     const j = await jget('https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=wikitext&formatversion=2&origin=*&page=' + encodeURIComponent(page), 1800)
@@ -65,7 +75,7 @@ export async function iranTable() {
     const rows = order.map(c => ({ c, n: name(c), w: v('win', c), d: v('draw', c), l: v('loss', c), gf: v('gf', c), ga: v('ga', c), adj: v('adjust_points', c) }))
       .map(r => ({ ...r, p: r.w * 3 + r.d + r.adj, g: r.w + r.d + r.l }))
     if (rows.length < 8) continue
-    return rows.slice(0, 16).map((r, i) => `${fa(i + 1)}. ${esc(nm(r.n))} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(r.gf - r.ga)})`).join('\n') + `\n<i>منبع: ویکی‌پدیا، فصل ${fa(season.replace('–', '-'))}</i>`
+    return rows.slice(0, 16).map((r, i) => `${fa(i + 1)}. ${esc(nm(r.n))} — <b>${fa(r.p)}</b> امتیاز (${fa(r.g)} بازی، تفاضل ${fa(r.gf - r.ga)})`).join('\n')
   }
   return ''
 }
