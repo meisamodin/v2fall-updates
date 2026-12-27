@@ -78,10 +78,38 @@ async function priceOf(key) { // toman
   return 0
 }
 
+// price history (for the chart under «۴۲۰ گرم طلا»): one point an hour per asset in D1, 10 days kept
+async function pxDb(env) { const d = env.STATS; if (!d || !d.prepare) return null; await d.prepare('CREATE TABLE IF NOT EXISTS pxh (k TEXT, t INTEGER, v REAL, PRIMARY KEY (k, t))').run(); return d }
+async function pxSave(env, k, v) { const d = await pxDb(env); if (!d || !(v > 0)) return; const h = Math.floor(Date.now() / 36e5) * 36e5; await d.prepare('INSERT OR IGNORE INTO pxh (k, t, v) VALUES (?1, ?2, ?3)').bind(k, h, v).run() }
+export async function pxCron(env) { // hourly: the main ones, so the chart has a history even when nobody asks
+  const d = await pxDb(env); if (!d) return; const h = Math.floor(Date.now() / 36e5) * 36e5
+  if (await d.prepare("SELECT 1 FROM pxh WHERE k = 'usd' AND t = ?1").bind(h).first()) return
+  for (const k of ['usd', 'g18', 'emami', 'usdt', 'btc']) { const v = await priceOf(k).catch(() => 0); if (v > 0) await pxSave(env, k, v) }
+  await d.prepare('DELETE FROM pxh WHERE t < ?1').bind(Date.now() - 10 * 864e5).run()
+}
+const NAMES_EN = { usd: 'US Dollar', eur: 'Euro', usdt: 'Tether', g18: 'Gold 18k (1 g)', mesghal: 'Gold (mesghal)', emami: 'Emami coin', btc: 'Bitcoin', eth: 'Ethereum' }
+async function pxChart(env, k, now) {
+  const d = await pxDb(env); let pts = d ? ((await d.prepare('SELECT t, v FROM pxh WHERE k = ?1 AND t > ?2 ORDER BY t').bind(k, Date.now() - 7 * 864e5).all()).results || []) : []
+  if (pts.length < 12 && (k === 'btc' || k === 'eth')) { // crypto: CoinGecko's own week, in toman at today's tether
+    const j = await jget('https://api.coingecko.com/api/v3/coins/' + (k === 'btc' ? 'bitcoin' : 'ethereum') + '/market_chart?vs_currency=usd&days=7', 7000), tt = await tetherToman()
+    if (j && j.prices && tt) pts = j.prices.filter((x, i) => i % 4 === 0).map(([t, v]) => ({ t, v: v * tt.t }))
+  }
+  if (pts.length < 6) return null
+  pts.push({ t: Date.now(), v: now })
+  const first = pts[0].v, ch = (now - first) / first * 100, up = ch >= 0, col = up ? '#16a34a' : '#dc2626'
+  const lab = pts.map(p => new Date(p.t + 3.5 * 36e5).toISOString().slice(5, 13).replace('T', ' ') + 'h')
+  const cfg = { type: 'line', data: { labels: lab, datasets: [{ data: pts.map(p => Math.round(p.v)), borderColor: col, backgroundColor: up ? 'rgba(22,163,74,.18)' : 'rgba(220,38,38,.18)', fill: true, pointRadius: 0, borderWidth: 3, tension: .3 }] },
+    options: { legend: { display: false }, title: { display: true, text: [NAMES_EN[k] + '  ·  ' + Math.round(now).toLocaleString('en-US') + ' IRT', (up ? '▲ +' : '▼ ') + ch.toFixed(2) + '%  (7 days)'], fontSize: 22, fontColor: '#111827', padding: 14 },
+      scales: { xAxes: [{ ticks: { maxTicksLimit: 7, fontColor: '#6b7280' }, gridLines: { display: false } }], yAxes: [{ ticks: { fontColor: '#6b7280', callback: 'CB' }, gridLines: { color: 'rgba(0,0,0,.06)' } }] } } }
+  const c = JSON.stringify(cfg).replace('"CB"', "function(v){return v.toLocaleString('en-US')}")
+  return 'https://quickchart.io/chart?w=900&h=480&bkg=white&f=png&c=' + encodeURIComponent(c)
+}
+
 export const ALERT_CMDS = ['quake', 'air', 'panic', 'azanalert', 'watchlist', 'books'] // /azan itself (the morning prayer-times post) lives in gclub.js
 export function alertWord(text) {
   const t = String(text || '').replace(/@v2fallbot/ig, '').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim()
-  let m = /^([\d۰-۹.,٫٬]+)\s*(?:تا\s*)?(دلار|یورو|تتر|گرم طلا|مثقال|سکه|بیت ?کوین|اتریوم)\s*(?:چند|چنده|چند تومنه|چند تومن|به تومان|چقدر)[؟?]*$/.exec(t)
+  // «۴۲۰ گرم طلا»، «۱۰۰ دلار»، «۲ سکه چند؟» — with or without «چند» (27 Dec: like CoinPJ, a card with a chart)
+  let m = /^([\d۰-۹.,٫٬]+)\s*(?:تا\s*)?(دلار|یورو|تتر|گرم طلا|گرم طلای ?(?:۱۸|18)(?: عیار)?|مثقال(?: طلا)?|سکه(?: امامی)?|بیت ?کوین|اتریوم)\s*(?:چند|چنده|چند تومنه|چند تومن|به تومان|چقدر|میشه چند|می‌شه چند)?[؟?]*$/.exec(t)
   if (m) return ['convert', [m[1], m[2]]]
   if (/^(متنشو|متنش رو|متن عکس رو) (بده|بنویس)$|^متن ?(این )?عکس$/.test(t)) return ['ocr', '']
   if (/^جدولش کن$|^(این رو )?اکسل کن$/.test(t)) return ['table', '']
@@ -111,8 +139,15 @@ export async function alertCmd(ctx, m, cmd, arg) {
   const { env } = ctx, chat = m.chat.id, u = m.from || {}, priv = m.chat.type === 'private'
   if (cmd === 'convert') {
     const n = +en(arg[0]).replace(/,/g, ''), a = ASSET.find(x => x[0].test(arg[1])); if (!(n > 0) || !a) return false
-    const p = await priceOf(a[1])
-    await say(env, m, p ? `💱 ${fa(n)} ${a[2]} ≈ <b>${fa(Math.round(n * p))}</b> تومان\n<i>(هر ${a[2]}: ${fa(Math.round(p))} تومان · فقط اطلاع است)</i>` : 'الان قیمتش در دسترس نیست؛ کمی بعد.')
+    if (n > 1e9) return false
+    const p = await priceOf(a[1]); if (!p) { await say(env, m, 'الان قیمتش در دسترس نیست؛ کمی بعد.'); return true }
+    await pxSave(env, a[1], p).catch(() => {})
+    const usd = a[1] === 'usd' ? p : (await priceOf('usd').catch(() => 0)) || ((await tetherToman().catch(() => null)) || {}).t || 0
+    const tot = n * p, when = new Date().toLocaleString('fa-IR-u-ca-persian-nu-arab', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace('،', ' |')
+    const cap = `${{ usd: '💵', eur: '💶', usdt: '🪙', g18: '🟡', mesghal: '🟡', emami: '🪙', btc: '₿', eth: '💠' }[a[1]] || '💱'} <b>${fa(n)} ${a[2]}</b>:\n\n💰 <b>${fa(Math.round(tot).toLocaleString('en-US'))}</b> تومان${a[1] !== 'usd' && usd ? `\n💲 <b>${fa(Math.round(tot / usd).toLocaleString('en-US'))}</b> دلار` : ''}\n<i>هر ${a[2]}: ${fa(Math.round(p).toLocaleString('en-US'))} تومان</i>\n\n🗓 ${when}\n<i>فقط برای اطلاع؛ قیمت بازار لحظه‌ای عوض می‌شود.</i>`
+    const img = await pxChart(env, a[1], p).catch(() => null)
+    if (img) { const r = await call(env, 'sendPhoto', { chat_id: m.chat.id, photo: img, caption: cap, parse_mode: 'HTML', reply_to_message_id: m.message_id, allow_sending_without_reply: true }); if (r && r.ok) return true }
+    await say(env, m, cap)
     return true
   }
   if (['ocr', 'table', 'meme', 'qr'].includes(cmd)) {
