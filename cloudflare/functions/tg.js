@@ -30,6 +30,7 @@ import { partsBoard, selfTest } from '../lib/gself.js';
 import { ruleCmd, ruleCb } from '../lib/grule.js';
 import { guideSend, guideCb } from '../lib/gguide.js';
 import { weekReport, weekCb } from '../lib/gweek.js';
+import { earsHear, earsCb, earsCmd } from '../lib/gears.js';
 import { fixStart, fixCb, hopVia } from '../lib/gfix.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
@@ -558,6 +559,7 @@ export async function onRequestPost(ctx) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await ruleCb(env, c)) return new Response('ok') // the owner's plain-language rules (grule.js)
+      if (await earsCb(env, c)) return new Response('ok') // the groups' problems and ideas (gears.js)
       if (await weekCb(env, c)) return new Response('ok') // the weekly report's answer drafts (gweek.js)
       if (await guideCb(env, c)) return new Response('ok') // the owner's handbook (gguide.js)
       if (await fixCb(env, c)) return new Response('ok') // owner-approved code fixes (gfix.js)
@@ -765,6 +767,7 @@ export async function onRequestPost(ctx) {
         const rf = gm.reply_to_message && gm.reply_to_message.from, rn = rf ? (rf.is_bot ? 'V2Fall bot' : [rf.first_name, rf.last_name].filter(Boolean).join(' ') || rf.username || '') : ''
         const mt = gt || (gm.photo ? '[عکس]' : gm.voice ? '[پیام صوتی]' : gm.sticker ? '[استیکر ' + (gm.sticker.emoji || '') + ']' : '[فایل ' + ((gm.document && gm.document.file_name) || '') + ']')
         ctx.waitUntil(Promise.all([memAdd(gch, who, mt, false, env, gf.id, rn), gt ? personNote(env, gf.id, gt) : null]).then(() => factsLearn(env, gch)).catch(() => {}))
+        if (gt) ctx.waitUntil(earsHear(env, gch, gm.chat.title, gt).catch(() => {})) // problems and ideas about our apps (gears.js)
       }
       // the morning brief: on the first message after 9:00 Tehran
       const day = dailyDue(s)
@@ -1033,6 +1036,7 @@ export async function onRequestPost(ctx) {
       if (qc === 'fix' && String(m.from.id) === admin && m.chat.type === 'private') { const ask = qt.replace(/^\/\w+(@\w+)?/, ''); ctx.waitUntil(fixStart(env, m.chat.id, ask, hopVia(env, new URL(request.url).origin)).catch(e => tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔧 نشد: ' + String(e.message || e).slice(0, 200) }))); return new Response('ok'); }
       if ((qc === 'guide' || qc === 'owner') && String(m.from.id) === admin && m.chat.type === 'private') { await guideSend(env, m.chat.id); return new Response('ok'); }
       if (qc === 'rule' && String(m.from.id) === admin) { await ruleCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')); return new Response('ok'); }
+      if (qc === 'ears' && String(m.from.id) === admin) { await earsCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok') }
       if (qc === 'week' && String(m.from.id) === admin) { await weekReport(env, m.chat.id); return new Response('ok') }
       if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
