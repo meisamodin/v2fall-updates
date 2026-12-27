@@ -351,7 +351,8 @@ export async function feedCron(env) {
   let sent = +(await FS(env).get(sentKey)) || 0; const sentStart = sent
   const admin = env.TELEGRAM_ADMIN_ID
   // many channels (a whole folder): read up to 24 per run, in turn, all at once
-  const per = Math.min(12, c.src.length) /* 12 pages a run: a Worker run has ~50 subrequests and the AI needs its share */, rr = (Math.floor(Date.now() / 60e3) * per) % c.src.length, pick = [] // the turn comes from the clock: no write per run
+  const lean = (await FS(env).get('lean').catch(() => '')) === new Date().toISOString().slice(0, 10) // near the free allowance (gstrong.js)
+  const per = Math.min(lean ? 6 : 12, c.src.length) /* 12 pages a run: a Worker run has ~50 subrequests and the AI needs its share */, rr = (Math.floor(Date.now() / 60e3) * per) % c.src.length, pick = [] // the turn comes from the clock: no write per run
   for (let i = 0; i < per; i++) pick.push(c.src[(rr + i) % c.src.length])
   const pages = await Promise.all(pick.map(s => readChannel(s.name).catch(() => [])))
   { const i = pick.findIndex((s, j) => !s.auto && s.topic === 'news' && !s.given && pages[j].length) // channels added before topics were detected

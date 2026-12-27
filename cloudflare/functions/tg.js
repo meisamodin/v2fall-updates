@@ -31,6 +31,7 @@ import { ruleCmd, ruleCb } from '../lib/grule.js';
 import { guideSend, guideCb } from '../lib/gguide.js';
 import { weekReport, weekCb } from '../lib/gweek.js';
 import { earsHear, earsCb, earsCmd } from '../lib/gears.js';
+import { backupSend, restoreFrom, meText } from '../lib/gstrong.js';
 import { fixStart, fixCb, hopVia } from '../lib/gfix.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
@@ -1037,6 +1038,12 @@ export async function onRequestPost(ctx) {
       if ((qc === 'guide' || qc === 'owner') && String(m.from.id) === admin && m.chat.type === 'private') { await guideSend(env, m.chat.id); return new Response('ok'); }
       if (qc === 'rule' && String(m.from.id) === admin) { await ruleCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')); return new Response('ok'); }
       if (qc === 'ears' && String(m.from.id) === admin) { await earsCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?\s*/, '')); return new Response('ok') }
+      if ((qc === 'me' || qc === 'backup' || qc === 'restore') && String(m.from.id) === admin && m.chat.type === 'private') {
+        if (qc === 'me') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await meText(env), parse_mode: 'HTML' })
+        else if (qc === 'backup') await backupSend(env, m.chat.id)
+        else await restoreFrom(env, m.chat.id, m.reply_to_message && m.reply_to_message.document)
+        return new Response('ok')
+      }
       if (qc === 'week' && String(m.from.id) === admin) { await weekReport(env, m.chat.id); return new Response('ok') }
       if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }

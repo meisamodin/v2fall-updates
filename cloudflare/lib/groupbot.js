@@ -368,7 +368,10 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   if (old) rows.unshift([['⬆️', 'آپدیت به ' + lv.v, person.dev && person.dev !== 'Android' ? 'url:' + SITE : 'gdl:arm64']])
   if (+chat < 0) rows.push(fbRow())
   const videos = vq.length && /ویدیو|ویدئو|کلیپ|فیلم|یوتیوب|video|youtube/i.test(q) ? vq.slice(0, 2) : []
-  const fallback = gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot'
+  // the offline brain: when every AI is down the bot still answers from what it knows — an admin's earlier answer to a
+  // similar question, then the guides
+  const offline = [faq.length ? '💡 ' + String(faq[0].a).slice(0, 900) : ''].filter(Boolean).join('\n\n')
+  const fallback = (offline ? offline + '\n\n' : '') + (gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot')
   const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || '' }

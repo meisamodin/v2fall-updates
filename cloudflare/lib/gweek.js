@@ -11,6 +11,7 @@ const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
 // hourly: the views of the channel's recent posts by the hour they went out → a factor per hour (1 = average)
 export async function hoursLearn(env) {
   const fs = FS(env), t = teh(); if (t.m > 10) return
+  if ((await fs.get('lean')) === new Date().toISOString().slice(0, 10)) return
   const st = JSON.parse(await fs.get('feed:hours') || '{}'); if (st.at && Date.now() - st.at < 50 * 60e3) return
   const c = await cfgGet(env), name = String(c.to || '').replace(/^@/, ''); if (!/^[A-Za-z]\w{3,}$/.test(name)) return
   const posts = (await readChannel(name).catch(() => [])).filter(p => p.at && p.views && Date.now() - p.at > 6 * 3600e3 && Date.now() - p.at < 4 * 86400e3)

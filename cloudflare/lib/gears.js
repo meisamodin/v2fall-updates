@@ -23,6 +23,7 @@ export async function earsHear(env, chat, title, text) {
   const t = String(text || ''); if (t.length < 12 || t.length > 1500 || /^\//.test(t)) return
   const app = (APPS.find(([, re]) => re.test(t)) || [])[0]; if (!app) return
   const kind = BUG.test(t) ? 'bug' : IDEA.test(t) ? 'idea' : ''; if (!kind) return
+  if ((await FS(env).get('lean')) === new Date().toISOString().slice(0, 10)) return
   const d = await db(env); if (!d) return
   await d.prepare('INSERT INTO ears (t, chat, app, kind, q) VALUES (?1, ?2, ?3, ?4, ?5)').bind(Date.now(), String(chat), app, kind, clean(t)).run()
   if (kind !== 'bug') return
