@@ -57,7 +57,7 @@ export async function onRequestGet({ env }) {
   const db = cachedDB(env.STATS); if (!db) return J({ error: 'off' }, 503)
   await init(db)
   const now = Math.floor(Date.now() / 1000)
-  const r = await db.prepare('SELECT d, ip, COUNT(DISTINCT src) AS n FROM cdns WHERE t > ?1 GROUP BY d, ip HAVING n >= 3 ORDER BY d, n DESC').bind(now - 3 * 86400).all()
+  const r = await db.prepare('SELECT d, ip, COUNT(DISTINCT src) AS n FROM cdns WHERE t > ?1 GROUP BY d, ip HAVING n >= 3 ORDER BY d, n DESC').bind(Math.floor(now / 600) * 600 - 3 * 86400).all() // rounded: the same answer for 10 minutes (cached)
   const h = {}
   for (const x of (r.results || [])) { (h[x.d] = h[x.d] || []); if (h[x.d].length < 4) h[x.d].push(x.ip) }
   return J({ v: 1, t: now, h }, 200, 'public, max-age=1800')
