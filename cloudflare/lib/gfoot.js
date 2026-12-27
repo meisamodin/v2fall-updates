@@ -240,13 +240,15 @@ export async function goalsCron(env) {
     // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too
     { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
       if (gh + ga >= (+m.hs || 0) + (+m.as || 0) && (gh > (+m.hs || 0) || ga > (+m.as || 0))) { m.hs = gh; m.as = ga } }
-    const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: all.map(e => e.k) }
+    const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: all.map(e => e.k), ko: m.state === 'in' || !!(old && old.ko) }
     const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
     const minute = parseInt(String(m.clock || m.min || '0')) || 0
     const posts = []
     if (!old) { // first look: only a game that has really just started is announced (no flood, no repeat of the list)
-      if (m.state === 'in' && !m.done && minute <= 4 && !all.length) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
+      if (m.state === 'in' && !m.done && minute <= 12 && !(+m.hs || +m.as)) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
     } else {
+      // kick-off missed on the first look (a restart at that moment, or the game was first seen before it began)
+      if (!old.ko && m.state === 'in' && !m.done && minute <= 12 && !(+m.hs || +m.as)) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
       // only what has just happened: never old cards or replays of a game (after a restart or a new kind of event)
       const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) }
       const fresh = e => e.goal || e.red ? !m.done || !old.done : m.state === 'in' && !m.done && (!minute || em(e) >= minute - 12) // goals and red cards always (the source can list them minutes late); the rest only while fresh
