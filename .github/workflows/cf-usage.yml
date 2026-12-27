@@ -1,0 +1,18 @@
+name: cf-usage
+# read-only: what used Cloudflare's free daily allowance (KV operations by kind, D1 rows read/written and the
+# heaviest D1 queries) over the last 24 hours, to find what to cut
+on: { workflow_dispatch: {} }
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - run: |
+          S=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ); E=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          q() { jq -cn --arg q "$1" --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg s "$S" --arg e "$E" '{query:$q,variables:{a:$a,s:$s,e:$e}}' | curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' --data @-; echo; }
+          echo "== KV by kind"; q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){kvOperationsAdaptiveGroups(limit:50,filter:{datetime_geq:$s,datetime_leq:$e},orderBy:[sum_requests_DESC]){sum{requests} dimensions{actionType namespaceId}}}}}'
+          echo "== D1 totals"; q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:20,filter:{datetime_geq:$s,datetime_leq:$e}){sum{readQueries writeQueries rowsRead rowsWritten} dimensions{databaseId}}}}}'
+          echo "== D1 heaviest queries"; q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:25,filter:{datetime_geq:$s,datetime_leq:$e},orderBy:[sum_rowsRead_DESC]){sum{rowsRead rowsWritten} count dimensions{query}}}}}'
