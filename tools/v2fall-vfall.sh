@@ -34,6 +34,8 @@
 #        hosts, inbounds, the tunnel, bots' API…): prints its address and the admin's password
 #   bash v2fall-vfall.sh node [--join PANEL --key API_KEY]   make this server a node of a panel on another server
 #        (prints its API and key, or adds itself to the panel)
+#   bash v2fall-vfall.sh node --join PANEL --token vfj_… [--reverse]   the one-line command from the panel (Nodes ›
+#        New node › install command; 15 minutes, one use); --reverse: this server calls the panel (behind NAT)
 #   bash v2fall-vfall.sh forward SERVER_IP [--ports 443,8443 | --all]   on an IRANIAN server: the simplest Iran
 #        relay; the kernel hands every connection (TCP and UDP) on those ports to the server abroad (iptables NAT)
 #   bash v2fall-vfall.sh gre PEER_IP --side iran|abroad   a GRE tunnel between the two servers (10.77.0.1 abroad,
@@ -698,7 +700,7 @@ PYEOF
     esac
     LOOK=tls; REV=""; BOTH=""
     while [ $# -gt 0 ]; do case "$1" in --look) LOOK="$2"; shift 2 ;; --reverse) REV="$2"; shift 2 ;; --both) REV="$2"; BOTH=1; shift 2 ;; *) die "Unknown option $1" ;; esac; done
-    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi|auto|kcp)$ ]] || die "--look tls, ws, tcp, multi, auto or kcp"
     [ -z "$REV" ] || [[ "$REV" =~ ^[0-9A-Za-z.-]+$ ]] || die "--reverse IRAN_IP"
     [ "$LOOK" != ws ] || [ -z "$REV" ] || die "ws works only one way (Iran → abroad, through a CDN): leave out --reverse"
     eval "$(python3 - "$CONF" <<'PYEOF'
@@ -724,7 +726,8 @@ PYEOF
 )
     svc v2fall-vfall-trunk "$B trunk -c $DIR/trunk.json"
     [ -n "$REV" ] && [ -z "$BOTH" ] || fwopen "$TP/tcp"
-    [ "$LOOK" != multi ] || { [ -n "$REV" ] && [ -z "$BOTH" ]; } || fwopen "$((TP+1))/tcp"
+    { [ "$LOOK" != multi ] && [ "$LOOK" != auto ]; } || { [ -n "$REV" ] && [ -z "$BOTH" ]; } || fwopen "$((TP+1))/tcp"
+    { [ "$LOOK" != auto ] && [ "$LOOK" != kcp ]; } || { [ -n "$REV" ] && [ -z "$BOTH" ]; } || fwopen "$TP/udp"
     sleep 1; systemctl is-active --quiet v2fall-vfall-trunk || { journalctl -u v2fall-vfall-trunk -n 10 --no-pager | tail -10; die "The tunnel end did not start."; }
     IP="$(myip | cut -d, -f1)"
     say "✅ This end of the tunnel is ready ($LOOK$( [ -n "$REV" ] && echo ", reverse: this server dials $REV" ))."
@@ -798,15 +801,18 @@ PYEOF
       stats) "$RB" relay-stats -c "$RD/relay.json"; exit 0 ;;
     esac
     [ "$(id -u)" = 0 ] || die "Run as root."
-    SRV=""; LOOK=tls; KEY=""; PORTS=""; REVP=""; RSNI=""; WSP=""; WSA=""; POOL=4
+    SRV=""; LOOK=tls; KEY=""; PORTS=""; REVP=""; RSNI=""; WSP=""; WSA=""; POOL=0; KNOCK=""; PRESET=""
     while [ $# -gt 0 ]; do case "$1" in
       --server) SRV="$2"; shift 2 ;; --look) LOOK="$2"; shift 2 ;; --key) KEY="$2"; shift 2 ;; --ports) PORTS="$2"; shift 2 ;;
       --reverse) REVP="$2"; shift 2 ;; --sni) RSNI="$2"; shift 2 ;; --ws-path) WSP="$2"; shift 2 ;; --ws-ip) WSA="$2"; shift 2 ;; --pool) POOL="$2"; shift 2 ;;
+      --knock) KNOCK="$2"; shift 2 ;; --preset) PRESET="$2"; shift 2 ;;
       *) die "Unknown option $1" ;; esac; done
     [[ "$KEY" =~ ^[A-Za-z0-9_-]{16,64}$ ]] || die "--key is missing (copy the whole command the server printed)"
     [[ "$PORTS" =~ ^[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?(,[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?)*$ ]] || die "--ports like 443,31744/udp,24873/tcp   (a port taken here by another tunnel? 2443:443 = users connect to 2443 here, it goes to 443 there)"
-    [[ "$LOOK" =~ ^(tls|ws|tcp|multi)$ ]] || die "--look tls, ws, tcp or multi"
+    [[ "$LOOK" =~ ^(tls|ws|tcp|multi|auto|kcp)$ ]] || die "--look tls, ws, tcp, multi, auto or kcp"
     [[ "$POOL" =~ ^[0-9]{1,2}$ ]] || die "--pool 1..32"
+    [ -z "$KNOCK" ] || [[ "$KNOCK" =~ ^[0-9]{1,5}:[A-Za-z0-9_-]{8,128}$ ]] || die "--knock PORT:KEY (copy the whole command the panel printed)"
+    [ -z "$PRESET" ] || [[ "$PRESET" =~ ^(balance|turbo|steady|light)$ ]] || die "--preset balance, turbo, steady or light"
     [ -z "$REVP" ] || [[ "$REVP" =~ ^[0-9]{1,5}$ ]] || die "--reverse PORT"
     [ -z "$SRV" ] || [[ "$SRV" =~ ^[0-9A-Za-z.-]+:[0-9]{1,5}$ ]] || die "--server HOST:PORT"
     [ -n "$SRV$REVP" ] || die "--server HOST:PORT and/or --reverse PORT"
@@ -822,10 +828,13 @@ PYEOF
     if curl -fL --connect-timeout 15 -o "$RB.new" "$TOOLS/vfall-server-linux-$A"; then chmod 755 "$RB.new" && mv -f "$RB.new" "$RB"
     elif [ -x "$RB" ] && "$RB" version >/dev/null 2>&1; then rm -f "$RB.new"; say "GitHub is not reachable from here: using the VFall already in $RB."
     else rm -f "$RB.new"; die "Could not download VFall (GitHub not reachable from this server? Upload vfall-server-linux-$A to $RB yourself and run again.)"; fi
-    (umask 077; python3 - "$RD/relay.json" "$KEY" "$LOOK" "$SRV" "$REVP" "$RSNI" "$WSP" "$WSA" "$POOL" "$PORTS" <<'PYEOF'
+    (umask 077; python3 - "$RD/relay.json" "$KEY" "$LOOK" "$SRV" "$REVP" "$RSNI" "$WSP" "$WSA" "$POOL" "$PORTS" "$KNOCK" "$PRESET" <<'PYEOF'
 import json, sys
-p, key, look, srv, revp, sni, wsp, wsa, pool, ports = sys.argv[1:]
-c = {'key': key, 'look': look, 'pool': int(pool), 'ports': []}
+p, key, look, srv, revp, sni, wsp, wsa, pool, ports, knock, preset = sys.argv[1:]
+c = {'key': key, 'look': look, 'ports': []}
+if int(pool): c['pool'] = int(pool)
+if knock: c['knock'] = knock
+if preset and preset != 'balance': c['preset'] = preset
 for x in ports.split(','):
     n, _, pr = x.partition('/')
     n, _, to = n.partition(':')
@@ -844,7 +853,8 @@ PYEOF
     DIR="$RD"; svc v2fall-relay "$RB relay -c $RD/relay.json"
     for x in ${PORTS//,/ }; do pn="${x%%/*}"; pn="${pn%%:*}"; pr="${x#*/}"; [ "$pr" = "$x" ] && fwopen "$pn/tcp" "$pn/udp" || fwopen "$pn/$pr"; done
     [ -z "$REVP" ] || fwopen "$REVP/tcp"
-    [ -z "$REVP" ] || [ "$LOOK" != multi ] || fwopen "$((REVP+1))/tcp"
+    [ -z "$REVP" ] || { [ "$LOOK" != multi ] && [ "$LOOK" != auto ]; } || fwopen "$((REVP+1))/tcp"
+    [ -z "$REVP" ] || { [ "$LOOK" != auto ] && [ "$LOOK" != kcp ]; } || fwopen "$REVP/udp"   # auto: QUIC, kcp: KCP — UDP at the same port
     sleep 4
     systemctl is-active --quiet v2fall-relay || { journalctl -u v2fall-relay -n 10 --no-pager | tail -10; die "The relay did not start."; }
     journalctl -u v2fall-relay -n 6 --no-pager 2>/dev/null | tail -6 || true
@@ -936,9 +946,32 @@ PYEOF
     fwopen "$RP/tcp"
     # node --join PANEL_ADDRESS --key API_KEY [--name NAME]: it adds itself to the panel (an API key from API keys)
     if [ "${2:-}" = --join ]; then
-      JU="${3:-}"; JK=""; JN="$(hostname -s 2>/dev/null || echo node)"; shift 3 || true
-      while [ $# -gt 0 ]; do case "$1" in --key) JK="$2"; shift 2 ;; --name) JN="$2"; shift 2 ;; *) shift ;; esac; done
-      [ -n "$JU" ] && [ -n "$JK" ] || die "node --join https://PANEL:PORT/PATH --key vfk_… [--name de1]"
+      JU="${3:-}"; JK=""; JT=""; JR=0; JN="$(hostname -s 2>/dev/null || echo node)"; shift 3 || true
+      while [ $# -gt 0 ]; do case "$1" in --key) JK="$2"; shift 2 ;; --token) JT="$2"; shift 2 ;; --name) JN="$2"; shift 2 ;; --reverse) JR=1; shift ;; *) shift ;; esac; done
+      # a one-time join command from the panel (Nodes › New node › install command): good for 15 minutes, one use;
+      # --reverse: this server calls the panel (behind NAT / no open port), the panel never connects here
+      if [ -n "$JT" ]; then
+        [ -n "$JU" ] || die "node --join https://PANEL:PORT/PATH --token vfj_… [--name de1] [--reverse]"
+        BODY="$(printf '{"token":"%s","api":"http://%s:%s","key":"%s"}' "$JT" "$(myip | cut -d, -f1)" "$RP" "$NK")"
+        ANS="$(curl -sSk --max-time 30 -H 'Content-Type: application/json' -d "$BODY" "${JU%/}/join" || true)"
+        printf '%s' "$ANS" | grep -q '"ok":true' || die "The panel did not accept it: $(printf '%s' "$ANS" | sed -E 's/.*"error":"([^"]*)".*/\1/' | head -c 200)"
+        NAME="$(printf '%s' "$ANS" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))')"
+        if [ "$JR" = 1 ]; then
+          MASTER="$(printf '%s' "$ANS" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("master",""))')"
+          [ -n "$MASTER" ] || die "The panel has no raw port to call; run its install again."
+          python3 - "$CONF" "$MASTER" "$NAME" <<'PYEOF'
+import json, sys
+c = json.load(open(sys.argv[1])); n = c.get('node') or {}; n['master'] = sys.argv[2]; n['name'] = sys.argv[3]; c['node'] = n
+json.dump(c, open(sys.argv[1], 'w'), indent=1)
+PYEOF
+          systemctl restart v2fall-vfall 2>/dev/null || true
+          say "This server is now the reverse node «$NAME»: it calls the panel ($MASTER); nothing has to reach it. Users arrive within a minute."
+        else
+          say "This server is now the node «$NAME» of the panel; users arrive within a minute."
+        fi
+        exit 0
+      fi
+      [ -n "$JU" ] && [ -n "$JK" ] || die "node --join https://PANEL:PORT/PATH --key vfk_… [--name de1]   (or --token vfj_… from the panel's install command)"
       JN="$(printf '%s' "$JN" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-32)"
       BODY="$(printf '{"name":"%s","api":"http://%s:%s","key":"%s","cores":true}' "$JN" "$(myip | cut -d, -f1)" "$RP" "$NK")"
       if curl -fsSk --max-time 30 -H "Authorization: Bearer $JK" -H 'Content-Type: application/json' -d "$BODY" "${JU%/}/api/nodes" >/dev/null; then
@@ -996,6 +1029,7 @@ def keyed():
     k = json.loads(subprocess.check_output([B, 'keygen']))['key']; t = subprocess.check_output([B, 'token']).decode().strip()
     return k, t
 xui = [x for x in ('/etc/x-ui/x-ui.db', '/usr/local/x-ui/bin/x-ui.db', '/etc/3x-ui/x-ui.db') if os.path.exists(x)]
+if os.path.isfile(src): xui, src = [src], 'xui'  # a 3x-ui / x-ui backup file (x-ui.db), e.g. uploaded from the panel
 mz = [x for x in ('/var/lib/marzban/db.sqlite3', '/var/lib/marzban/db.sqlite', '/var/lib/pasarguard/db.sqlite3', '/var/lib/pasarguard/db.sqlite', '/var/lib/marzneshin/db.sqlite3', '/var/lib/marzneshin/db.sqlite') if os.path.exists(x)]
 d = os.path.dirname(conf)
 if src in ('auto', 'xui') and xui:
@@ -1010,9 +1044,11 @@ if src in ('auto', 'xui') and xui:
             if x.get('enable') is False: continue
             total, exp = int(x.get('totalGB') or 0), int(x.get('expiryTime') or 0)
             if exp > 0 and exp / 1000 < now: continue
-            left = total - traf.get(x.get('email'), 0) if total > 0 else 0
+            used = traf.get(x.get('email'), 0); left = total - used if total > 0 else 0
             if total > 0 and left <= 0: continue
-            found.append((x.get('email') or x.get('id'), left, int(exp / 1000) if exp > 0 else 0, int(x.get('limitIp') or 0), x.get('subId') or ''))
+            hold = 0
+            if exp < 0: hold, exp = max(1, round(-exp / 86400000)), 0  # 3x-ui: days that start at the first connection
+            found.append((x.get('email') or x.get('id'), left, int(exp / 1000) if exp > 0 else -hold, int(x.get('limitIp') or 0), x.get('subId') or '', total, used))
     # the panel's subscription settings: «takeover-sub» later answers the same addresses from VFall
     try:
         st = dict(db.execute("SELECT key, value FROM settings WHERE key IN ('subEnable','subPort','subPath','subCertFile','subKeyFile','subDomain')").fetchall())
@@ -1067,19 +1103,23 @@ if (mz or my) and src in ('auto', 'marzban', 'pasarguard', 'marzneshin') + ((my,
         left = lim - used if lim else 0
         if lim and left <= 0: continue
         if str(st) == 'on_hold' and hold and not exp: exp = -max(1, round(int(float(hold)) / 86400))  # days that start at the first connection
-        found.append((name, left, exp, 0, ''))
+        found.append((name, left, exp, 0, '', lim, used))
 if not found: sys.exit('No active users found in 3x-ui / x-ui / Marzban / PasarGuard / Marzneshin on this server (MySQL: bash v2fall-vfall.sh import mysql://user:pass@127.0.0.1:3306/marzban).')
-seen = set(); out = []
-for name, left, exp, dev, subid in found:
+seen = set(); out = []; usedmap = {}
+for name, left, exp, dev, subid, total, used in found:
     if name in seen: continue  # one client in several inbounds of 3x-ui
     seen.add(name); k, t = keyed(); u = {'name': clean(name), 'key': k, 'token': t}
-    if left > 0: u['quota'] = int(left)
+    # the plan's whole data, and what was used there becomes this user's usage (import-used.json, read by VFall)
+    if total > 0: u['quota'] = int(total)
+    elif left > 0: u['quota'] = int(left)
+    if used and total > 0: usedmap[u['name']] = int(used)
     if exp > 0: u['expire'] = exp
     if exp < 0: u['hold_days'] = -exp
     if dev > 0: u['devices'] = dev
     if subid and len(str(subid)) >= 10: u['alias'] = [str(subid)]  # the old subscription address keeps working
     c['users'].append(u); out.append(u['name'])
 json.dump(c, open(conf, 'w'), indent=1)
+if usedmap: json.dump(usedmap, open(os.path.join(d, 'import-used.json'), 'w'))
 print(f'Imported {len(out)} users: ' + ', '.join(out[:30]) + (' …' if len(out) > 30 else ''))
 PYEOF
     reload; sleep 1
