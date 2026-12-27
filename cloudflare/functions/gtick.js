@@ -36,10 +36,19 @@ import { goalsCron } from '../lib/gfoot.js'
 const RSIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
 async function radarAlertCron(env) { await quickAlerts(env, RSIGN).catch(() => {}); await alertCheck(env).catch(() => {}); await minorAlerts(env, RSIGN).catch(() => {}); await nationalAlerts(env, RSIGN).catch(() => {}) }
 
+const CFHOSTS = ['dl.v2fall.com', 'multiap-files.pages.dev', 'dl.multiapvps.org']
+let HOOK = { t: 0, url: '' }
+async function hookUrl(env) {
+  if (Date.now() - HOOK.t < 600e3) return HOOK.url
+  try { const j = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getWebhookInfo`, { signal: AbortSignal.timeout(4000) })).json(); HOOK = { t: Date.now(), url: j && j.result && j.result.url || '' } } catch (e) { HOOK.t = Date.now() - 540e3 }
+  return HOOK.url
+}
 export async function onRequestPost(ctx) {
   const { request } = ctx, env = withKV(ctx.env) // KV with a D1 safety net (health.js)
   if (!env.TELEGRAM_BOT_TOKEN || request.headers.get('x-tick') !== await tickKey(env)) return new Response('no', { status: 403 })
   if (env.BOT_ELSEWHERE && !env.BOT_HOST) return new Response('elsewhere') // the bot runs on its own server (bothost/): its timers run there
+  // the timers run only where Telegram's webhook points: on Cloudflare, or on the bot's own server (bothost/)
+  { const u = await hookUrl(env); if (u) { let h = ''; try { h = new URL(u).hostname } catch (e) {} const onCF = CFHOSTS.includes(h); if (env.BOT_HOST ? onCF : !onCF) return new Response('elsewhere') } }
   let b
   try { b = await request.json() } catch (e) { return new Response('bad', { status: 400 }) }
   // the feed and the newer jobs each get a request of their own: one request may open only ~50 connections, and the
