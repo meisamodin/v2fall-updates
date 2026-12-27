@@ -53,11 +53,11 @@ ${wmark(W, H)}
   return o + `<g font-size="26" font-weight="700" fill="#94a3b8"><text x="${W / 2 + 150}" y="${H - 30}" text-anchor="end" direction="rtl">ساخته شده توسط</text><text x="${W / 2 - 60}" y="${H - 30}" text-anchor="end" fill="#e2e8f0">V2Fall</text></g></svg>`
 }
 // send the picture; false when this host can't draw (then the caller sends text)
-export async function sendTablePhoto(env, chat, caption, svg) {
+export async function sendTablePhoto(env, chat, caption, svg, reply) {
   if (typeof globalThis.__svgPng !== 'function') return false
   try {
     const png = globalThis.__svgPng(svg), fd = new FormData()
-    fd.append('chat_id', String(chat)); fd.append('caption', caption); fd.append('parse_mode', 'HTML'); fd.append('disable_notification', 'true')
+    fd.append('chat_id', String(chat)); fd.append('caption', caption); fd.append('parse_mode', 'HTML'); fd.append('disable_notification', 'true'); if (reply) { fd.append('reply_to_message_id', String(reply)); fd.append('allow_sending_without_reply', 'true') }
     fd.append('photo', new Blob([png], { type: 'image/png' }), 'table.png')
     const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: fd }); const j = await r.json()
     return !!j.ok

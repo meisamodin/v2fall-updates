@@ -116,6 +116,11 @@ export async function footAnswer(env, chat, reply, w, cap) {
     const seen = new Set(), U = L.filter(x => { const k = x.slice(0, 40); if (seen.has(k)) return false; seen.add(k); return true }).slice(0, 7)
     return send(U.length ? '🔁 <b>تازه‌ترین خبرهای نقل‌وانتقالات</b>\n\n' + U.map(x => '• ' + esc(x.slice(0, 230))).join('\n\n') : 'الان خبر تازه‌ای از نقل‌وانتقالات ندارم؛ کمی بعد دوباره بپرس.')
   }
+  // 28 Dec (owner): «جدول لیگ فرانسه رو بفرست» in a chat gets the up-to-date table as the full picture, like after a match
+  if (w[0] === 'table' && !cap && chat && w[1] !== 'irn.1') {
+    const rows = await tableRows(w[1]).catch(() => null), when = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+    if (rows && rows.length && await sendTablePhoto(env, chat, `📊 <b>جدول ${LN[w[1]] || ''}</b>`, tableSvg('جدول ' + (LN[w[1]] || ''), 'به‌روز تا ' + when, rows.slice(0, 24)), reply)) return { ok: true }
+  }
   if (w[0] === 'table') { const t = await table(w[1]); return send(t ? `🏆 <b>جدول ${LN[w[1]]}</b>\n\n${t}` : 'جدول این لیگ الان در دسترس نیست.') }
   if (w[0] === 'today') {
     const now = new Date(), L = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
