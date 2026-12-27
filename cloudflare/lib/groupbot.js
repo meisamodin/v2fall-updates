@@ -1097,24 +1097,47 @@ export async function weatherFor(q) {
   for (const name of [...new Set(tries)]) {
     const n = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fa&q=' + encodeURIComponent(name), { headers: { 'User-Agent': 'V2FallBot/1.0 (https://v2fall.com)' }, signal: AbortSignal.timeout(4000) })).json().catch(() => null)
     if (n && n[0]) {
-      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${n[0].lat}&longitude=${n[0].lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4`, { signal: AbortSignal.timeout(4000) })).json().catch(() => null)
+      const w = await wxFetch(n[0].lat, n[0].lon)
       if (w && w.current) return wxText(String(n[0].display_name || name).split(',').slice(0, 3).join('،'), w)
     }
     const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fa&name=' + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) })).json().catch(() => null)
     const c = g && g.results && g.results[0]
     if (!c) continue
-    const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.latitude}&longitude=${c.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4`, { signal: AbortSignal.timeout(4000) })).json().catch(() => null)
+    const w = await wxFetch(c.latitude, c.longitude)
     if (!w || !w.current) continue
     return wxText(c.name + (c.country ? '، ' + c.country : ''), w)
   }
   return ''
 }
+// Arvan Weather's engine for the bot: the same 7 leading models the app blends (ECMWF, AIFS, ICON, UKMO, GFS, GraphCast,
+// ARPEGE) with the app's weights, plus air quality — two requests, so the bot stays well inside the subrequest limit
+const WXM = [['ecmwf_ifs025', 'ECMWF', .27], ['ecmwf_aifs025_single', 'ECMWF AIFS (AI)', .23], ['ukmo_seamless', 'UKMO', .14], ['icon_seamless', 'ICON', .13], ['gfs_seamless', 'GFS', .09], ['gfs_graphcast025', 'GraphCast (AI)', .08], ['meteofrance_seamless', 'ARPEGE', .06]]
+async function wxFetch(lat, lon) {
+  const q = `latitude=${(+lat).toFixed(3)}&longitude=${(+lon).toFixed(3)}`
+  const [w, a] = await Promise.all([
+    fetch(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,snowfall_sum&timezone=auto&forecast_days=4&models=${WXM.map(x => x[0]).join(',')}`, { signal: AbortSignal.timeout(6000) }).then(r => r.json()).catch(() => null),
+    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=us_aqi,pm2_5,pm10,dust&timezone=auto`, { signal: AbortSignal.timeout(4000) }).then(r => r.json()).catch(() => null)])
+  if (!w || !w.current) return null
+  w.aq = a && a.current
+  return w
+}
 function wxText(place, w) {
-  { const d = w.daily || {}
-    return `${place} — now: ${Math.round(w.current.temperature_2m)}°C (feels ${Math.round(w.current.apparent_temperature)}°C), ${WX[w.current.weather_code] || 'code ' + w.current.weather_code}, humidity ${w.current.relative_humidity_2m}%, wind ${Math.round(w.current.wind_speed_10m)} km/h\n` +
-      (d.time || []).map((t, i) => `${t}: ${Math.round(d.temperature_2m_min[i])}–${Math.round(d.temperature_2m_max[i])}°C, ${WX[d.weather_code[i]] || ''}, rain chance ${d.precipitation_probability_max ? d.precipitation_probability_max[i] : '?'}%`).join('\n')
-  }
-  return ''
+  const d = w.daily || {}, cur = w.current, pick = (k, m) => cur[k + '_' + m] ?? cur[k]
+  const blend = (k, i) => { let s = 0, n = 0; for (const [m, , wt] of WXM) { const v = (d[k + '_' + m] || [])[i]; if (v != null) { s += v * wt; n += wt } } return n ? s / n : (d[k] || [])[i] }
+  const r1 = v => v == null ? '?' : Math.round(v), days = d.time || []
+  const nowT = WXM.map(([m]) => pick('temperature_2m', m)).filter(v => v != null), avgT = nowT.length ? nowT.reduce((a, b) => a + b, 0) / nowT.length : null
+  const wc = WXM.map(([m]) => pick('weather_code', m)).find(v => v != null)
+  const L = [`WEATHER DATA from Arvan Weather (weighted blend of ${WXM.length} global models: ${WXM.map(x => x[1]).join(', ')}) for ${place}. Answer in the user's language, with emoji, short. Say it comes from Arvan Weather's model blend; when models disagree, say how sure the forecast is. If the person wants more (radar, hourly, AI ask, alerts) mention the free Arvan Weather app: meisamodin.github.io/arvan-weather`,
+    `NOW: ${r1(avgT)}°C (feels ${r1(pick('apparent_temperature', WXM[0][0]))}°C), ${WX[wc] || ''}, humidity ${r1(pick('relative_humidity_2m', WXM[0][0]))}%, wind ${r1(pick('wind_speed_10m', WXM[0][0]))} km/h, gusts ${r1(pick('wind_gusts_10m', WXM[0][0]))} km/h`]
+  if (w.aq && w.aq.us_aqi != null) L.push(`AIR QUALITY: US AQI ${r1(w.aq.us_aqi)}, PM2.5 ${r1(w.aq.pm2_5)}, PM10 ${r1(w.aq.pm10)}, dust ${r1(w.aq.dust)} µg/m³`)
+  days.forEach((t, i) => {
+    const mx = WXM.map(([m]) => (d['temperature_2m_max_' + m] || [])[i]).filter(v => v != null), spread = mx.length > 1 ? Math.max(...mx) - Math.min(...mx) : 0
+    const rainy = WXM.filter(([m]) => ((d['precipitation_sum_' + m] || [])[i] || 0) >= 1).length
+    const codes = WXM.map(([m]) => (d['weather_code_' + m] || [])[i]).filter(v => v != null)
+    L.push(`${t}: ${r1(blend('temperature_2m_min', i))}–${r1(blend('temperature_2m_max', i))}°C, ${WX[codes[0]] || ''}, rain ${(blend('precipitation_sum', i) || 0).toFixed(1)} mm (${rainy}/${WXM.length} models say rain${d['precipitation_probability_max_' + WXM[0][0]] ? ', chance ' + r1((d['precipitation_probability_max_' + WXM[0][0]] || [])[i]) + '%' : ''}), snow ${(blend('snowfall_sum', i) || 0).toFixed(1)} cm, gusts ${r1(blend('wind_gusts_10m_max', i))} km/h, confidence ${spread <= 2 ? 'high' : spread <= 4.5 ? 'medium' : 'low'} (models ${r1(Math.min(...mx))}–${r1(Math.max(...mx))}°C)`)
+  })
+  L.push('BY MODEL (max temp per day): ' + WXM.map(([m, nm]) => nm + ' ' + days.map((_, i) => r1((d['temperature_2m_max_' + m] || [])[i])).join('/')).join('; '))
+  return L.join('\n')
 }
 
 // ---- PDF, Word, Excel and the like: Workers AI turns them into Markdown; a PDF can also go to Gemini ----
