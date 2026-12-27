@@ -9,6 +9,7 @@
 //  - it never asks for, repeats or keeps config links, answers at most once every 15 seconds per group and a few
 //    times an hour per person, and says «I don't know» rather than inventing features.
 
+import { IR_CITIES } from './iracities.js'
 import { KB } from './kb.js'
 import { footballFor } from './gfoot.js'
 import { runChain, runEnsemble, callGemini } from './llm.js'
@@ -1100,12 +1101,29 @@ export async function marketFor(q) {
 }
 
 export const WXCH = new Map() // question → a forecast chart picture (sent with the answer)
+const nrm = t => String(t || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u064b-\u065f]/g, '').replace(/آ/g, 'ا')
+let IRC = null
+export function irCity(q) {
+  if (!IRC) IRC = IR_CITIES.split(';').map(r => { const [name, en, prov, lat, lon] = r.split('|'); return { name, en, prov, lat: +lat, lon: +lon, k: nrm(name).replace(/\s+/g, '') } })
+  const tok = nrm(q).replace(/[؟?!.,،:«»()"]/g, ' ').split(/\s+/).filter(Boolean)
+  const provs = new Set(IRC.map(c => nrm(c.prov).replace(/\s+/g, '')))
+  const inQ = new Set(); for (let i = 0; i < tok.length; i++) for (let n = 1; n <= 3 && i + n <= tok.length; n++) inQ.add(tok.slice(i, i + n).join(''))
+  const hits = IRC.filter(c => inQ.has(c.k)); if (!hits.length) return null
+  const prov = [...inQ].filter(x => provs.has(x))
+  hits.sort((a, b) => b.k.length - a.k.length || (prov.includes(nrm(b.prov).replace(/\s+/g, '')) - prov.includes(nrm(a.prov).replace(/\s+/g, ''))))
+  // a province capital named alone («کرمانشاه») must not win over the city asked for («قصرشیرین کرمانشاه»)
+  const best = hits.find(c => !prov.includes(c.k) || hits.length === 1) || hits[0]
+  return best
+}
 export async function weatherFor(q) {
   q = String(q || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')
   if (!/آب ?و ?هوا|هوای |هوا (چطوره|چطور|چه|سرده|گرمه)|دمای|دما |باران|بارون|برف|پیش ?بینی هوا|weather|temperature|forecast|погода|天气/i.test(q)) return ''
   const m = q.match(/(?:آب ?و ?هوای|هوای|دمای|پیش ?بینی هوای|weather (?:in|for|of)|forecast (?:in|for)|погода в)\s+([^\s؟?!.,،]+(?:\s+[^\s؟?!.,،]+)?)/i)
   const CITY = { 'تهران': 'Tehran', 'مشهد': 'Mashhad', 'اصفهان': 'Isfahan', 'شیراز': 'Shiraz', 'تبریز': 'Tabriz', 'کرج': 'Karaj', 'اهواز': 'Ahvaz', 'قم': 'Qom', 'کرمانشاه': 'Kermanshah', 'رشت': 'Rasht', 'ارومیه': 'Urmia', 'زاهدان': 'Zahedan', 'همدان': 'Hamadan', 'یزد': 'Yazd', 'اردبیل': 'Ardabil', 'بندرعباس': 'Bandar Abbas', 'کرمان': 'Kerman', 'ساری': 'Sari', 'گرگان': 'Gorgan', 'سنندج': 'Sanandaj', 'قزوین': 'Qazvin', 'زنجان': 'Zanjan', 'خرم‌آباد': 'Khorramabad', 'بوشهر': 'Bushehr', 'کیش': 'Kish', 'استانبول': 'Istanbul', 'دبی': 'Dubai', 'لندن': 'London', 'پاریس': 'Paris', 'تورنتو': 'Toronto', 'برلین': 'Berlin' }
   let w0 = m ? m[1].trim() : 'تهران'; for (let i = 0; i < 3; i++) w0 = w0.replace(/\s*(چطوره|چطوریه|چطور|چه ?طوره|چیه|امروز|فردا|پس ?فردا|الان|چنده|برای|واسه|تو|در|این|هفته|آینده|رو|را|بگو|میشه|می‌شه|هست|چی|ه)$/, '').trim(); if (!w0) w0 = 'تهران'
+  // Iran's own city list first (the app's): «قصرشیرین» is the city in Kermanshah, not a village elsewhere; a province
+  // named next to it settles a name two cities share
+  { const c = irCity(q); if (c) { const w = await wxFetch(c.lat, c.lon); if (w && w.current) { const pl = c.name + '، ' + c.prov; const ch = wxChart(w, c.en); WXP.set(q, wxPlain(c.name, w)); if (WXP.size > 50) WXP.delete(WXP.keys().next().value); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } return wxText(pl, w) } } }
   const tries = [CITY[w0], CITY[w0.split(/\s+/)[0]], w0, w0.split(/\s+/)[0]].filter(Boolean)
   for (const name of [...new Set(tries)]) {
     const n = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fa&q=' + encodeURIComponent(name), { headers: { 'User-Agent': 'V2FallBot/1.0 (https://v2fall.com)' }, signal: AbortSignal.timeout(4000) })).json().catch(() => null)
