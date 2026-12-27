@@ -95,7 +95,7 @@ export async function n2Cmd(ctx, m, cmd, arg) {
     if (await rlOver('gmood:' + chat, 3, 3600)) { await say(env, m, '⏳ کمی بعد.'); return true }
     const rows = (await memRead(chat, env, 120)).filter(x => x.t && !x.bot)
     if (rows.length < 20) { await say(env, m, 'امروز هنوز حرف کافی نزده‌اید.'); return true }
-    const a = await runChain(env, 'Read these recent messages of a Persian Telegram group and describe the group mood today in Persian, without any names: one emoji weather line (e.g. ☀️ آفتابی و شاد), the 2–3 main moods, and one friendly suggestion. Max 5 lines.', [{ role: 'user', content: rows.map(x => String(x.t).slice(0, 160)).join('\n').slice(0, 9000) }], { budget: 12000, maxTokens: 300 }).catch(() => null)
+    const a = await runChain(env, 'Read these recent messages of a Persian Telegram group and describe the group mood today in Persian, without any names: one emoji weather line (e.g. ☀️ آفتابی و شاد), the 2–3 main moods, and one friendly suggestion. Max 5 lines.', [{ role: 'user', content: rows.map(x => String(x.t).slice(0, 160)).join('\n').slice(0, 9000) }], { role: 'bg', budget: 12000, maxTokens: 300 }).catch(() => null)
     await say(env, m, a && a.answer ? '🌡 <b>حال گروه امروز</b>\n\n' + esc(a.answer.trim().slice(0, 1200)) : 'الان نشد.')
     return true
   }

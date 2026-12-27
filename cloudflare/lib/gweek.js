@@ -52,7 +52,7 @@ export async function draftAnswers(env, chat) {
   const ms = (await misses(env).catch(() => [])).slice(0, 6); if (!ms.length) return call(env, 'sendMessage', { chat_id: chat, text: 'سؤال بی‌جوابی نمانده 👌' })
   const kb = KB.map(x => `• ${x.t}: ${x.d}`).join('\n').slice(0, 14000)
   const sys = 'You write short, correct Persian answers for a VPN app\'s Telegram bot (V2Fall), ONLY from the KNOWLEDGE below. Answer JSON only: {"items":[{"q":"<the question>","a":"<2-5 friendly Persian lines>"}]}. Skip a question you cannot answer from the knowledge. Never invent features, prices or links.'
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'KNOWLEDGE:\n' + kb + '\n\nQUESTIONS:\n' + ms.map(x => '- ' + x.q).join('\n') }], { maxTokens: 2500, tries: 10, budget: 25000 }).catch(() => null)
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'KNOWLEDGE:\n' + kb + '\n\nQUESTIONS:\n' + ms.map(x => '- ' + x.q).join('\n') }], { role: 'bg', maxTokens: 2500, tries: 10, budget: 25000 }).catch(() => null)
   let items = []; try { items = JSON.parse(String(r.answer).match(/\{[\s\S]*\}/)[0]).items.filter(x => x.q && x.a).slice(0, 6) } catch (e) {}
   if (!items.length) return call(env, 'sendMessage', { chat_id: chat, text: 'از دانسته‌های ربات جوابی برای این سؤال‌ها پیدا نشد؛ اگر خواستی جوابشان را خودت در گروه بنویس تا یاد بگیرد.' })
   const fs = FS(env)

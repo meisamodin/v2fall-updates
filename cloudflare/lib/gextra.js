@@ -205,7 +205,7 @@ async function wiki(ctx, m, q) {
   if (!q) { await say(env, chat, 'مثال: /wiki کانفیگ ایرانسل — از گفتگوهای خود گروه جواب می‌دهم.', null, rp(m)); return }
   const hits = await memSearch(env, chat, q, 0, 25).catch(() => [])
   if (!hits || !hits.length) { await say(env, chat, `📚 درباره‌ی «${esc(q)}» چیزی در گفتگوهای ۹۰ روز اخیر گروه پیدا نکردم.`, null, rp(m)); return }
-  const r = await runChain(env, 'You write a short wiki entry in Persian for a Telegram group, using ONLY what its members said (below). Bullet points, max 8 lines, practical; say who said what only when it matters. If the messages do not answer the topic, say so in one line.', [{ role: 'user', content: `Topic: ${q}\n\nMessages:\n` + hits.map(x => `- ${x.n}: ${String(x.t).slice(0, 300)}`).join('\n').slice(0, 9000) }], { budget: 25000, maxTokens: 600 })
+  const r = await runChain(env, 'You write a short wiki entry in Persian for a Telegram group, using ONLY what its members said (below). Bullet points, max 8 lines, practical; say who said what only when it matters. If the messages do not answer the topic, say so in one line.', [{ role: 'user', content: `Topic: ${q}\n\nMessages:\n` + hits.map(x => `- ${x.n}: ${String(x.t).slice(0, 300)}`).join('\n').slice(0, 9000) }], { role: 'bg', budget: 25000, maxTokens: 600 })
   await say(env, chat, `📚 <b>ویکی گروه: ${esc(q)}</b>\n\n` + esc(String(r && r.answer || 'الان نشد؛ کمی بعد.').replace(/\*\*/g, '').slice(0, 3500)) + `\n\n<i>از ${fa(hits.length)} پیام همین گروه</i>`, null, rp(m))
 }
 

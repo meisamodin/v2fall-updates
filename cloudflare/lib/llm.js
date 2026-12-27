@@ -52,7 +52,7 @@ export const PROVIDERS = [
   { key: 'SCALEWAY_KEY', kind: 'oai', url: 'https://api.scaleway.ai/v1/chat/completions', models: ['qwen3-235b-a22b-instruct-2507', 'gpt-oss-120b', 'llama-3.3-70b-instruct'] },
   { key: 'VERCEL_AI_KEY', kind: 'oai', url: 'https://ai-gateway.vercel.sh/v1/chat/completions', models: ['openai/gpt-4.1', 'google/gemini-2.5-pro', 'deepseek/deepseek-v3.1'] },
   // SiliconFlow (China): free models with an account — Qwen, GLM and DeepSeek distills
-  { key: 'SILICONFLOW_KEY', kind: 'oai', url: 'https://api.siliconflow.com/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'Qwen/Qwen3.8-27B', 'zai-org/GLM-5.4', 'Qwen/Qwen3-8B', 'THUDM/GLM-4-9B-0414'] } // the strong ones need credit; the small ones at the end are free,
+  { key: 'SILICONFLOW_KEY', kind: 'oai', url: 'https://api.siliconflow.com/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'Qwen/Qwen3.8-27B', 'zai-org/GLM-5.4', 'Qwen/Qwen3-8B', 'THUDM/GLM-4-9B-0414'] }, // the strong ones need credit; the small ones at the end are free
   // Moonshot (Kimi, China): pay-as-you-go with a small starting credit
   { key: 'MOONSHOT_KEY', kind: 'oai', url: 'https://api.moonshot.ai/v1/chat/completions', models: ['kimi-k2-0905-preview', 'moonshot-v1-32k'] },
   { key: 'COHERE_KEY', kind: 'oai', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', models: ['command-a-03-2025'] },
@@ -173,7 +173,10 @@ export async function modelVote(m, up) { await stateLoad(); const k = String(m).
 export function modelBoard() { return Object.entries(SC).map(([m, r]) => ({ m, score: Math.round(scoreOf(m) * 100), ok: Math.round(r.ok), bad: Math.round(r.bad), ms: Math.round(r.ms), up: r.up, dn: r.dn, cold: (COOL.get(m) || 0) > Date.now() })).sort((a, b) => b.score - a.score) }
 async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date.now(); try { const r = await caches.default.match(CK()); if (r) { const j = await r.json(); for (const [m, t] of Object.entries(j.c || {})) if (t > Date.now() && !((COOL.get(m) || 0) > t)) COOL.set(m, t); if (j.w) WIN.m = j.w; if (j.s) for (const [m, r] of Object.entries(j.s)) if (!SC[m]) SC[m] = r } } catch (e) {} }
 async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m, s: SC }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
-export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false } = {}) {
+// who does what (owner, 27 Dec: «let one AI answer, one do the live results, one the feed, so none is worn out»): each
+// kind of job starts with its own providers and only falls back on the others
+const ROLES = { chat: /^(GEMINI_KEY|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY[2-6]|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY[3-6]|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
+export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false, role = '' } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
   const withSys = sys && !messages.some(m => m && m.role === 'system') ? [{ role: 'system', content: sys }, ...messages] : messages
@@ -185,7 +188,8 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
-  const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0])
+  if (ROLES[role]) { const mine = pairs.filter(x => ROLES[role].test(x[0].key)), rest = pairs.filter(x => !ROLES[role].test(x[0].key)); pairs.length = 0; pairs.push(...mine, ...rest) }
+  else { const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0]) }
   // every model resting (27 Dec: «cold: 27», the bot answered nothing for hours): a rest is a guess, so then try them all again
   const allCold = pairs.length && pairs.every(([, m]) => cold(String(m)))
   if (allCold) { COOL.clear(); LASTERR['all-cold'] = 'reset' }

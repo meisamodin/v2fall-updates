@@ -35,7 +35,7 @@ export async function selfTest(env) {
     chk('تلگرام (getMe)', async () => { const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getMe`)).json(); return r.ok }),
     chk('پایگاه داده (D1)', async () => { const r = await env.STATS.prepare('SELECT 1 AS x').first(); return r && r.x === 1 }),
     chk('حافظه (KV)', async () => { await env.CODES.get('selftest'); return true }),
-    chk('هوش مصنوعی', async () => { const r = await runChain(env, 'Reply with the number only.', [{ role: 'user', content: '17+25=?' }], { maxTokens: 20, tries: 30, budget: 40000, step: 9000 }); const a = String(r && r.answer || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); return /(^|\D)42(\D|$)/.test(a) ? (r.by || true) : false }, 45000),
+    chk('هوش مصنوعی', async () => { const r = await runChain(env, 'Reply with the number only.', [{ role: 'user', content: '17+25=?' }], { role: 'bg', maxTokens: 20, tries: 30, budget: 40000, step: 9000 }); const a = String(r && r.answer || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); return /(^|\D)42(\D|$)/.test(a) ? (r.by || true) : false }, 45000),
     chk('هوا (۷ مدل)', async () => { const t = await weatherFor('هوای تهران چطوره'); return t.length > 100 }),
     chk('قیمت دلار و طلا', async () => { const t = await pricesFor('قیمت دلار و طلا امروز'); return String(t && (t.text || t) || '').length > 30 }),
     chk('پست روزانه‌ی هوا', async () => (await wxText()).length > 80),

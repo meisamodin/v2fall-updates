@@ -74,7 +74,7 @@ export async function teamCmd(ctx, m, cmd, arg) {
     const r = (await d.prepare('SELECT t FROM gmsg WHERE chat = ? AND at > ? AND bot = 0 AND length(t) >= 12 ORDER BY RANDOM() LIMIT 260').bind(chat, now() - 7 * 86400).all().catch(() => ({ results: [] }))).results || []
     if (r.length < 30) { await say(env, m, '🗣 این هفته هنوز حرف کافی نزده‌اید که خلاصه کنم (دست‌کم ۳۰ پیام).'); return true }
     await call(env, 'sendChatAction', { chat_id: chat, action: 'typing' })
-    const a = await runChain(env, 'These are random messages from a Persian Telegram group this week. List the 5 to 7 main subjects the group talked about, most talked-about first, each as one short Persian line starting with an emoji. Subjects only: never names, never who said what, nothing private, no politics opinions. Reply with the list only.', [{ role: 'user', content: r.map(x => String(x.t).slice(0, 160)).join('\n').slice(0, 14000) }], { budget: 25000, maxTokens: 500 }).catch(() => null)
+    const a = await runChain(env, 'These are random messages from a Persian Telegram group this week. List the 5 to 7 main subjects the group talked about, most talked-about first, each as one short Persian line starting with an emoji. Subjects only: never names, never who said what, nothing private, no politics opinions. Reply with the list only.', [{ role: 'user', content: r.map(x => String(x.t).slice(0, 160)).join('\n').slice(0, 14000) }], { role: 'bg', budget: 25000, maxTokens: 500 }).catch(() => null)
     await say(env, m, a && a.answer ? `🗣 <b>این هفته گروه درباره‌ی این‌ها حرف زد:</b>\n\n${esc(a.answer.trim().slice(0, 1500))}\n\n<i>از ${fa(r.length)} پیام نمونه؛ بدون اسم کسی.</i>` : 'الان نشد؛ کمی بعد دوباره بزن.')
     return true
   }
@@ -125,7 +125,7 @@ async function aiWelcome(env, m) {
   const ppl = (m.new_chat_members || []).filter(x => !x.is_bot).slice(0, 3); if (!ppl.length) return
   if (await rlOver('aiw:' + m.chat.id, 15, 3600)) return
   const names = ppl.map(x => String(x.first_name || '').slice(0, 24)).join('، ')
-  const a = await runChain(env, 'Write one warm, playful Persian welcome (max 2 short lines, one or two emoji) for new members of a Telegram group. Use their first names exactly as given and the group title. No questions about personal life, no promises, no links.', [{ role: 'user', content: `group: ${String(m.chat.title || '').slice(0, 60)}\nnames: ${names}` }], { budget: 6000, maxTokens: 160 }).catch(() => null)
+  const a = await runChain(env, 'Write one warm, playful Persian welcome (max 2 short lines, one or two emoji) for new members of a Telegram group. Use their first names exactly as given and the group title. No questions about personal life, no promises, no links.', [{ role: 'user', content: `group: ${String(m.chat.title || '').slice(0, 60)}\nnames: ${names}` }], { role: 'bg', budget: 6000, maxTokens: 160 }).catch(() => null)
   const t = a && a.answer ? a.answer.trim().slice(0, 300) : ''
   if (!t) return
   const r = await call(env, 'sendMessage', Object.assign({ chat_id: m.chat.id, text: esc(t) + '\n' + ppl.map(x => link(x)).join(' '), parse_mode: 'HTML' }, m.is_topic_message ? { message_thread_id: m.message_thread_id } : {}))

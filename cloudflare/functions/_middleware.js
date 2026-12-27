@@ -31,7 +31,7 @@ function safe(db) {
 const BOT = 'https://bot.v2fall.com'
 // the Filter Radar too (27 Dec): its reports and everything read from them live on the bot's server, out of reach of
 // Cloudflare's daily database limit (the radar's own queries were what used it up)
-const FWD = /^\/(s\/hit|s\/total|aw\/ping|aw\/rep|crash|radar|radar\/feed)$/
+const FWD = /^\/(s\/hit|s\/total|aw\/ping|aw\/rep|crash)$/ // radar|radar\/feed join after the history copy (radarsync)
 export async function onRequest(ctx) {
   const env = ctx.env || {}, u = new URL(ctx.request.url)
   if (env.BOT_ELSEWHERE && !env.BOT_HOST) {

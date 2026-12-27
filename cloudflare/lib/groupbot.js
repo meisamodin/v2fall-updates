@@ -421,7 +421,7 @@ export async function runJob(env, job, t0 = Date.now(), phase = 'draft') {
       calc = l.slice(0, 12).map(x => { try { const v = calcEval(String(x)); return `${x} = ${Number.isFinite(v) ? +v.toPrecision(12) : v}` } catch (e) { return '' } }).filter(Boolean).join('\n')
     }
     const sys = job.sys + '\n\nYOU ALREADY WROTE A DRAFT ANSWER (below). Check it carefully like a strict teacher: every step, fact, unit, formula and line of code' + (calc ? ', and compare every number with the CALCULATOR RESULTS (they are exact)' : '') + '. Then write the FINAL answer for the user: corrected where needed, complete, same language and formatting rules. Output only the final answer, no notes about checking.' + (calc ? '\n\nCALCULATOR RESULTS:\n' + calc : '') + '\n\nDRAFT:\n' + job.draft.slice(0, 9000)
-    const r = await runChain(env, sys, [{ role: 'system', content: sys }, job.msgs[job.msgs.length - 1]], { budget: Math.max(7000, left()), maxTokens: job.maxTokens })
+    const r = await runChain(env, sys, [{ role: 'system', content: sys }, job.msgs[job.msgs.length - 1]], { role: 'chat', budget: Math.max(7000, left()), maxTokens: job.maxTokens })
     if (r && r.answer && r.answer.length > job.draft.length * 0.4) job.draft = r.answer.replace(LINK, '').trim()
     job.verified = true
   }
@@ -461,7 +461,7 @@ async function summarize(env, chat, q, mem) {
   if (l.length < 5) return '📝 از آن زمان حرف زیادی نشنیده‌ام که خلاصه کنم. (فقط پیام‌هایی را می‌بینم که بعد از عضو شدنم فرستاده شده؛ و اگر حالت Privacy ربات روشن باشد فقط منشن‌ها را.)'
   const topic = q.replace(/@v2fallbot/gi, '').replace(HIST_Q, '').replace(/خلاصه|summary|summarize|جمع ?بندی|بگو|کن|رو|را|در ?مورد|درباره/gi, '').trim()
   const sys = `Summarise this Telegram ${+chat > 0 ? 'chat' : 'group'} conversation in Persian${topic.length > 3 ? ' — focus on what was said about: «' + topic.slice(0, 80) + '»' : ''}: 4–10 short bullet lines («- »): the main topics, who asked what and the answers that came (use first names exactly as written; the #id after a name only tells people apart, never print it), decisions and fixes that worked, and questions still open. Quote people correctly — never put one person's words in another's mouth. No config links. Plain text with «- » bullets.`
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: memText(l, 300, to - from > 86400) }], { budget: 30000, maxTokens: 900 })
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: memText(l, 300, to - from > 86400) }], { role: 'bg', budget: 30000, maxTokens: 900 })
   return r && r.answer ? '📝 ' + label + ':\n' + r.answer.replace(/\*\*/g, '').replace(/\s?#\d{5,}/g, '').trim().slice(0, 3600) : '📝 الان نتوانستم خلاصه کنم؛ کمی بعد دوباره بپرس.'
 }
 
@@ -1345,7 +1345,7 @@ Read the NEW MESSAGES and return the UPDATED memory as JSON with three lists:
 - "group": facts about the chat as a whole: topics, rules, running jokes, what the group is for, preferences for the bot.
 - "know": things the group FOUND OUT that can help answer later questions: a fix that worked, a setting, a tip, an answer a member gave (with who gave it), a decision — each one line, concrete (names of operators, apps, settings).
 Merge with the EXISTING lists: keep what is still true, update what changed, remove duplicates and anything temporary or trivial (greetings, «ok», moods of the day). Never store phone numbers, addresses, passwords, config links, card numbers or other private data, and nothing about health, religion or politics of a person. Persian, one short line each, names as written. At most 160 people lines, 80 group lines, 150 know lines. Return ONLY JSON: {"people": [...], "group": [...], "know": [...]}`
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'EXISTING PEOPLE + GROUP FACTS:\n' + old.join('\n') + '\n\nEXISTING KNOW:\n' + know.join('\n') + '\n\nNEW MESSAGES:\n' + memText(fresh, 250) }], { budget: 25000, maxTokens: 4000, json: true })
+  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: 'EXISTING PEOPLE + GROUP FACTS:\n' + old.join('\n') + '\n\nEXISTING KNOW:\n' + know.join('\n') + '\n\nNEW MESSAGES:\n' + memText(fresh, 250) }], { role: 'bg', budget: 25000, maxTokens: 4000, json: true })
   let j = null
   try { j = JSON.parse(String(r && r.answer || '').replace(/^\s*```(json)?|```\s*$/g, '').trim()) } catch (e) {}
   if (j && (Array.isArray(j.people) || Array.isArray(j.group))) {

@@ -187,7 +187,7 @@ export async function vocabCron(env) {
   let l = []
   try { l = JSON.parse(await env.CODES.get('vocabg') || '[]') } catch (e) {}
   if (!l.length) return
-  const r = await runChain(env, 'Make today\'s list of 5 useful everyday English words for Persian speakers (intermediate level, not too basic, different every day — today is ' + day + '). For each: the word, its pronunciation in Persian letters, the Persian meaning, and one short English example with its Persian translation. Plain text with emoji numbers, no intro.', [{ role: 'user', content: 'Day ' + day }], { budget: 25000, maxTokens: 700 })
+  const r = await runChain(env, 'Make today\'s list of 5 useful everyday English words for Persian speakers (intermediate level, not too basic, different every day — today is ' + day + '). For each: the word, its pronunciation in Persian letters, the Persian meaning, and one short English example with its Persian translation. Plain text with emoji numbers, no intro.', [{ role: 'user', content: 'Day ' + day }], { role: 'bg', budget: 25000, maxTokens: 700 })
   if (!r || !r.answer) return
   const text = '🇬🇧 <b>۵ لغت امروز</b>\n\n' + esc(r.answer.replace(/\*\*/g, '').trim().slice(0, 3500))
   for (const c of l.slice(0, 200)) { const x = await say(env, c, text); if (x && !x.ok && /not found|kicked|blocked/i.test(x.description || '')) l = l.filter(y => y !== c) }

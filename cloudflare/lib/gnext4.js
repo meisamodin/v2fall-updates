@@ -177,7 +177,7 @@ const CARD_RE = new Map(CARD.map(c => [norm(c[1]), c[0]]))
 async function cardText(env, d, key) {
   const c = CARD.find(x => x[0] === key), k = 'dc:' + key + ':' + today()
   const hit = d ? await kget(d, k) : null; if (hit) return hit
-  const a = await runChain(env, `You write a short daily card for a Telegram group, in Persian. Topic: ${c[3]} Day number ${dayNo()} — pick a different item than usual for variety. Max 150 words. Plain text, no markdown headings, no asterisks. Be accurate; if unsure of a fact, leave it out.`, [{ role: 'user', content: c[2] }], { budget: 12000, maxTokens: 600 }).catch(() => null)
+  const a = await runChain(env, `You write a short daily card for a Telegram group, in Persian. Topic: ${c[3]} Day number ${dayNo()} — pick a different item than usual for variety. Max 150 words. Plain text, no markdown headings, no asterisks. Be accurate; if unsure of a fact, leave it out.`, [{ role: 'user', content: c[2] }], { role: 'bg', budget: 12000, maxTokens: 600 }).catch(() => null)
   if (!a || !a.answer) return ''
   const out = `<b>${c[2]}</b>\n\n${esc(a.answer.trim().slice(0, 2500))}\n\n<i>کارت‌های دیگر: «کارت های روز»</i>`
   if (d) await kput(d, k, out)
