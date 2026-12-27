@@ -226,8 +226,18 @@ async function sendGroup(env, chat, L, caption) {
   const r = await upload(env, 'sendMediaGroup', f); if (r && r.ok) return { ok: true, result: (r.result || [])[0] }
   return r
 }
+// hashtags on every post (owner, 27 Dec), so posts can be found by topic in Telegram search: up to three, from the
+// words of the post itself
+const TAGS = [[/فوتبال|لیگ برتر|پرسپولیس|استقلال|سپاهان|تراکتور|رئال|بارسا|لیورپول|منچستر|جام جهانی|گل زد/, 'فوتبال'], [/ورزش|والیبال|کشتی|المپیک|بسکتبال|تنیس|فوتسال/, 'ورزش'],
+  [/دلار|یورو|نرخ ارز|بازار ارز/, 'قیمت_دلار'], [/طلا|سکه/, 'طلا_و_سکه'], [/بورس|شاخص کل/, 'بورس'], [/بیت ?کوین|تتر|کریپتو|ارز دیجیتال|اتریوم/, 'ارز_دیجیتال'],
+  [/تورم|بودجه|مالیات|یارانه|حقوق|بانک مرکزی|اقتصاد/, 'اقتصاد'], [/هوش مصنوعی|ChatGPT|چت ?جی ?پی ?تی|جمنای/i, 'هوش_مصنوعی'], [/گوشی|آیفون|اندروید|سامسونگ|اپل|شیائومی|لپ ?تاپ/, 'فناوری'],
+  [/اینترنت|فیلترینگ|فیلتر|VPN|فیلترشکن|استارلینک/i, 'اینترنت'], [/زلزله/, 'زلزله'], [/برف|باران|بارش|سیل|آلودگی هوا|گرد و خاک|دمای هوا|هواشناسی/, 'هواشناسی'],
+  [/خودرو|ایران[‌ ]?خودرو|سایپا|بنزین/, 'خودرو'], [/فیلم|سریال|سینما/, 'سینما'], [/آهنگ|خواننده|موسیقی|کنسرت/, 'موسیقی'], [/گیم|پلی[‌ ]?استیشن|بازی ویدیویی|ایکس ?باکس/, 'گیم'],
+  [/مجلس|دولت|رئیس[‌ ]?جمهور|وزیر|انتخابات|سخنگو/, 'سیاست'], [/آمریکا|اروپا|روسیه|چین|اسرائیل|اوکراین|ترکیه|عراق|افغانستان/, 'جهان'], [/مدرسه|دانشگاه|کنکور|دانشجو/, 'آموزش'], [/سلامت|بیماری|دارو|بیمارستان|واکسن/, 'سلامت']]
+function tagsFor(text) { const t = String(text || ''), out = []; for (const [re, tag] of TAGS) { if (out.length >= 3) break; if (re.test(t)) out.push('#' + tag) } if (!out.length) out.push('#خبر'); return out.join(' ') }
 async function publish(env, c, text, ph) {
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
+  if (c.tags !== false && !/(^|\s)#[^\s#]+\s*$/.test(text.trim())) text = text.trimEnd() + '\n\n' + tagsFor(text)
   const body = text + (c.sign ? '\n\n' + c.sign : ''), cap = body.length <= 1024
   const L = Array.isArray(ph) ? ph : ph ? [{ t: 'photo', u: ph }] : []
   // ph: a photo (URL or file id), or a list of pictures and clips (an album, a clip); a text too long for a caption goes as its own message after the media
@@ -249,7 +259,7 @@ async function digest(env, c, force) {
   out = String(r && r.answer || '').replace(/\*\*/g, '').trim()
   if (!out || /^SKIP/i.test(out)) out = l.slice(-8).map(x => '▫️ ' + x.replace(/^🔴\s*/, '').split('\n')[0].slice(0, 140)).join('\n')
   await FS(env).put(flag, '1', { expirationTtl: 2 * 86400 })
-  const body = '🗞 <b>خبرهای امروز</b>\n\n' + esc(out) + (c.sign ? '\n\n' + esc(c.sign) : '')
+  const body = '🗞 <b>خبرهای امروز</b>\n\n' + esc(out) + '\n\n#خبرهای_امروز ' + tagsFor(out).split(' ').slice(0, 2).join(' ') + (c.sign ? '\n\n' + esc(c.sign) : '')
   const res = await call(env, 'sendMessage', { chat_id: c.to, text: body.slice(0, 4000), parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
   return !!(res && res.ok)
 }
