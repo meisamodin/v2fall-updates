@@ -26,15 +26,16 @@ export const PROVIDERS = [
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
   { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  // reliable free tiers before the ones that often time out or come back empty (27 Dec)
+  { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
+  { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
   // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
   { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   // OpenRouter: one request tries a list of free models in turn on its side (its «models» fallback), three at a time
   { key: 'OPENROUTER_KEY', kind: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', models: [['deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'openai/gpt-oss-120b:free'], ['moonshotai/kimi-k2:free', 'z-ai/glm-4.5-air:free', 'meta-llama/llama-3.3-70b-instruct:free'], ['google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.2-24b-instruct:free', 'openrouter/free']] },
-  { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
   // more free tiers, each optional: GitHub Models (a GitHub token with «models» access), SambaNova, NVIDIA, Hugging Face, Cohere
-  { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
   { key: 'SAMBANOVA_KEY', kind: 'oai', url: 'https://api.sambanova.ai/v1/chat/completions', models: ['DeepSeek-V3.1', 'Llama-4-Maverick-17B-128E-Instruct', 'Meta-Llama-3.3-70B-Instruct'] },
   { key: 'NVIDIA_KEY', kind: 'oai', url: 'https://integrate.api.nvidia.com/v1/chat/completions', models: ['deepseek-ai/deepseek-v3.1', 'qwen/qwen3-235b-a22b', 'meta/llama-4-maverick-17b-128e-instruct'] },
   { key: 'HF_TOKEN', kind: 'oai', url: 'https://router.huggingface.co/v1/chat/completions', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'meta-llama/Llama-3.3-70B-Instruct'] },
@@ -178,6 +179,9 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
   const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0])
+  // every model resting (27 Dec: «cold: 27», the bot answered nothing for hours): a rest is a guess, so then try them all again
+  const allCold = pairs.length && pairs.every(([, m]) => cold(String(m)))
+  if (allCold) { COOL.clear(); LASTERR['all-cold'] = 'reset' }
   for (const [p, m] of pairs) {
     const key = env[p.key]
     {

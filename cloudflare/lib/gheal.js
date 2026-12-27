@@ -52,7 +52,7 @@ export async function healCron(env, { rerunFeed } = {}) {
       if (sent === 0 && last && Date.now() - last < 20 * 60e3) {
         seen.push('فید ۴ ساعت است چیزی نفرستاده' + (noAI ? ` (${noAI} بار هوش مصنوعی جواب نداد)` : ''))
         if (COOL.size) { const n = COOL.size; COOL.clear(); fixed.push(`${n} مدل هوش مصنوعی از حالت استراحت بیرون آمدند`) }
-        const errs = Object.entries(LASTERR).slice(0, 6).map(([m, e]) => m + ': ' + e).join('، ')
+        const errs = Object.entries(LASTERR).slice(0, 14).map(([m, e]) => m + ': ' + e).join('، ')
         if (errs) seen.push('آخرین خطاهای مدل‌ها: ' + errs)
       }
     }
