@@ -9,7 +9,7 @@ name: bot-host
 on:
   workflow_dispatch:
     inputs:
-      action: { description: 'deploy | migrate | kv | switch | back   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
+      action: { description: 'deploy | migrate | kv | switch | back | diag   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
@@ -135,6 +135,11 @@ jobs:
           echo "the server answers: $code (403 = alive and checking the secret)"; [ "$code" = 403 ] || { echo "the server is not answering on https://$DOM/tg yet"; exit 1; }
           printf 1 | npx --yes wrangler@4 pages secret put BOT_ELSEWHERE --project-name multiap-files >/dev/null && echo "Cloudflare copy: timers off"
           curl -sS "https://api.telegram.org/bot$TOKEN/setWebhook" --data-urlencode "url=https://$DOM/tg" --data-urlencode "secret_token=$SEC" -d max_connections=40 -d drop_pending_updates=false | jq -c '{ok, description}'
+      - name: Diagnose
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'diag'
+        run: |
+          K=$(printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32)
+          ssh bot "curl -s -H 'x-tick: $K' http://127.0.0.1:8787/hz; systemctl is-active v2fall-bot; journalctl -u v2fall-bot -n 40 --no-pager | grep -viE 'token|key|secret' | tail -25"
       - name: Back to Cloudflare
         if: steps.ok.outputs.go == '1' && env.ACTION == 'back'
         run: |

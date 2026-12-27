@@ -113,6 +113,12 @@ const pending = new Set()
 async function handle(request) {
   const u0 = new URL(request.url)
   if (u0.pathname === '/om' || u0.pathname === '/aw/om') return omHandle(request) // Open-Meteo shared cache for the app (om.mjs)
+  if (u0.pathname === '/hz') { // health for the owner's workflow (bot-host «diag»): which AI services fail and why — no secrets
+    if (request.headers.get('x-tick') !== tickKey) return new Response('no', { status: 403 })
+    let llm = {}; try { llm = await import(pathToFileURL(path.join(ROOT, 'lib/llm.js')).href) } catch (e) {}
+    const keys = Object.keys(ENV).filter(k => /KEY|TOKEN/.test(k)).map(k => k + (ENV[k] ? ':set' : ':empty'))
+    return new Response(JSON.stringify({ up: Math.round(process.uptime()), mem: Math.round(process.memoryUsage().rss / 1e6) + 'MB', om: omStats(), lasterr: llm.LASTERR || {}, cool: llm.COOL ? [...llm.COOL.entries()].map(([k, v]) => [k, Math.round((v - Date.now()) / 1000)]) : [], keys }, null, 1), { headers: { 'content-type': 'application/json' } })
+  }
   if (u0.pathname === '/om/stats') return new Response(JSON.stringify(omStats()), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
   const u = u0, r = routes.find(x => x.re.test(u.pathname))
   if (!r) return new Response('not found', { status: 404 })

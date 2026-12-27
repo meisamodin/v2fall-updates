@@ -376,7 +376,8 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   // the offline brain: when every AI is down the bot still answers from what it knows — an admin's earlier answer to a
   // similar question, then the guides
   const offline = [faq.length ? '💡 ' + String(faq[0].a).slice(0, 900) : ''].filter(Boolean).join('\n\n')
-  const fallback = (offline ? offline + '\n\n' : '') + (gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot')
+  const wxKey = String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' '), wxP = WXP.get(wxKey)
+  const fallback = wxP ? wxP : (offline ? offline + '\n\n' : '') + (gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot')
   const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || WXCH.get(String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')) || '' }
@@ -1110,14 +1111,14 @@ export async function weatherFor(q) {
     const n = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fa&q=' + encodeURIComponent(name), { headers: { 'User-Agent': 'V2FallBot/1.0 (https://v2fall.com)' }, signal: AbortSignal.timeout(4000) })).json().catch(() => null)
     if (n && n[0]) {
       const w = await wxFetch(n[0].lat, n[0].lon)
-      if (w && w.current) { const ch = wxChart(w); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } return wxText(String(n[0].display_name || name).split(',').slice(0, 3).join('،'), w) }
+      if (w && w.current) { const pl = String(n[0].display_name || name).split(',').slice(0, 3).join('،'); const ch = wxChart(w, n[0].name || name); WXP.set(q, wxPlain(String(n[0].display_name || name).split(',')[0], w)); if (WXP.size > 50) WXP.delete(WXP.keys().next().value); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } return wxText(pl, w) }
     }
     const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fa&name=' + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) })).json().catch(() => null)
     const c = g && g.results && g.results[0]
     if (!c) continue
     const w = await wxFetch(c.latitude, c.longitude)
     if (!w || !w.current) continue
-    { const ch = wxChart(w); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } }
+    { const ch = wxChart(w, c.name); WXP.set(q, wxPlain(c.name, w)); if (WXP.size > 50) WXP.delete(WXP.keys().next().value); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } }
     return wxText(c.name + (c.country ? '، ' + c.country : ''), w)
   }
   return ''
@@ -1146,14 +1147,50 @@ async function metFetch(lat, lon) {
     d['weather_code_' + M].push(METWC(((h.find(x => x.time.slice(11, 13) === '12') || h[0]).data.next_6_hours || h[0].data.next_1_hours || {}).summary?.symbol_code)) })
   return { current: cur, daily: d, met: true }
 }
-export function wxChart(w) {
-  const d = w.daily || {}, days = d.time || [], M = WXM.map(x => x[0]), avg = (k, i) => { const v = M.map(m => (d[k + '_' + m] || [])[i]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
+export function wxChart(w, place = '') {
+  // a clean 7-day picture: highs and lows as two smooth lines with their numbers on them, rain as soft bars on its own
+  // scale (mm, right), snow in white; English labels because the chart server draws Persian letters unjoined
+  const d = w.daily || {}, days = d.time || [], M = WXM.map(x => x[0]), avg = (k, i) => { const v = M.map(m => (d[k + '_' + m] || [])[i]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : (d[k] || [])[i] ?? null }
   if (days.length < 3) return ''
-  const lab = days.map(t => new Date(t + 'T12:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }))
-  const cfg = { type: 'bar', data: { labels: lab, datasets: [{ type: 'line', label: 'High °C', data: days.map((_, i) => Math.round(avg('temperature_2m_max', i))), borderColor: '#f97316', backgroundColor: '#f97316', borderWidth: 4, fill: false, yAxisID: 't', tension: .35 }, { type: 'line', label: 'Low °C', data: days.map((_, i) => Math.round(avg('temperature_2m_min', i))), borderColor: '#38bdf8', backgroundColor: '#38bdf8', borderWidth: 4, fill: false, yAxisID: 't', tension: .35 }, { label: 'Rain mm', data: days.map((_, i) => +(avg('precipitation_sum', i) || 0).toFixed(1)), backgroundColor: 'rgba(96,165,250,.55)', yAxisID: 'r' }] },
-    options: { title: { display: true, text: 'Forecast · Arvan Weather (blend of ' + (w.met ? 'MET Norway' : WXM.length + ' models') + ')', fontSize: 20, fontColor: '#e5e7eb' }, legend: { labels: { fontColor: '#e5e7eb' } }, scales: { yAxes: [{ id: 't', position: 'left', ticks: { fontColor: '#e5e7eb' }, gridLines: { color: 'rgba(255,255,255,.08)' } }, { id: 'r', position: 'right', ticks: { beginAtZero: true, fontColor: '#93c5fd' }, gridLines: { display: false } }], xAxes: [{ ticks: { fontColor: '#e5e7eb' }, gridLines: { display: false } }] } } }
-  return 'https://quickchart.io/chart?w=900&h=480&bkg=%230f172a&c=' + encodeURIComponent(JSON.stringify(cfg))
+  const lab = days.map((t, i) => i === 0 ? 'Today' : new Date(t + 'T12:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }))
+  const hi = days.map((_, i) => Math.round(avg('temperature_2m_max', i))), lo = days.map((_, i) => Math.round(avg('temperature_2m_min', i)))
+  const rain = days.map((_, i) => Math.round((avg('precipitation_sum', i) || 0) * 10) / 10), snow = days.map((_, i) => Math.round((avg('snowfall_sum', i) || 0) * 10) / 10)
+  const tmin = Math.min(...lo), tmax = Math.max(...hi), rmax = Math.max(8, ...rain.map(x => x * 1.6), ...snow.map(x => x * 1.6))
+  const name = String(place || '').replace(/[^\x20-\x7E]/g, '').trim()
+  const dl = (c, a) => ({ display: true, color: c, align: a, anchor: a === 'top' ? 'end' : 'start', offset: 4, font: { size: 15, weight: 'bold' }, formatter: '__DEG__' })
+  const cfg = { type: 'bar', data: { labels: lab, datasets: [
+    { type: 'line', label: 'High °C', data: hi, borderColor: '#fb923c', backgroundColor: '#fb923c', pointRadius: 5, borderWidth: 4, fill: false, yAxisID: 't', lineTension: .35, datalabels: dl('#fdba74', 'top') },
+    { type: 'line', label: 'Low °C', data: lo, borderColor: '#38bdf8', backgroundColor: '#38bdf8', pointRadius: 5, borderWidth: 4, fill: false, yAxisID: 't', lineTension: .35, datalabels: dl('#7dd3fc', 'bottom') },
+    { label: 'Rain mm', data: rain, backgroundColor: 'rgba(59,130,246,.38)', borderColor: 'rgba(96,165,250,.8)', borderWidth: 1, yAxisID: 'r', datalabels: { display: '__RAINSHOW__', color: '#93c5fd', anchor: 'end', align: 'top', font: { size: 12 }, formatter: '__MM__' } },
+    ...(snow.some(x => x >= 0.2) ? [{ label: 'Snow cm', data: snow, backgroundColor: 'rgba(241,245,249,.55)', yAxisID: 'r', datalabels: { display: false } }] : [])] },
+    options: { layout: { padding: { top: 10, left: 6, right: 6 } }, title: { display: true, text: (name ? name + ' · ' : '') + '7-day forecast · Arvan Weather', fontSize: 20, fontColor: '#f1f5f9' },
+      legend: { position: 'bottom', labels: { fontColor: '#cbd5e1', boxWidth: 14 } },
+      scales: { xAxes: [{ ticks: { fontColor: '#e2e8f0', fontSize: 13 }, gridLines: { display: false } }],
+        yAxes: [{ id: 't', position: 'left', ticks: { fontColor: '#94a3b8', suggestedMin: tmin - 4, suggestedMax: tmax + 4, callback: '__DEG__' }, gridLines: { color: 'rgba(255,255,255,.07)' } },
+          { id: 'r', position: 'right', ticks: { fontColor: '#64748b', min: 0, max: Math.ceil(rmax), callback: '__MM__' }, gridLines: { display: false } }] },
+      plugins: { datalabels: { display: false } } } }
+  return 'https://quickchart.io/chart?w=900&h=500&bkg=%230b1220&c=' + encodeURIComponent(JSON.stringify(cfg).replace(/"__DEG__"/g, "(v)=>v+'°'").replace(/"__MM__"/g, "(v)=>v+' mm'").replace(/"__RAINSHOW__"/g, "(c)=>c.dataset.data[c.dataIndex]>=0.5"))
 }
+// the same data said plainly in Persian: what the bot sends when no AI answers (never the help-page links)
+export function wxPlain(place, w) {
+  const d = w.daily || {}, days = d.time || [], M = WXM.map(x => x[0]), cur = w.current || {}
+  const avg = (k, i) => { const v = M.map(m => (d[k + '_' + m] || [])[i]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : (d[k] || [])[i] ?? null }
+  const now = M.map(m => cur['temperature_2m_' + m] ?? null).filter(x => x != null), t = now.length ? now.reduce((a, b) => a + b, 0) / now.length : cur.temperature_2m
+  const wc = M.map(m => cur['weather_code_' + m]).find(x => x != null) ?? cur.weather_code
+  const fa = n => String(Math.round(n)).replace(/-/, '−').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x])
+  const f1 = n => String(Math.round(n * 10) / 10).replace(/\./, '٫').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x])
+  const name = ['امروز', 'فردا', 'پس‌فردا']
+  const L = [`🌤️ آب‌وهوای ${place}`, `الان ${fa(t)}° · ${WXFA[wc] || ''}`]
+  days.slice(0, 3).forEach((_, i) => {
+    const p = avg('precipitation_sum', i) || 0, sn = avg('snowfall_sum', i) || 0, g = avg('wind_gusts_10m_max', i)
+    L.push(`${name[i]}: ${fa(avg('temperature_2m_max', i))}° / ${fa(avg('temperature_2m_min', i))}°` + (sn >= 0.3 ? ` · ❄️ برف ${f1(sn)} سانتی‌متر` : p >= 0.3 ? ` · 🌧️ بارش ${f1(p)} میلی‌متر` : ' · بدون بارش') + (g >= 45 ? ` · 💨 تندباد ${fa(g)} km/h` : ''))
+  })
+  if (w.aq && w.aq.dust >= 150) L.push(`🌪️ گرد و خاک: ${fa(w.aq.dust)} میکروگرم`)
+  L.push('📱 جزئیات بیشتر در اپ رایگان Arvan Weather')
+  return L.join('\n')
+}
+const WXFA = { 0: 'آسمان صاف', 1: 'عمدتاً صاف', 2: 'نیمه‌ابری', 3: 'ابری', 45: 'مه', 48: 'مه', 51: 'نم‌نم باران', 53: 'نم‌نم باران', 55: 'نم‌نم باران', 61: 'باران سبک', 63: 'باران', 65: 'باران شدید', 71: 'برف سبک', 73: 'برف', 75: 'برف سنگین', 77: 'دانه‌ی برف', 80: 'رگبار', 81: 'رگبار', 82: 'رگبار شدید', 85: 'بارش برف', 86: 'بارش برف شدید', 95: 'رعد و برق', 96: 'رعد و برق و تگرگ', 99: 'رعد و برق و تگرگ' }
+export const WXP = new Map() // question → the plain Persian forecast (the no-AI answer)
 async function wxFetch0(lat, lon) {
   const q = `latitude=${(+lat).toFixed(3)}&longitude=${(+lon).toFixed(3)}`
   const [w, a] = await Promise.all([
