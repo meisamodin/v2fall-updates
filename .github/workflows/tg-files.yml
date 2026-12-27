@@ -29,7 +29,7 @@ jobs:
   files:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       ADMIN: ${{ secrets.TELEGRAM_ADMIN_ID }}
@@ -68,12 +68,15 @@ jobs:
       - name: Leave the cloud Bot API, start Telegram's local Bot API server
         run: |
           curl -sS "https://api.telegram.org/bot$TOKEN/getMe" | jq -c '{ok, username: .result.username}'
+          # remember where updates go now (the bot's own server), to put them back there afterwards
+          WH=$(curl -sS -m 30 "https://api.telegram.org/bot$TOKEN/getWebhookInfo" | jq -r '.result.url // ""'); echo "WH_BACK=$WH" >> $GITHUB_ENV; echo "webhook now: ${WH:-none}"
           curl -sS -X POST "https://api.telegram.org/bot$TOKEN/logOut" | jq -c '{ok, description}'
           echo "OUT_AT=$(date +%s)" >> $GITHUB_ENV
           docker run -d --name tgapi -p 8081:8081 -e TELEGRAM_API_ID="$API_ID" -e TELEGRAM_API_HASH="$API_HASH" aiogram/telegram-bot-api:latest >/dev/null
           for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:8081/bot$TOKEN/getMe" >/dev/null 2>&1 && break; sleep 3; done
           curl -sS "http://127.0.0.1:8081/bot$TOKEN/getMe" | jq -c '{ok, username: .result.username}'
       - name: Upload and register
+        timeout-minutes: 20 # the bot hears nothing while this runs; never longer than this
         run: |
           L="http://127.0.0.1:8081/bot$TOKEN"
           A="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/storage/kv/namespaces/$KV/values"
@@ -111,7 +114,7 @@ jobs:
           left=$(( OUT_AT + 630 - $(date +%s) )); [ $left -gt 0 ] && { echo "waiting ${left}s (Telegram's 10 minutes after logOut)"; sleep $left; }
           B="https://api.telegram.org/bot$TOKEN"; SEC=$(printf %s "v2fall-tg:$TOKEN" | sha256sum | cut -c1-32)
           for i in $(seq 1 20); do # Telegram often keeps the bot logged out well past 10 minutes
-            R=$(curl -sS -m 30 --retry 3 -X POST "$B/setWebhook" -d "url=https://$DOMAIN/tg" -d "secret_token=$SEC" -d 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query","inline_query","my_chat_member"]' -d "drop_pending_updates=false" || true)
+            R=$(curl -sS -m 30 --retry 3 -X POST "$B/setWebhook" -d "url=${WH_BACK:-https://$DOMAIN/tg}" -d "secret_token=$SEC" -d 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query","inline_query","my_chat_member"]' -d "drop_pending_updates=false" || true)
             [ -n "$R" ] || R='{"ok":false,"description":"no answer"}'
             echo "$R" | jq -c '{ok, description}'; echo "$R" | jq -e .ok >/dev/null && break; sleep 90
           done
