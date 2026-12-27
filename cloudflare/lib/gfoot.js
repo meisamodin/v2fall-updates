@@ -14,13 +14,15 @@ export const LEAGUES = [['eng.1', 'لیگ برتر انگلیس', /لیگ ?بر�
 const LN = Object.fromEntries(LEAGUES.map(l => [l[0], l[1]]))
 // common teams: Persian name ↔ ESPN's name (the first is how it is said; the rest are other spellings)
 const TEAMS = [['پرسپولیس', 'Persepolis', 'irn.1', /پرسپولیس|پرسپولیسی/], ['استقلال', 'Esteghlal', 'irn.1', /استقلال(?! خوزستان)/], ['سپاهان', 'Sepahan', 'irn.1', /سپاهان/], ['تراکتور', 'Tractor', 'irn.1', /تراکتور/], ['فولاد', 'Foolad', 'irn.1', /فولاد/], ['گل‌گهر', 'Gol Gohar', 'irn.1', /گل ?گهر/],
+  ['ملوان', 'Malavan', 'irn.1', /ملوان/], ['ذوب‌آهن', 'Zob Ahan', 'irn.1', /ذوب ?آهن/], ['پیکان', 'Paykan', 'irn.1', /پیکان/], ['آلومینیوم', 'Aluminium', 'irn.1', /آلومینیوم/], ['مس رفسنجان', 'Mes Rafsanjan', 'irn.1', /مس رفسنجان/], ['شمس‌آذر', 'Shams Azar', 'irn.1', /شمس ?آذر/], ['چادرملو', 'Chadormalou', 'irn.1', /چادرملو/], ['خیبر', 'Kheybar', 'irn.1', /خیبر/], ['نساجی', 'Nassaji', 'irn.1', /نساجی/], ['هوادار', 'Havadar', 'irn.1', /هوادار/], ['استقلال خوزستان', 'Esteghlal Khuzestan', 'irn.1', /استقلال خوزستان/], ['فجر سپاسی', 'Fajr Sepasi', 'irn.1', /فجر سپاسی/], ['ایران', 'Iran', 'fifa.world', /تیم ملی|ایران(?! ?خودرو)/],
   ['رئال مادرید', 'Real Madrid', 'esp.1', /رئال( مادرید)?|ریال مادرید/], ['بارسلونا', 'Barcelona', 'esp.1', /بارسا|بارسلونا/], ['اتلتیکو مادرید', 'Atlético Madrid', 'esp.1', /اتلتیکو/],
   ['منچستریونایتد', 'Manchester United', 'eng.1', /منچستر ?یونایتد|منیونایتد|من یو/], ['منچسترسیتی', 'Manchester City', 'eng.1', /منچستر ?سیتی|من ?سیتی/], ['لیورپول', 'Liverpool', 'eng.1', /لیورپول/], ['آرسنال', 'Arsenal', 'eng.1', /آرسنال|ارسنال/], ['چلسی', 'Chelsea', 'eng.1', /چلسی/], ['تاتنهام', 'Tottenham Hotspur', 'eng.1', /تاتنهام/], ['نیوکاسل', 'Newcastle United', 'eng.1', /نیوکاسل/],
   ['بایرن مونیخ', 'Bayern Munich', 'ger.1', /بایرن/], ['دورتموند', 'Borussia Dortmund', 'ger.1', /دورتموند/], ['لورکوزن', 'Bayer Leverkusen', 'ger.1', /لورکوزن/],
   ['یوونتوس', 'Juventus', 'ita.1', /یوونتوس|یووه/], ['میلان', 'AC Milan', 'ita.1', /(?<!ا)میلان/], ['اینتر', 'Internazionale', 'ita.1', /اینتر( میلان)?/], ['ناپولی', 'Napoli', 'ita.1', /ناپولی/], ['رم', 'AS Roma', 'ita.1', /\bآ ?اس رم\b|تیم رم/],
   ['پاری‌سن‌ژرمن', 'Paris Saint-Germain', 'fra.1', /پاری ?سن ?ژرمن|پی ?اس ?جی|psg/i]]
-const FAN = Object.fromEntries(TEAMS.map(t => [t[1], t[0]]))
-const nm = n => FAN[n] || n
+const norm = x => String(x || '').toLowerCase().replace(/\b(fc|f\.c\.|cf|sc|club)\b|[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
+const same = (espn, ours) => { const a = norm(espn), b = norm(ours); return !!a && (a === b || a.startsWith(b + ' ') || (b.length > 5 && a.includes(b))) && !(b === 'esteghlal' && a.includes('khuzestan')) }
+const nm = n => { const t = TEAMS.find(x => same(n, x[1])); return t ? t[0] : n }
 const teh = t => new Date(new Date(t).getTime() + 3.5 * 36e5)
 const when = t => { const d = teh(t), n = teh(Date.now()), day = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())) / 864e5); const hm = fa(String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0')); return (day === 0 ? 'امروز' : day === 1 ? 'فردا' : day === -1 ? 'دیروز' : new Date(t).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' })) + ' ' + hm }
 const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '')
@@ -38,9 +40,9 @@ export async function footballFor(q) {
   q = String(q || ''); if (!/فوتبال|بازی|نتیج|گل(?!ه)|لیگ|جام|جدول|قهرمان|داربی|سرمربی|نقل ?و ?انتقال|بازیکن|football|soccer|match/.test(q) && !TEAMS.some(t => t[3].test(q)) && !LEAGUES.some(l => l[2].test(q))) return ''
   const team = TEAMS.find(t => t[3].test(q)), lg = LEAGUES.find(l => l[2].test(q))
   const now = new Date(), from = new Date(now - 7 * 864e5), to = new Date(+now + 10 * 864e5), out = []
-  const lgs = team ? [team[2], 'uefa.champions', 'uefa.europa', 'afc.champions'].filter((x, i, a) => a.indexOf(x) === i) : lg ? [lg[0]] : ['eng.1', 'esp.1', 'ita.1', 'irn.1', 'uefa.champions']
+  const lgs = team ? [team[2], 'uefa.champions', 'uefa.europa', 'afc.champions', ...(team[2] === 'irn.1' ? ['irn.cup'] : [])].filter((x, i, a) => a.indexOf(x) === i) : lg ? [lg[0]] : ['eng.1', 'esp.1', 'ita.1', 'irn.1', 'uefa.champions']
   const all = (await Promise.all(lgs.map(l => board(l, team || lg ? from : now, team || lg ? to : now)))).flat()
-  const ms = team ? all.filter(m => m.h === team[1] || m.a === team[1]) : all
+  const ms = team ? all.filter(m => same(m.h, team[1]) || same(m.a, team[1])) : all
   if (ms.length) { const past = ms.filter(m => m.state !== 'pre').slice(-5), next = ms.filter(m => m.state === 'pre').slice(0, 3); out.push('FOOTBALL — LIVE FROM ESPN (times in Tehran; use these, not memory):', ...past.map(m => `[${LN[m.lg] || m.lg}] ` + line(m).replace(/<\/?b>/g, '') + (m.goals.length ? ' (گل‌ها: ' + m.goals.map(g => (g.by || '') + ' ' + (g.min || '')).join('، ') + ')' : '')), ...next.map(m => `[${LN[m.lg] || m.lg}] ` + line(m))) }
   if (/جدول|رده ?بندی|صدر/.test(q) && (lg || team)) { const t = await table(lg ? lg[0] : team[2]); if (t) out.push('TABLE: ' + t.replace(/<\/?b>/g, '')) }
   if (!team || team[2] === 'irn.1' || /ایران|لیگ برتر$/.test(q)) { const n = await iranNews(); if (n) out.push('LATEST IRANIAN FOOTBALL NEWS (from the varzesh3 channel, newest first):\n' + n) }
@@ -71,7 +73,7 @@ export async function footAnswer(env, chat, reply, w) {
     return send('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l]}</b>\n` + x.map(line).join('\n') : '' }).join('') + '\n\n<i>ساعت‌ها به وقت تهران · منبع: ESPN</i>')
   }
   if (w[0] === 'team') {
-    const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), all = (await Promise.all([tm[2], 'uefa.champions', 'uefa.europa', 'afc.champions'].map(l => board(l, new Date(now - 21 * 864e5), new Date(+now + 30 * 864e5))))).flat().filter(m => m.h === tm[1] || m.a === tm[1]).sort((a, b) => new Date(a.t) - new Date(b.t))
+    const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), all = (await Promise.all([tm[2], 'uefa.champions', 'uefa.europa', 'afc.champions'].map(l => board(l, new Date(now - 21 * 864e5), new Date(+now + 30 * 864e5))))).flat().filter(m => same(m.h, tm[1]) || same(m.a, tm[1])).sort((a, b) => new Date(a.t) - new Date(b.t))
     if (!all.length) return send(`برای ${tm[0]} بازی‌ای پیدا نکردم.`)
     const past = all.filter(m => m.state !== 'pre').slice(-4), next = all.filter(m => m.state === 'pre').slice(0, 3)
     return send(`⚽ <b>${tm[0]}</b>\n\n${past.length ? '<b>آخرین بازی‌ها</b>\n' + past.map(m => line(m) + (m.goals.length ? '\n   ⚽ ' + m.goals.map(g => esc(g.by || '') + ' ' + fa(g.min || '')).join('، ') : '')).join('\n') : ''}${next.length ? '\n\n<b>بازی‌های بعدی</b>\n' + next.map(m => line(m) + ` (${LN[m.lg] || ''})`).join('\n') : ''}\n\n<i>ساعت‌ها به وقت تهران · منبع: ESPN</i>`)
@@ -94,7 +96,8 @@ export async function goalsCron(env) {
   const fs = FS(env), chats = JSON.parse(await fs.get('goals:chats') || '[]'); if (!chats.length) return
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
   const lgs = [...new Set(Object.keys(subs).flatMap(t => { const x = TEAMS.find(y => y[1] === t); return x ? [x[2], 'uefa.champions', 'afc.champions'] : [] }))]
-  const live = (await Promise.all(lgs.map(l => board(l, new Date())))).flat().filter(m => (subs[m.h] || subs[m.a]) && m.state !== 'pre')
+  const subOf = n => Object.keys(subs).filter(t => same(n, t)).flatMap(t => subs[t])
+  const live = (await Promise.all(lgs.map(l => board(l, new Date())))).flat().filter(m => (subOf(m.h).length || subOf(m.a).length) && m.state !== 'pre')
   for (const m of live) {
     const k = 'goals:m:' + m.id, old = JSON.parse(await fs.get(k) || 'null'), now = { hs: m.hs, as: m.as, done: !!m.done }
     if (old && old.hs === now.hs && old.as === now.as && old.done === now.done) continue
@@ -102,6 +105,6 @@ export async function goalsCron(env) {
     if (!old && m.state === 'in' && +m.hs === 0 && +m.as === 0) continue // kick-off: nothing to say yet
     const g = m.goals[m.goals.length - 1], scorer = g && g.by ? `\n⚽ ${esc(g.by)} ${fa(g.min || '')}` : ''
     const text = now.done && !(old && old.done) ? `🏁 پایان بازی\n${nm(m.h)} <b>${fa(m.hs)} - ${fa(m.as)}</b> ${nm(m.a)}` : `⚽ گــل!\n${nm(m.h)} <b>${fa(m.hs)} - ${fa(m.as)}</b> ${nm(m.a)}${scorer}${m.clock ? '\n⏱ ' + fa(m.clock) : ''}`
-    for (const c of [...new Set([...(subs[m.h] || []), ...(subs[m.a] || [])])]) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML' })
+    for (const c of [...new Set([...subOf(m.h), ...subOf(m.a)])]) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML' })
   }
 }
