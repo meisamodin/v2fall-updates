@@ -14,6 +14,7 @@ import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
+import { muteWord, muteDo, isMuted, noteUse, muteCb } from '../lib/gumute.js';
 import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake, mornWord, mornSet } from '../lib/gnext9.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
@@ -428,6 +429,22 @@ export async function onRequestPost(ctx) {
       await tg(env, 'sendMessage', { chat_id: admin, text: out })
       if (grp) await tg(env, 'deleteMessage', { chat_id: hc.id, message_id: hm.message_id }).catch(() => null)
       return new Response('ok')
+    }
+    // the owner's per-person mute (gumute.js)
+    const mw = hm && hf && String(hf.id) === admin ? muteWord(hm.text) : null
+    if (mw) {
+      const out = await muteDo(kv, mw, hm.reply_to_message)
+      await tg(env, 'sendMessage', { chat_id: admin, text: out, parse_mode: 'HTML' })
+      if (/group/.test(hc.type || '')) await tg(env, 'deleteMessage', { chat_id: hc.id, message_id: hm.message_id }).catch(() => null)
+      return new Response('ok')
+    }
+    if (u.callback_query && String(hf && hf.id) === admin && /^um:/.test(u.callback_query.data || '') && await muteCb(env, tg, u.callback_query)) return new Response('ok')
+    if (hf && String(hf.id) !== admin && !hf.is_bot && await isMuted(kv, hf.id)) {
+      if (u.callback_query) await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id }).catch(() => null)
+      if (!(hc && /group/.test(hc.type || ''))) return new Response('ok') // in private: nothing at all
+      if (u.callback_query) return new Response('ok')
+      if (hm && /^\//.test(hm.text || hm.caption || '')) return new Response('ok') // their commands get no answer either
+      u.__muted = 1 // in a group: moderation still runs on their messages, only the answers stop
     }
     if (hc && /group|channel/.test(hc.type || '') && await isHushed(kv, hc.id)) {
       if (u.callback_query) await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id }).catch(() => null)
@@ -964,7 +981,9 @@ export async function onRequestPost(ctx) {
         else if (gt.length > 3 && gt.length < 600 && Date.now() - (FLOOD.get('c' + gch) || 0) > 60000) { FLOOD.set('c' + gch, Date.now()); ask = 'casual' }
       }
       if (!ask && gt && !cmd && s.auto && !(gm.reply_to_message && !gm.reply_to_message.from?.is_bot) && !gf.is_bot && looksLikeQuestion(gt)) ask = 'auto'
+      if (ask && u.__muted) ask = false
       if (ask) {
+        ctx.waitUntil(noteUse(env, tg, admin, gf, gm.chat).catch(() => {}))
         ctx.waitUntil((async () => {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
           if (!media && priceAsk(gt)) { await tg(env, 'sendMessage', Object.assign({ chat_id: gch, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await priceCard(gt), reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }, gm.is_topic_message ? { message_thread_id: gm.message_thread_id } : {})); return } // gold, coins, dollar: a direct card
