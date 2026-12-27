@@ -83,11 +83,12 @@ export async function iranTable() {
   }
   return ''
 }
-async function table(lg) {
+async function table(lg, hl) {
   const j = await jget('https://site.api.espn.com/apis/v2/sports/soccer/' + lg + '/standings', 600); const ents = j && j.children && j.children[0] && j.children[0].standings && j.children[0].standings.entries
   if (!ents || !ents.length) return lg === 'irn.1' ? iranTable() : ''
   const st = (e, k) => { const s = (e.stats || []).find(x => x.name === k || x.abbreviation === k); return s ? s.value ?? s.displayValue : '' }
-  return ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)).slice(0, 12).map((e, i) => `${fa(st(e, 'rank') || i + 1)}. ${esc(nm(e.team.displayName))} — <b>${fa(st(e, 'points'))}</b> امتیاز (${fa(st(e, 'gamesPlayed'))} بازی، تفاضل ${fa(st(e, 'pointDifferential') ?? '')})`).join('\n')
+  const H = (hl || []).map(String); const all = ents.slice().sort((a, b) => (st(a, 'rank') || 99) - (st(b, 'rank') || 99)), mark = e => H.some(h => same(e.team.displayName, h) || h === e.team.displayName); const rows = all.slice(0, 12); all.slice(12).forEach(e => { if (mark(e)) rows.push(e) })
+  return rows.map((e, i) => `${mark(e) ? '👉 ' : ''}${fa(st(e, 'rank') || i + 1)}. ${esc(nm(e.team.displayName))} — <b>${fa(st(e, 'points'))}</b> امتیاز (${fa(st(e, 'gamesPlayed'))} بازی، تفاضل ${fa(st(e, 'pointDifferential') ?? '')})`).join('\n')
 }
 
 // direct answers, without the AI
@@ -215,6 +216,7 @@ export async function goalsCron(env) {
   const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
   const ms = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date())))).flat().filter(m => m.state !== 'pre')
   if (lgs.includes('irn.1')) ms.push(...await iranLive(env).catch(() => []))
+  const tblQ = []
   const seenId = new Set(), mn = x => fa(String(x || '').replace(/'/g, '').replace(/^(\d+)\+(\d+)$/, '$1+$2'))
   for (const m of ms) {
     if (seenId.has(m.id)) continue; seenId.add(m.id)
@@ -250,11 +252,23 @@ export async function goalsCron(env) {
       }
       if (now.half && !old.half && !old.halfSaid) { posts.push(`⏸ <b>پایان نیمه‌ی اول</b>${lgN}\n${sc}${(() => { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}`).join('\n'); return gl ? '\n' + gl : '' })()}${S ? statLines(S.st, m) : ''}`); now.halfSaid = 1 }
       if (old.halfSaid) now.halfSaid = 1
+      if (now.done && !old.done) tblQ.push([m.lg, to, [m.h, m.a]])
       if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
     for (const text of posts.slice(0, 8)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
+  // after the final whistle: the competition's table, a few minutes later (once per league even when several games end
+  // together), with the two teams marked
+  const Q = JSON.parse(await fs.get('goals:tblq') || '{}')
+  for (const [lg, to, teams] of tblQ) for (const c of to) { const k = c + '|' + lg, q = Q[k] || { t: [] }; q.due = Date.now() + 4 * 6e4; q.t = [...new Set([...(q.t || []), ...teams])].slice(-20); Q[k] = q }
+  for (const [k, q] of Object.entries(Q)) {
+    if (q.due > Date.now()) continue
+    delete Q[k]; const [c, lg] = [k.slice(0, k.lastIndexOf('|')), k.slice(k.lastIndexOf('|') + 1)]
+    const tb = lg === 'irn.1' ? await iranTable().catch(() => '') : await table(lg, q.t).catch(() => '')
+    if (tb) await call(env, 'sendMessage', { chat_id: c, text: `📊 <b>جدول ${LN[lg] || ''} بعد از بازی‌های امروز</b>\n\n${tb}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
+  }
+  if (tblQ.length || Object.keys(Q).length !== Object.keys(JSON.parse(await fs.get('goals:tblq') || '{}')).length) await fs.put('goals:tblq', JSON.stringify(Q))
 }
 
 // ---- football groups (owner, 27 Dec): with live posts on, a group also gets at 11:00 Tehran the day's big games and,

@@ -10,6 +10,7 @@ import { checkLink, SCAM, urlsOf } from './glink.js'
 import { punRec, punDM, lastReason, MOD_OK, MOD_HELP } from './gmod.js'
 import { footToggle, pollToggle } from './gfoot.js'
 import { wxgToggle } from './gwxg.js'
+import { sportsToggle } from './gsports.js'
 
 const fa = n => Number(n).toLocaleString('fa-IR')
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -424,6 +425,7 @@ export function panel(s, pre = 'gh:') {
   rows.push([B(on(s.nsfw) + ' 🔞 فیلتر مستهجن', pre + 't:nsfw'), B(on(s.unpinch) + ' 📢 پین کانال', pre + 't:unpinch')])
   rows.push([B(on(s.checks && s.checks.user) + ' 🪪 یوزرنیم اجباری', pre + 't:chku'), B(on(s.checks && s.checks.photo) + ' 🖼 عکس پروفایل اجباری', pre + 't:chkp')])
   rows.push([B(on(s.foot) + ' ⚽ فوتبال زنده', pre + 't:foot'), B(on(s.poll) + ' 🎯 پیش‌بینی روز', pre + 't:poll')])
+  rows.push([B(on(s.sports) + ' 🏀 NBA و ورزش‌های دیگر', pre + 't:sports')])
   rows.push([B(on(s.quake) + ' 🌍 خبر زلزله', pre + 't:quake'), B(on(s.morning) + ' 🌅 گزارش صبح هوا', pre + 't:morning')])
   rows.push([B(on(s.wxalert) + ' ⚠️ هشدار خودکار هوا', pre + 't:wxalert')])
   rows.push([B('📖 راهنمای دستورها', pre + 'help'), B('✖️ بستن پنل', pre + 'close', 'danger')])
@@ -603,6 +605,7 @@ export async function ghCb(ctx, c) {
   const s = await ghGet(env, chat)
   if (p[1] === 't' && p[2] === 'foot') { s.foot = await footToggle(env, chat) } // live football posts (gfoot.js)
   else if (p[1] === 't' && p[2] === 'poll') { s.poll = await pollToggle(env, chat) }
+  else if (p[1] === 't' && p[2] === 'sports') { s.sports = await sportsToggle(env, chat) }
   else if (p[1] === 't' && ['quake', 'morning', 'wxalert'].includes(p[2])) { s[p[2]] = await wxgToggle(env, chat, p[2]) } // weather groups (gwxg.js)
   else if (p[1] === 't') { const k = p[2]; if (k === 'nsfw') s.nsfw = !s.nsfw; else if (k === 'unpinch') s.unpinch = !s.unpinch; else if (k === 'chku') s.checks = Object.assign({}, s.checks, { user: !(s.checks && s.checks.user) }); else if (k === 'chkp') s.checks = Object.assign({}, s.checks, { photo: !(s.checks && s.checks.photo) }); else if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return true } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
   else if (p[1] === 'l' && LOCKS[p[2]]) s.locks[p[2]] = !s.locks[p[2]]
