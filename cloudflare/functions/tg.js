@@ -15,6 +15,8 @@ import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
 import { muteWord, muteDo, isMuted, noteUse, muteCb } from '../lib/gumute.js';
+import { aliasLearn, aliasCmd } from '../lib/galias.js';
+import { irCity } from '../lib/groupbot.js';
 import { opWord, opStatus, predWord, predNew, predGuess, predEnd, cfgWord, cfgCheck, themeWord, themeMake, mornWord, mornSet } from '../lib/gnext9.js';
 import { postWithChart } from '../lib/radarchart.js';
 import { groupAnswer, groupCommand, memAdd, mediaOf, autoKey, looksLikeV2Question, looksLikeQuestion, isAdmin as gIsAdmin, gset, gsetSave, settingsView, faqLearn, personNote, personGet, opButtons, dailyBrief, dailyDue, isSpam, delLater, delDue, runJob, setJobs, drawPicture, editPhoto, botCount, botStatsText, botUser, factsGet, factAdd, factsForget, factsLearn, knowGet, factShow, REMEMBER, DEEP as DEEP_Q, mdToTg, mdChunks, grpSeen, grpSet, grpGet, grpList, NAME, nameReaction, gon, fbSave, fbGet, once, groupAdmins, statAdd, statGet, weeklyText, weeklyDue, downAdd, downButtons, latest, pickGuides, faqLearn as faqTeach } from '../lib/groupbot.js';
@@ -868,6 +870,8 @@ export async function onRequestPost(ctx) {
       const cmd = cm ? cm[1].toLowerCase() : ''
       if (cmd === 'v2map') { await v2mapCmd((m, b) => tg(env, m, b), gch, cm ? cm[3] || '' : '', gm.message_id); return new Response('ok') } // V2Fall map pictures (gv2map.js)
       const mentioned = /@v2fallbot/i.test(gt)
+      if (gt && !gf.is_bot) ctx.waitUntil(aliasLearn(env, gch, gt, irCity).catch(() => {})) // a group's own names for places (galias.js)
+      if (cmd === 'alias' && (String(gf.id) === admin || await gIsAdmin(env, gch, gf.id).catch(() => false))) { await tg(env, 'sendMessage', { chat_id: gch, text: await aliasCmd(env, gch, gt.replace(/^\/\w+(@\w+)?\s*/, ''), irCity), reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }); return new Response('ok') }
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
         if (cmd === 'help' || (mentioned && /^(راهنما|help|کمک)$/i.test(gt.replace(/@v2fallbot/ig, '').trim()))) { await helpSend(env, gch, gm.is_topic_message ? gm.message_thread_id : 0, cm && cm[3] ? 'home' : 'home'); return new Response('ok') }
         const fc = !cmd ? faCmd(gt) : null

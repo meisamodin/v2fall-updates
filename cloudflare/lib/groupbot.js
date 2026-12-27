@@ -1,3 +1,4 @@
+import { aliasApply, aliasNote } from './galias.js'
 // @v2fallbot in groups: a group assistant that knows V2Fall inside out and can do more than talk.
 //  - a mention (or a reply to the bot) is a question: answered from the site's guides (kb.js), the live radar of the
 //    operator it names, the latest version and, for anything outside V2Fall, a web search;
@@ -307,7 +308,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   let wxFull = false
   { const m = /^🌤️ آب‌وهوای ([^\n]+)/.exec(String(replyText || '')); if (m && /کامل|بیشتر|جزئیات|مفصل|full|detail|more/i.test(q)) { q = 'آب و هوای ' + m[1].trim() + ' — گزارش کامل و مفصل'; wxFull = true; replyText = '' } }
   if (/کامل|مفصل|جزئیات|full report|detail/i.test(q)) wxFull = true
-  const qn = q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' ')
+  const qn = await aliasApply(env, chat, q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' '))
   const about = (isAboutV2(qn + ' ' + seen) && !(deep && !/v2fall|vfall|وی ?(تو|۲|2) ?فال/i.test(q))) || (!!replyText && isAboutV2(qn)) || !!log || (!!seller && isAboutV2(qn + ' panel'))
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
@@ -390,7 +391,7 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
   const offline = [faq.length ? '💡 ' + String(faq[0].a).slice(0, 900) : ''].filter(Boolean).join('\n\n')
   const wxKey = String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' '), wxP = WXP.get(wxKey)
   const fallback = wxP ? wxP : (offline ? offline + '\n\n' : '') + (gs.length ? '📚 این راهنما کمکت می‌کند:\n' + gs.map(g => `• ${g.t}\n${SITE}/guide/${g.s}`).join('\n') : '📚 راهنماها: ' + SITE + '/guide\n💬 پشتیبانی خصوصی: @v2fallbot')
-  const job = { sys, msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
+  const job = { sys: sys + await aliasNote(env, chat).catch(() => ''), msgs, rows, q, videos, fallback, maxTokens: deep ? 4000 : tech ? 2400 : 1200,
     verify: deep, tech, math: deep && /\d/.test(q + seen + file) && /[-+*/^=×÷√∫²³]|حساب|محاسبه|معادله|چند|جمع|ضرب|تقسیم|درصد|calculate|solve|equation/i.test(q + seen.slice(0, 1500)),
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || WXCH.get(String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')) || '' }
   // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
@@ -1143,12 +1144,15 @@ export async function weatherFor(q) {
   { const c = irCity(q); if (c) { const w = await wxFetch(c.lat, c.lon); if (w && w.current) { const pl = c.name + '، ' + c.prov; const ch = wxChart(w, c.en); WXP.set(q, wxPlain(c.name, w)); if (WXP.size > 50) WXP.delete(WXP.keys().next().value); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } return wxText(pl, w) } } }
   const tries = [CITY[w0], CITY[w0.split(/\s+/)[0]], w0, w0.split(/\s+/)[0]].filter(Boolean)
   for (const name of [...new Set(tries)]) {
-    const n = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fa&q=' + encodeURIComponent(name), { headers: { 'User-Agent': 'V2FallBot/1.0 (https://v2fall.com)' }, signal: AbortSignal.timeout(4000) })).json().catch(() => null)
+    // Iran first (a small Iranian town named like a place abroad got the foreign one: «ایوان» → a town in China), then anywhere
+    const nq = cc => fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fa,en' + cc + '&q=' + encodeURIComponent(name), { headers: { 'User-Agent': 'V2FallBot/1.0 (https://v2fall.com)' }, signal: AbortSignal.timeout(4000) }).then(r => r.json()).catch(() => null)
+    let n = /[\u0600-\u06FF]/.test(name) ? await nq('&countrycodes=ir') : null; if (!n || !n[0]) n = await nq('')
     if (n && n[0]) {
       const w = await wxFetch(n[0].lat, n[0].lon)
       if (w && w.current) { const pl = String(n[0].display_name || name).split(',').slice(0, 3).join('،'); const ch = wxChart(w, n[0].name || name); WXP.set(q, wxPlain(String(n[0].display_name || name).split(',')[0], w)); if (WXP.size > 50) WXP.delete(WXP.keys().next().value); if (ch) { WXCH.set(q, ch); if (WXCH.size > 50) WXCH.delete(WXCH.keys().next().value) } return wxText(pl, w) }
     }
-    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fa&name=' + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) })).json().catch(() => null)
+    const gq = cc => fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fa' + cc + '&name=' + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) }).then(r => r.json()).catch(() => null)
+    let g = /[\u0600-\u06FF]/.test(name) ? await gq('&countryCode=IR') : null; if (!g || !g.results || !g.results.length) g = await gq('')
     const c = g && g.results && g.results[0]
     if (!c) continue
     const w = await wxFetch(c.latitude, c.longitude)
