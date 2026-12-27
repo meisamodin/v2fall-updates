@@ -1,3 +1,4 @@
+import { memLock } from './health.js'
 import { postWithChart } from './radarchart.js'
 // Filter Radar, second layer: datacenters, cover sites (SNI), provinces, unusual-hour detection and the daily
 // report. Same rule as the rest of the radar: only counters per hour/operator, never an address or an id.
@@ -174,8 +175,7 @@ const tg = s => '#' + String(s).replace(/[\s‌]+/g, '_');
 // at least 12 points, 12+ connections) posts at once, its end posts again. Checked every minute from the ticker.
 export async function quickAlerts(env, sign) {
   const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
-  if (await kv.get('rad:chk3')) return;
-  await kv.put('rad:chk3', '1', { expirationTtl: 120 });
+  if (!(await memLock('rad:chk3', 240))) return; // every 4 minutes (each check reads a few thousand D1 rows)
   const h = Math.floor(Date.now() / 3600000), chat = env.RADAR_CHANNEL || '@v2fall', posts = [];
   const r = (await db.prepare('SELECT a, SUM(CASE WHEN h >= ? THEN n ELSE 0 END) AS n1, SUM(CASE WHEN h >= ? THEN ok ELSE 0 END) AS ok1, SUM(CASE WHEN h < ? THEN n ELSE 0 END) AS n0, SUM(CASE WHEN h < ? THEN ok ELSE 0 END) AS ok0 FROM radar WHERE h >= ? GROUP BY a')
     .bind(h - 1, h - 1, h - 1, h - 1, h - 7).all().catch(() => ({ results: [] }))).results || [];
@@ -209,8 +209,7 @@ export async function quickAlerts(env, sign) {
 }
 export async function minorAlerts(env, sign) {
   const kv = env.CODES, db = env.STATS; if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
-  if (await kv.get('rad:chk2')) return;
-  await kv.put('rad:chk2', '1', { expirationTtl: 300 });
+  if (!(await memLock('rad:chk2', 300))) return;
   await init2(db);
   const chat = env.RADAR_CHANNEL || '@v2fall', h = Math.floor(Date.now() / 3600000), posts = [], direct = [];
   const once = async (key, ttl) => { if (await kv.get(key)) return false; await kv.put(key, '1', { expirationTtl: ttl }); return true; };

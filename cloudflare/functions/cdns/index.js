@@ -1,3 +1,4 @@
+import { cachedDB } from '../../lib/health.js';
 // Crowd DNS (idea 53): the true addresses of the sites Iran's DNS lies about. V2Fall apps that are connected look a
 // few well-known names up over the tunnel (DoH outside Iran) and report what they got; an address counts once three
 // different networks (by the reporting exit's /24, hashed) saw it within three days. «No server» mode then uses these
@@ -53,7 +54,7 @@ export async function onRequestPost({ request, env }) {
 }
 
 export async function onRequestGet({ env }) {
-  const db = env.STATS; if (!db) return J({ error: 'off' }, 503)
+  const db = cachedDB(env.STATS); if (!db) return J({ error: 'off' }, 503)
   await init(db)
   const now = Math.floor(Date.now() / 1000)
   const r = await db.prepare('SELECT d, ip, COUNT(DISTINCT src) AS n FROM cdns WHERE t > ?1 GROUP BY d, ip HAVING n >= 3 ORDER BY d, n DESC').bind(now - 3 * 86400).all()

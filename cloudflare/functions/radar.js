@@ -1,3 +1,4 @@
+import { cachedDB } from '../lib/health.js';
 // Filter Radar: what kind of connection works on which Iranian operator, from anonymous reports of V2Fall apps.
 //   report: GET /radar?d=<base64url of {"v":1,"r":[[asn, cc, proto, transport, security, frag, ok, bucket], …]}>
 //   read:   GET /radar?q=<asn>  → {n, k: [{k: "PROTO|transport|security|frag", n, ok}, …]}  (last 24 h, cached 10 min)
@@ -53,7 +54,7 @@ function rows(d) {
   return out;
 }
 export async function onRequestGet({ request, env, waitUntil }) {
-  const db = env.STATS; if (!db) return J({ error: 'off' }, 503);
+  const db = cachedDB(env.STATS); if (!db) return J({ error: 'off' }, 503); // heavy radar sums come from the edge cache for 2½ minutes
   const u = new URL(request.url), ip = request.headers.get('CF-Connecting-IP') || 'x';
   await init(db);
   // the posts that must not wait for reports from inside (an outage stops those): every request to the radar may run

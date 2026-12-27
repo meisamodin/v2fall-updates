@@ -1,3 +1,4 @@
+import { memLock } from './health.js'
 import { postWithChart } from './radarchart.js';
 // Filter Radar for the bot and the channel: one summary of the last 24 h per operator (from the D1 table that
 // functions/radar.js fills), the /radar answer of @v2fallbot, and the automatic channel post when one operator
@@ -223,8 +224,7 @@ const tag = s => '#' + String(s).replace(/[\s‌\-]+/g, '_');
 export async function alertCheck(env) {
   const kv = env.CODES, db = env.STATS;
   if (!kv || !db || !env.TELEGRAM_BOT_TOKEN) return;
-  if (await kv.get('rad:chk')) return;
-  await kv.put('rad:chk', '1', { expirationTtl: 1200 });
+  if (!(await memLock('rad:chk', 1200))) return;
   MEMO = null;
   const ops = await summary(db), chat = env.RADAR_CHANNEL || '@v2fall';
   for (const o of ops) {

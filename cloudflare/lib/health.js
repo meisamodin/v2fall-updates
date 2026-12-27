@@ -69,6 +69,37 @@ export async function healthClean(env) {
 // writes go to D1 (table kvx) and reads look there first until the allowance comes back (00:00 UTC = 03:30 Tehran);
 // a few minutes after that the cron copies them back into KV. So the bot keeps working on a day it writes a lot.
 let KT = false
+// a lock that costs no KV write: the edge cache of this data centre holds it for `ttl` seconds (the ticker runs in one
+// place, so this is enough to keep a job from running twice); KV's free plan allows only 1000 writes a day
+export async function memLock(name, ttl) {
+  const k = new Request('https://mem.v2fall.internal/lock/' + encodeURIComponent(name))
+  try { if (await caches.default.match(k)) return false; await caches.default.put(k, new Response('1', { headers: { 'Cache-Control': 'max-age=' + Math.max(1, ttl) } })) } catch (e) {}
+  return true
+}
+// big read-only queries over the radar tables give the same answer for a few minutes: kept in the edge cache, so
+// D1's free 5 million rows a day are not read again for every request
+const HEAVY = /\bFROM\s+(radar|radar_[a-z_]+|cdns|counts)\b/i, AGG = /\b(SUM|COUNT|AVG|GROUP BY)\b/i
+async function sha(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join('') }
+function cachedStmt(st, sql, args, ttl) {
+  return new Proxy(st, { get(t, p) {
+    if (p === 'bind') return (...a) => cachedStmt(t.bind(...a), sql, a, ttl)
+    if (p === 'all' || p === 'first' || p === 'raw') return async (...x) => {
+      let key = null; try { key = new Request('https://mem.v2fall.internal/d1/' + await sha(p + '|' + JSON.stringify(x) + '|' + sql + '|' + JSON.stringify(args))); const hit = await caches.default.match(key); if (hit) return await hit.json() } catch (e) {}
+      const r = await t[p](...x)
+      try { if (key) await caches.default.put(key, new Response(JSON.stringify(r === undefined ? null : r), { headers: { 'Cache-Control': 'max-age=' + ttl } })) } catch (e) {}
+      return r
+    }
+    const v = t[p]; return typeof v === 'function' ? v.bind(t) : v
+  } })
+}
+export function cachedDB(db, ttl = 150) {
+  if (!db || !db.prepare || db.__cached) return db
+  return new Proxy(db, { get(t, p) {
+    if (p === '__cached') return true
+    if (p === 'prepare') return sql => { const st = t.prepare(sql); return /^\s*SELECT/i.test(sql) && HEAVY.test(sql) && AGG.test(sql) ? cachedStmt(st, sql, [], ttl) : st }
+    const v = t[p]; return typeof v === 'function' ? v.bind(t) : v
+  } })
+}
 async function kdb(env) { const d = env.STATS; if (!d || !d.prepare) return null; if (!KT) { await d.prepare('CREATE TABLE IF NOT EXISTS kvx (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)').run(); KT = true } return d }
 const fullKey = () => new Request('https://mem.v2fall.internal/kvfull/' + new Date().toISOString().slice(0, 10))
 async function isFull() { try { return !!(await caches.default.match(fullKey())) } catch (e) { return false } }
@@ -93,9 +124,13 @@ export function withKV(env) {
       try { return await kv.delete(k) } catch (e) { if (!/limit/i.test(String(e && e.message))) throw e }
     },
     getWithMetadata: (...a) => kv.getWithMetadata(...a),
-    list: (...a) => kv.list(...a),
+    async list(o) { // a listing is the same for a minute: the free plan allows 1000 listings a day
+      let key = null; try { key = new Request('https://mem.v2fall.internal/kvlist/' + encodeURIComponent(JSON.stringify(o || {}))); const hit = await caches.default.match(key); if (hit) return await hit.json() } catch (e) {}
+      const r = await kv.list(o); try { if (key) await caches.default.put(key, new Response(JSON.stringify(r), { headers: { 'Cache-Control': 'max-age=60' } })) } catch (e) {}
+      return r
+    },
   }
-  return Object.assign({}, env, { CODES: safe })
+  return Object.assign({}, env, { CODES: safe, STATS: cachedDB(env.STATS) })
 }
 // after midnight UTC: what was written to D1 while KV was full goes back to KV
 export async function kvBack(env) {

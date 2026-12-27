@@ -1,3 +1,4 @@
+import { memLock } from './health.js'
 // Round 36 (bot): «خبرم کن ایرانسل درست شد» (a private message when the radar sees that operator back to normal) ·
 // «قطعی‌های امشب»: at 23:00 Tehran the day's radar summary in the channel, with the chart · a QR invite card
 import { ISP } from './radar.js'
@@ -26,7 +27,7 @@ export async function fixAdd(env, uid, a) {
 // every minute: who waits for an operator that was down and is not any more
 export async function fixCron(env) {
   const kv = env.CODES; if (!kv || !env.TELEGRAM_BOT_TOKEN) return
-  if (await kv.get('rdfix:lock')) return; await kv.put('rdfix:lock', '1', { expirationTtl: 60 })
+  if (!(await memLock('rdfix', 60))) return
   let l = JSON.parse(await kv.get('rdfix:list') || '[]'); if (!l.length) return
   const now = Date.now(), st = {}; for (const a of [...new Set(l.map(x => x.a))]) st[a] = await down(kv, a)
   const keep = [], send = []; let changed = false

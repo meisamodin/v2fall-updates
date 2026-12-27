@@ -1,3 +1,4 @@
+import { cachedDB } from '../../lib/health.js';
 // GET /radar/feed → the Filter Radar's incidents as an Atom feed (Persian; ?en=1 English), for newsrooms, readers
 // and channels: every sudden drop on a named operator that lasted 2 hours or more or hit several at once, and
 // sites blocked / unblocked. Each entry links to its own page on v2fall.com.
@@ -7,7 +8,7 @@ const FA = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 export async function onRequestGet({ request, env }) {
   const u = new URL(request.url), en = !!u.searchParams.get('en'), ck = new Request(u.origin + '/radar/feed' + (en ? '?en=1' : ''));
   const hit = await caches.default.match(ck); if (hit) return hit;
-  const db = env.STATS; if (!db) return new Response('off', { status: 503 });
+  const db = cachedDB(env.STATS); if (!db) return new Response('off', { status: 503 });
   const { now, ev } = await incidents(db, env.CODES);
   const site = en ? 'https://v2fall.com/en' : 'https://v2fall.com', iso = h => new Date(h * 3600000).toISOString();
   const name = a => (ISP[a] || [])[en ? 1 : 0] || 'AS' + a, n = v => en ? String(v) : FA(v);
