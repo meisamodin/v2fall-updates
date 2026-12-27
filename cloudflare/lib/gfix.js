@@ -83,3 +83,69 @@ export async function fixCb(env, c) {
   } catch (e) { await ans('خطا: ' + String(e.message || e).slice(0, 150), true) }
   return true
 }
+
+// ===== the full repair desk (owner asked «کامل کامل کن», 27 Dec) =====
+// /fix alone opens it: the problems the bot noticed by itself (stuck parts, repeated errors, the self-heal note,
+// complaints about the bot in groups) as one-tap «🔧 درست کن» buttons, «✍️ خودم می‌نویسم» (just reply, no /fix),
+// the open proposals with their GitHub test state and merge/close, the history of merged fixes, and «↩️ برگرداندن»
+// that undoes a merged fix the same safe way (a new proposal, tested, merged only when the owner presses ادغام).
+const ASK = '🔧 بنویس چه چیزی خراب است (فقط جواب همین پیام را بده):'
+async function noticed(env) {
+  const out = [], d = env.STATS
+  try { const { partsStuck } = await import('./gself.js'); for (const p of (await partsStuck(env)).slice(0, 2)) out.push(`بخش «${p.name}» مدتی است درست اجرا نمی‌شود${p.err ? ' (' + String(p.err).slice(0, 120) + ')' : ''}`) } catch (e) {}
+  try { if (d && d.prepare) { const rows = (await d.prepare('SELECT w, COUNT(*) AS n, MAX(m) AS m FROM botlog WHERE t > ?1 GROUP BY w ORDER BY n DESC LIMIT 3').bind(Date.now() - 864e5).all()).results || []; for (const r of rows) if (r.n >= 3) out.push(`خطای تکراری در «${r.w}» (${r.n} بار در ۲۴ ساعت): ${String(r.m).slice(0, 160)}`) } } catch (e) {}
+  try { const h = await FS(env).get('heal:last'); if (h && /نمی‌توانم درست کنم|نشد/.test(h)) out.push('خودترمیمی: ' + String(h).replace(/\s+/g, ' ').slice(0, 180)) } catch (e) {}
+  try { if (d && d.prepare) { const rows = (await d.prepare("SELECT q FROM ears WHERE app = 'bot' AND kind = 'bug' AND t > ?1 ORDER BY t DESC LIMIT 2").bind(Date.now() - 864e5).all()).results || []; for (const r of rows) out.push('کاربران در گروه‌ها: ' + r.q.slice(0, 160)) } } catch (e) {}
+  return out.slice(0, 6)
+}
+async function openFixes(env) { return (await gh(env, '/pulls?state=open&per_page=20')).filter(p => /^botfix\/|^botrevert\//.test(p.head.ref)) }
+async function testState(env, sha) { try { const l = ((await gh(env, '/commits/' + sha + '/check-runs')).check_runs || []).filter(x => /bot code check/i.test(x.name)); if (!l.length || l.some(x => x.status !== 'completed')) return '⏳ در حال تست'; return l.some(x => x.conclusion !== 'success') ? '❌ تست رد شد' : '✅ تست قبول' } catch (e) { return '—' } }
+export async function fixMenu(env, chat) {
+  if (!env.GH_FIX_TOKEN) return fixStart(env, chat, '')
+  const fs = FS(env), list = await noticed(env), kb = []
+  for (const [i, t] of list.entries()) { const k = Math.random().toString(36).slice(2, 9); await fs.put('fix:p:' + k, t, { expirationTtl: 86400 }); kb.push([{ text: `🔧 ${'۰۱۲۳۴۵۶۷۸۹'[i + 1]}. درست کن`, callback_data: 'fx:p:' + k }]) }
+  let open = []; try { open = await openFixes(env) } catch (e) {}
+  kb.push([{ text: '✍️ خودم می‌نویسم', callback_data: 'fx:w' }], [{ text: `📋 پیشنهادهای باز (${open.length})`, callback_data: 'fx:l' }, { text: '📜 تاریخچه', callback_data: 'fx:h' }])
+  const text = `🔧 <b>مرکز تعمیر ربات</b>\n\n${list.length ? '🩺 <b>چیزهایی که خودم دیده‌ام:</b>\n' + list.map((t, i) => `${i + 1}. ${t.replace(/[<>&]/g, '')}`).join('\n') : '🩺 الان مشکلی نمی‌بینم ✅'}\n\nهر اصلاح اول یک «پیشنهاد» می‌شود، گیت‌هاب تستش می‌کند، و فقط وقتی «ادغام» را بزنی روی ربات می‌رود. هر اصلاحی را بعداً با «↩️ برگرداندن» می‌شود پس گرفت.`
+  return call(env, 'sendMessage', { chat_id: chat, text: text.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), parse_mode: 'HTML', reply_markup: { inline_keyboard: kb } })
+}
+// the owner's reply to «✍️ خودم می‌نویسم»
+export function isFixReply(m) { return !!(m && m.reply_to_message && m.reply_to_message.from && m.reply_to_message.from.is_bot && String(m.reply_to_message.text || '').startsWith(ASK)) }
+async function listOpen(env, chat) {
+  const open = await openFixes(env)
+  if (!open.length) return call(env, 'sendMessage', { chat_id: chat, text: '📋 پیشنهاد بازی نیست.' })
+  for (const p of open.slice(0, 6)) await call(env, 'sendMessage', { chat_id: chat, text: `#${p.number} ${p.title}\n${await testState(env, p.head.sha)} · ${new Date(p.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام', callback_data: 'fx:m:' + p.number }, { text: '✖️ بستن', callback_data: 'fx:c:' + p.number }, { text: '🔗 دیدن', url: p.html_url }]] } })
+}
+async function history(env, chat) {
+  const l = (await gh(env, '/pulls?state=closed&per_page=30&sort=updated&direction=desc')).filter(p => p.merged_at && /^botfix\/|^botrevert\//.test(p.head.ref)).slice(0, 6)
+  if (!l.length) return call(env, 'sendMessage', { chat_id: chat, text: '📜 هنوز اصلاحی ادغام نشده.' })
+  return call(env, 'sendMessage', { chat_id: chat, text: '📜 <b>آخرین اصلاح‌های ادغام‌شده</b>\n' + l.map(p => `#${p.number} ${p.title.replace(/[<>&]/g, '')} — ${p.merged_at.slice(0, 10)}`).join('\n'), parse_mode: 'HTML', reply_markup: { inline_keyboard: l.filter(p => /^botfix\//.test(p.head.ref)).slice(0, 5).map(p => [{ text: `↩️ برگرداندن #${p.number}`, callback_data: 'fx:r:' + p.number }]) } })
+}
+// undo a merged fix: the files it touched go back to how they were just before it, as a new tested proposal
+async function revert(env, chat, n) {
+  const pr = await gh(env, '/pulls/' + n); if (!pr.merged_at || !pr.merge_commit_sha) return call(env, 'sendMessage', { chat_id: chat, text: 'این پیشنهاد ادغام نشده بود.' })
+  const cm = await gh(env, '/commits/' + pr.merge_commit_sha), parent = cm.parents[0].sha, files = (cm.files || []).map(f => f.filename).filter(f => /^cloudflare\//.test(f)).slice(0, 6)
+  if (!files.length) return call(env, 'sendMessage', { chat_id: chat, text: 'فایلی برای برگرداندن پیدا نشد.' })
+  const base = await gh(env, '/git/ref/heads/main'), br = 'botrevert/' + Date.now().toString(36)
+  await gh(env, '/git/refs', 'POST', { ref: 'refs/heads/' + br, sha: base.object.sha })
+  for (const f of files) {
+    const old = await gh(env, '/contents/' + f + '?ref=' + parent).catch(() => null), cur = await gh(env, '/contents/' + f + '?ref=' + br).catch(() => null)
+    if (old && cur) await gh(env, '/contents/' + f, 'PUT', { message: 'revert bot fix #' + n, content: String(old.content).replace(/\n/g, ''), sha: cur.sha, branch: br, committer: { name: 'odin', email: 'odin@users.noreply.github.com' } })
+  }
+  const rp = await gh(env, '/pulls', 'POST', { title: '↩️ برگرداندن اصلاح #' + n, head: br, base: 'main', body: 'برگرداندن اصلاح #' + n + ' (از مرکز تعمیر، به درخواست صاحب ربات). فقط با تأیید او ادغام می‌شود.\n\nاگر بعد از آن اصلاح، تغییر دیگری در همین فایل‌ها آمده باشد، آن هم برمی‌گردد؛ قبل از ادغام نگاهش کن.' })
+  return call(env, 'sendMessage', { chat_id: chat, text: `↩️ پیشنهاد برگرداندن #${rp.number} ساخته شد (${files.map(f => f.replace('cloudflare/', '')).join('، ')}).\nگیت‌هاب تستش می‌کند؛ بعد «ادغام» را بزن.`, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام', callback_data: 'fx:m:' + rp.number }, { text: '✖️ بستن', callback_data: 'fx:c:' + rp.number }, { text: '🔗 دیدن', url: rp.html_url }]] } })
+}
+export async function fixDeskCb(env, c) {
+  if (!/^fx:[pwlhr]/.test(c.data || '')) return false
+  const ans = (t, alert) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: t, show_alert: !!alert })
+  if (String(c.from.id) !== String(env.TELEGRAM_ADMIN_ID || '')) { await ans('فقط صاحب ربات.', true); return true }
+  const [, a, k] = c.data.split(':'), chat = c.message.chat.id
+  try {
+    if (a === 'w') { await ans(''); await call(env, 'sendMessage', { chat_id: chat, text: ASK + '\nمثلاً: «پست روزانه‌ی هوا ساعت ۷ نیامد» یا «دستور قیمت طلا جواب نمی‌دهد»', reply_markup: { force_reply: true, input_field_placeholder: 'چه چیزی خراب است؟' } }); return true }
+    if (a === 'p') { const t = await FS(env).get('fix:p:' + k); if (!t) { await ans('منقضی شده؛ دوباره /fix بزن', true); return true } await ans('🔧 شروع شد'); await fixStart(env, chat, t, hopVia(env)); return true }
+    if (a === 'l') { await ans(''); await listOpen(env, chat); return true }
+    if (a === 'h') { await ans(''); await history(env, chat); return true }
+    if (a === 'r') { await ans('↩️ دارم پیشنهاد برگرداندن را می‌سازم…'); await revert(env, chat, k); return true }
+  } catch (e) { await ans('خطا: ' + String(e.message || e).slice(0, 150), true) }
+  return true
+}
