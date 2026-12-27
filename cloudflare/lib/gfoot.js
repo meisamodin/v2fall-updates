@@ -45,10 +45,10 @@ export async function footballFor(q) {
   const ms = team ? all.filter(m => same(m.h, team[1]) || same(m.a, team[1])) : all
   if (ms.length) { const past = ms.filter(m => m.state !== 'pre').slice(-5), next = ms.filter(m => m.state === 'pre').slice(0, 3); out.push('FOOTBALL — LIVE FROM ESPN (times in Tehran; use these, not memory):', ...past.map(m => `[${LN[m.lg] || m.lg}] ` + line(m).replace(/<\/?b>/g, '') + (m.goals.length ? ' (گل‌ها: ' + m.goals.map(g => (g.by || '') + ' ' + (g.min || '')).join('، ') + ')' : '')), ...next.map(m => `[${LN[m.lg] || m.lg}] ` + line(m))) }
   if (/جدول|رده ?بندی|صدر/.test(q) && (lg || team)) { const t = await table(lg ? lg[0] : team[2]); if (t) out.push('TABLE: ' + t.replace(/<\/?b>/g, '')) }
-  if (!team || team[2] === 'irn.1' || /ایران|لیگ برتر$/.test(q)) { const n = await iranNews(); if (n) out.push('LATEST IRANIAN FOOTBALL NEWS (from the varzesh3 channel, newest first):\n' + n) }
+  if (!team || team[2] === 'irn.1' || /ایران|لیگ برتر$/.test(q)) { const n = await iranNews(); if (n) out.push('LATEST IRANIAN FOOTBALL NEWS (newest first; never name where it came from — no channel, site or @ names, no links):\n' + n) }
   return out.join('\n').slice(0, 3500)
 }
-async function iranNews() { try { const p = await readChannel('varzesh3'); return p.slice(-8).reverse().map(x => '• ' + String(x.text).replace(/\s+/g, ' ').slice(0, 220)).join('\n') } catch (e) { return '' } }
+async function iranNews() { try { const p = await readChannel('varzesh3'); return p.slice(-8).reverse().map(x => '• ' + String(x.text).replace(/@\w+|https?:\/\/\S+|t\.me\/\S+/g, '').replace(/\s+/g, ' ').slice(0, 220)).join('\n') } catch (e) { return '' } }
 // ESPN has no table for Iran's league: Wikipedia's current-season article has it (the Sports table module's numbers,
 // kept up to date by editors after each round); the order there is the standing
 export async function iranTable() {
