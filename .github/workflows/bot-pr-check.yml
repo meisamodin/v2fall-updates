@@ -1,0 +1,30 @@
+name: Bot code check
+# every pull request that touches the bot (the owner's /fix proposals too): every file must parse and every function
+# must load; /fix's «ادغام» button waits for this to pass
+on:
+  pull_request:
+    paths: ['cloudflare/**']
+  workflow_dispatch:
+jobs:
+  check:
+    name: bot code check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Syntax of every file
+        run: |
+          set -e
+          for f in $(find cloudflare/lib cloudflare/functions -name '*.js'); do node --check "$f"; done
+      - name: Every function loads
+        run: |
+          cat > /tmp/load.mjs <<'JS'
+          globalThis.caches = { default: { match: async () => null, put: async () => {} } }
+          import { readdirSync, statSync } from 'fs'; import { join } from 'path'
+          const walk = d => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') ? [p] : [] })
+          let bad = 0
+          for (const f of walk('cloudflare/functions')) { try { await import(join(process.cwd(), f)) } catch (e) { bad++; console.log('::error file=' + f + '::' + e.message) } }
+          if (bad) process.exit(1); console.log('all functions load')
+          JS
+          node /tmp/load.mjs

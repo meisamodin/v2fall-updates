@@ -136,6 +136,7 @@ jobs:
           ZAI_KEY: ${{ secrets.ZAI_KEY }}
           SILICONFLOW_KEY: ${{ secrets.SILICONFLOW_KEY }}
           MOONSHOT_KEY: ${{ secrets.MOONSHOT_KEY }}
+          GH_FIX_TOKEN: ${{ secrets.GH_FIX_TOKEN }}
           DASHSCOPE_KEY: ${{ secrets.DASHSCOPE_KEY }}
           SCALEWAY_KEY: ${{ secrets.SCALEWAY_KEY }}
           VERCEL_AI_KEY: ${{ secrets.VERCEL_AI_KEY }}
@@ -145,7 +146,7 @@ jobs:
             printf %s "$GEMINI_KEY" | npx --yes wrangler@4 pages secret put GEMINI_KEY --project-name "$PROJECT"
           else echo "no GEMINI_KEY secret (Ask the AI uses Workers AI only)"; fi
           # more free-tier models for the assistant, each optional (keys from each provider's own site)
-          for k in ANTHROPIC_KEY GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY ZAI_KEY SILICONFLOW_KEY MOONSHOT_KEY DASHSCOPE_KEY SCALEWAY_KEY VERCEL_AI_KEY; do
+          for k in ANTHROPIC_KEY GROQ_KEY CEREBRAS_KEY OPENROUTER_KEY MISTRAL_KEY OPENAI_KEY DEEPSEEK_KEY SAMBANOVA_KEY NVIDIA_KEY HF_TOKEN COHERE_KEY BASETEN_KEY ZAI_KEY SILICONFLOW_KEY MOONSHOT_KEY GH_FIX_TOKEN DASHSCOPE_KEY SCALEWAY_KEY VERCEL_AI_KEY; do
             v="${!k}"; if [ -n "$v" ]; then printf %s "$v" | npx --yes wrangler@4 pages secret put "$k" --project-name "$PROJECT" >/dev/null && echo "$k set"; fi
           done
           # GitHub Models: the repo secret is GH_MODELS_KEY (GitHub forbids the GITHUB_ prefix); the site reads GITHUB_MODELS_KEY

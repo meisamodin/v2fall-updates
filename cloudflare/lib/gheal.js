@@ -19,7 +19,7 @@ async function tell(env, kind, text) {
   const fs = FS(env), tk = 'heal:tell:' + kind, lt = +(await fs.get(tk)) || 0
   if (Date.now() - lt < 6 * 3600e3) return
   await fs.put(tk, String(Date.now()), { expirationTtl: 86400 })
-  await call(env, 'sendMessage', { chat_id: admin, text: '🩺 خودترمیمی بات\n' + text, disable_web_page_preview: true })
+  await call(env, 'sendMessage', { chat_id: admin, text: '🩺 خودترمیمی بات\n' + text, disable_web_page_preview: true, ...(env.GH_FIX_TOKEN && /نمی‌توانم درست کنم/.test(text) ? { reply_markup: { inline_keyboard: [[{ text: '🔧 پیشنهاد اصلاح کد (با تأیید تو)', callback_data: 'fx:s:0' }]] } } : {}) })
 }
 async function log(env, entry) {
   try { const k = 'heal:log', a = JSON.parse(await FS(env).get(k) || '[]'); a.unshift({ at: new Date().toISOString(), ...entry }); await FS(env).put(k, JSON.stringify(a.slice(0, 40)), { expirationTtl: 14 * 86400 }) } catch (e) {}
@@ -114,6 +114,7 @@ export async function healCron(env, { rerunFeed } = {}) {
 
   if (!seen.length && !fixed.length) return
   await log(env, { seen, fixed })
+  if (seen.length && !fixed.length) await fs.put('heal:last', seen.join('\n').slice(0, 1500), { expirationTtl: 2 * 86400 }).catch(() => {})
   await tell(env, fixed.length ? 'fix' : 'see:' + seen[0].slice(0, 20), (seen.length ? '🔎 دیدم:\n• ' + seen.join('\n• ') : '') + (fixed.length ? '\n\n🔧 درست کردم:\n• ' + fixed.join('\n• ') : '\n\n⚠️ این یکی را خودم نمی‌توانم درست کنم؛ لطفاً نگاه کن.'))
 }
 
