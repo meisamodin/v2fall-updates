@@ -227,10 +227,10 @@ export async function funMsg(ctx, m) {
 
 // ================= 🧩 templates and holiday mode =================
 const TPL = {
-  sale: ['🛒 گروه فروش', s => { Object.assign(s.cap, { on: true }); Object.assign(s.guard, { cas: true, newbie: true, raid: true }); Object.assign(s.flood, { on: true }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.pro, { ai: true, imp: true, karma: true, net: true }) }],
+  sale: ['🛒 گروه فروش', s => { Object.assign(s.cap, { on: true }); Object.assign(s.guard, { cas: true, newbie: true, raid: true, scam: true }); Object.assign(s.flood, { on: true }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.pro, { ai: true, imp: true, karma: true, net: true }) }],
   study: ['📚 گروه درسی', s => { Object.assign(s.cap, { on: true }); Object.assign(s.locks, { sticker: true, gif: true }); Object.assign(s.night, { on: true, from: 0, to: 6 }); Object.assign(s.flood, { on: true }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.pro, { karma: true, lvl: true, stt: true, learn: true }) }],
   friends: ['🎉 گروه دوستانه', s => { Object.assign(s.bad, { on: true, act: 'del' }); Object.assign(s.guard, { cas: true, raid: true }); Object.assign(s.pro, { lvl: true, karma: true, react: true, bday: true, anon: true, vk: true }) }],
-  strict: ['🛡 سخت‌گیر', s => { Object.assign(s.cap, { on: true }); Object.assign(s.locks, { link: true, fwd: true, mention: true }); Object.assign(s.flood, { on: true, n: 5, s: 8, act: 'mute' }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.guard, { cas: true, newbie: true, raid: true }); Object.assign(s.pro, { ai: true, imp: true, net: true }) }],
+  strict: ['🛡 سخت‌گیر', s => { Object.assign(s.cap, { on: true }); Object.assign(s.locks, { link: true, fwd: true, mention: true }); Object.assign(s.flood, { on: true, n: 5, s: 8, act: 'mute' }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.guard, { cas: true, newbie: true, raid: true, scam: true }); Object.assign(s.pro, { ai: true, imp: true, net: true }) }],
 }
 async function template(ctx, m, arg, holiday) {
   const { env } = ctx, chat = m.chat.id

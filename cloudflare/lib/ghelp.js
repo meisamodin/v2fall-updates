@@ -6,6 +6,7 @@
 // Settings per group in KV gh:<chat>; notes in ghn:<chat>; warnings in ghw:<chat>:<uid>.
 import { isAdmin, groupAdmins } from './groupbot.js'
 import { later } from './games.js'
+import { checkLink, SCAM, urlsOf } from './glink.js'
 import { punRec, punDM, lastReason, MOD_OK, MOD_HELP } from './gmod.js'
 
 const fa = n => Number(n).toLocaleString('fa-IR')
@@ -34,7 +35,7 @@ export async function ghGet(env, chat) {
   return Object.assign({}, DEF, s, { locks: Object.assign({}, s.locks), flood: Object.assign({}, DEF.flood, s.flood), warn: Object.assign({}, DEF.warn, s.warn), cap: Object.assign({}, DEF.cap, s.cap), welcome: Object.assign({}, DEF.welcome, s.welcome), night: Object.assign({}, DEF.night, s.night), filters: Object.assign({}, s.filters), bad: Object.assign({}, DEF.bad, s.bad), guard: Object.assign({}, DEF.guard, s.guard), ok: (s.ok || []).slice(0, 300), pro: Object.assign({}, s.pro) })
 }
 export const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
-const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie
+const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie || s.guard.scam
 
 const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', foreign: '🈲 خط‌های خارجی (چینی، روسی…)', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات', channel: '📢 پیام به اسم کانال', story: '📖 استوری' }
 // /linkallow: when links are locked, these sites still go through (every link in the message must be one of them)
@@ -199,6 +200,20 @@ export async function ghMessage(ctx, m) {
   if (!anyOn(s)) return false
   const adm = u.id === ANON || (m.sender_chat && m.sender_chat.id === chat) || s.ok.includes(u.id) || await isAdmin(env, chat, u.id)
   if (!adm) {
+    if (s.guard.scam && txt && /(https?:\/\/|www\.|\.[a-z]{2,}\/|\.apk\b)/i.test(txt)) { // scam guard (/guard on scam): phishing links and the known Iranian scam texts
+      const pats = SCAM.filter(([re]) => re.test(txt)).map(x => x[1]), urls = urlsOf(txt).slice(0, 3)
+      let red = false, why = []; for (const x of urls) { const r = await checkLink(x).catch(() => null); if (r && r.flags.some(f => f[0] === '🔴')) { red = true; why.push(...r.flags.filter(f => f[0] === '🔴').map(f => f[1].replace(/<[^>]+>/g, ''))) } }
+      if (red || (pats.length && urls.length)) {
+        await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
+        await sayTmp(ctx, chat, `🛡 یک پیام مشکوک به کلاهبرداری از ${link(u)} پاک شد.
+دلیل: ${esc([...pats, ...why].slice(0, 2).join(' · ').slice(0, 220))}
+روی لینک‌های ناشناس کلیک نکنید و کد یا رمز به کسی ندهید.`, 60000)
+        await log(env, s, chat, m.chat.title, `🛡 پیام مشکوک به کلاهبرداری پاک شد: ${link(u)} (<code>${u.id}</code>)
+${esc(txt.slice(0, 300))}`)
+        await modRec(env, chat, null, 'spam')
+        return true
+      }
+    }
     if (s.guard.newbie) { // a newcomer's ad in the first ten minutes: spam bot
       const j = await joinedAt(chat, u.id)
       if (j && now() - j < 600e3 && (m.forward_origin || m.forward_from_chat || /(https?:\/\/|t\.me\/|www\.|@[a-z]\w{4,})/i.test(txt) || (m.entities || m.caption_entities || []).some(e => /url|text_link|mention/.test(e.type)))) {
@@ -387,7 +402,7 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 <b>ضد فحش و ضد ربات</b>
 /badwords on|off [warn|mute|del] — فیلتر فحش با فهرست آماده
 /addbad کلمه‌ها   /delbad کلمه   /badlist — یا یک فایل txt با کپشن /badfile
-/guard on|off [cas] [newbie] [raid] — CAS: بن خودکار اسپمرهای شناخته‌شده · newbie: تازه‌واردی که اول کار لینک و تبلیغ بدهد یا اسمش تبلیغ باشد · raid: هجوم بیش از ۱۰ نفر در دقیقه → کپچا خودکار
+/guard on|off [cas] [newbie] [raid] [scam] — scam: پاک کردن لینک‌های فیشینگ و پیام‌های کلاهبرداری رایج · CAS: بن خودکار اسپمرهای شناخته‌شده · newbie: تازه‌واردی که اول کار لینک و تبلیغ بدهد یا اسمش تبلیغ باشد · raid: هجوم بیش از ۱۰ نفر در دقیقه → کپچا خودکار
 /approve — «معاف» (ریپلای): قفل‌ها و فیلترها رویش اثر ندارد   /unapprove   /approved
 /setlog — گزارش کارهای مدیریتی در پی‌وی تو   /setgoodbye متن
 
@@ -540,7 +555,7 @@ export async function ghCmd(ctx, m, cmd, arg) {
     }
     case 'guard': {
       const a = String(arg).toLowerCase(), on = !/\b(off|خاموش)\b/.test(a)
-      const ks = ['cas', 'newbie', 'raid'].filter(k => a.includes(k)); for (const k of ks.length ? ks : ['cas', 'newbie', 'raid']) s.guard[k] = on
+      const ks = ['cas', 'newbie', 'raid', 'scam'].filter(k => a.includes(k) || (k === 'scam' && /کلاهبردار/.test(a))); for (const k of ks.length ? ks : ['cas', 'newbie', 'raid', 'scam']) s.guard[k] = on
       await ghSave(env, chat, s); const v = panel(s); await say(env, chat, v.text, v.rows); return true
     }
     case 'approve': case 'unapprove': {
