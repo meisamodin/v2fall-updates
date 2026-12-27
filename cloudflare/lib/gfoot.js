@@ -223,7 +223,7 @@ export async function goalsCron(env) {
     // the extras and numbers, only for games being played or just ended (one read each)
     const S = !String(m.id).startsWith('f11:') && (m.state === 'in' || (m.done && old && !old.done)) ? await summary(m.lg, m.id).catch(() => null) : null
     const xk = S ? S.ke.filter(e => XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
-    const subs2 = S ? S.ke.filter(e => /substitut/i.test(e.t)).map(e => ({ k: 'u:' + e.id, sub: true, min: e.min, by: e.who, out: e.who2, team: e.team })) : []
+    const subs2 = S ? S.ke.filter(e => /substitut/i.test(e.t)).map(e => { const r = /(?:\.\s*|^)([^.]+?) replaces ([^.]+?)(?: because of an injury)?\.?\s*$/i.exec(e.tx); return { k: 'u:' + e.id, sub: true, min: e.min, by: r ? r[1].trim() : e.who, out: r ? r[2].trim() : e.who2, team: e.team } }) : []
     const all = [...m.evs, ...xk, ...subs2]
     // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too
     { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
