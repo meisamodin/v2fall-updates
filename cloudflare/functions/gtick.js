@@ -27,6 +27,7 @@ import { nationalAlerts } from '../lib/national.js'
 import { healCron } from '../lib/gheal.js'
 import { wxPostCron } from '../lib/gwx.js'
 import { track, selfTestCron } from '../lib/gself.js'
+import { weekCron, hoursLearn } from '../lib/gweek.js'
 // the radar's channel posts every minute from the ticker too (before: only when reports came in), each with its own lock
 const RSIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
 async function radarAlertCron(env) { await quickAlerts(env, RSIGN).catch(() => {}); await alertCheck(env).catch(() => {}); await minorAlerts(env, RSIGN).catch(() => {}); await nationalAlerts(env, RSIGN).catch(() => {}) }
@@ -60,6 +61,8 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(kvBack(ctx.env).catch(() => {}))
     ctx.waitUntil(track(env, 'healCron', () => healCron(env, { rerunFeed: () => hop('feed') })).catch(e => oops(env, 'healCron', e)))
     ctx.waitUntil(selfTestCron(env).catch(e => oops(env, 'selfTestCron', e)))
+    ctx.waitUntil(track(env, 'weekCron', () => weekCron(env)).catch(e => oops(env, 'weekCron', e)))
+    ctx.waitUntil(track(env, 'hoursLearn', () => hoursLearn(env)).catch(e => oops(env, 'hoursLearn', e)))
     ctx.waitUntil(track(env, 'wxPostCron', () => wxPostCron(env)).catch(e => oops(env, 'wxPostCron', e)))
     return new Response('ok')
   }
