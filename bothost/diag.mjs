@@ -27,3 +27,9 @@ try {
     console.log(' stats:', ((j.boxscore && j.boxscore.teams || [])[0] || {}).homeAway, (((j.boxscore && j.boxscore.teams || [])[0] || {}).statistics || []).map(x => x.name + '=' + x.displayValue).join(' '))
   }
 } catch (e) { console.log('summary ERR', e.message) }
+// the stats page's data on this server (no values, only which keys and how many rows)
+try {
+  console.log('meta keys:', d.prepare('SELECT k, length(v) AS n FROM meta').all().map(r => r.k + ':' + r.n).join(' '))
+  for (const t of ['counts', 'awi', 'awrep', 'crash', 'bot_users', 'bot_stats', 'gmsg']) { try { const r = d.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get(); const m = t === 'counts' ? d.prepare('SELECT MIN(day) a, MAX(day) b FROM counts').get() : t === 'awi' ? d.prepare('SELECT MAX(last) b FROM awi').get() : {}; console.log('table', t, r.n, JSON.stringify(m)) } catch (e) { console.log('table', t, 'none') } }
+  console.log('kv tgu:', d.prepare("SELECT COUNT(*) AS n FROM _kv WHERE k LIKE 'tgu:%'").get().n)
+} catch (e) { console.log('stats ERR', e.message) }
