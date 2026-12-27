@@ -26,6 +26,13 @@ export const PROVIDERS = [
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
   { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  // more Google accounts (GEMINI_KEY2 … GEMINI_KEY6): each has its own free daily quota, tried when the first is used up;
+  // «#n» keeps each account's rests and errors apart (it is taken off before the request)
+  { key: 'GEMINI_KEY2', kind: 'gemini', models: ['gemini-3-flash-preview#2', 'gemini-flash-latest#2', 'gemini-flash-lite-latest#2'] },
+  { key: 'GEMINI_KEY3', kind: 'gemini', models: ['gemini-3-flash-preview#3', 'gemini-flash-latest#3', 'gemini-flash-lite-latest#3'] },
+  { key: 'GEMINI_KEY4', kind: 'gemini', models: ['gemini-3-flash-preview#4', 'gemini-flash-latest#4', 'gemini-flash-lite-latest#4'] },
+  { key: 'GEMINI_KEY5', kind: 'gemini', models: ['gemini-3-flash-preview#5', 'gemini-flash-latest#5', 'gemini-flash-lite-latest#5'] },
+  { key: 'GEMINI_KEY6', kind: 'gemini', models: ['gemini-3-flash-preview#6', 'gemini-flash-latest#6', 'gemini-flash-lite-latest#6'] },
   // reliable free tiers before the ones that often time out or come back empty (27 Dec)
   { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
   { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
@@ -77,7 +84,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
   }))
   if (gemma && contents.length) contents[0].parts[0].text = sys + '\n\n---\n\n' + contents[0].parts[0].text
   const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(o.maxTokens || MAX_TOKENS, gemma ? 8192 : 65536) }, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
-  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + String(model).replace(/#\d+$/, '') + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
   if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + (r.status === 404 ? 86400e3 : 15 * 60000)); return '' }
