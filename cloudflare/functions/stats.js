@@ -80,6 +80,13 @@ async function extras(env) {
   const countKeys = async (prefix, meta) => { let n = 0, c, m = []; do { const l = await kv.list({ prefix, cursor: c }); n += l.keys.length; if (meta) m.push(...l.keys.map((k) => k.metadata || {})); c = l.list_complete ? null : l.cursor; } while (c && n < 200000); return meta ? { n, m } : n; };
   await Promise.all([
     (async () => { try { out.crash = env.STATS ? await crashList(env.STATS, 7) : []; } catch (e) { out.crash = []; } })(), // app errors (opt-in)
+    (async () => { try { // Arvan Weather installs (functions/aw/ping.js)
+      const d = env.STATS, now = Date.now(); await d.prepare('CREATE TABLE IF NOT EXISTS awi (id TEXT PRIMARY KEY, first INTEGER, last INTEGER, v TEXT, src TEXT)').run()
+      const q = (sql, ...b) => d.prepare(sql).bind(...b).first()
+      const [all, d1, d7, n1, n7] = await Promise.all([q('SELECT COUNT(*) n FROM awi'), q('SELECT COUNT(*) n FROM awi WHERE last > ?1', now - 864e5), q('SELECT COUNT(*) n FROM awi WHERE last > ?1', now - 7 * 864e5), q('SELECT COUNT(*) n FROM awi WHERE first > ?1', now - 864e5), q('SELECT COUNT(*) n FROM awi WHERE first > ?1', now - 7 * 864e5)])
+      const by = (await d.prepare('SELECT src, COUNT(*) n FROM awi GROUP BY src').all()).results || [], ver = (await d.prepare('SELECT v, COUNT(*) n FROM awi WHERE last > ?1 GROUP BY v ORDER BY n DESC LIMIT 6').bind(now - 7 * 864e5).all()).results || []
+      out.aw = { all: all.n, d1: d1.n, d7: d7.n, n1: n1.n, n7: n7.n, by, ver }
+    } catch (e) { out.aw = null } })(),
     (async () => { // Telegram bot users (+ language, new per day), problem reports, live backup codes
       const u = await countKeys('tgu:', true); out.bot = { users: u.n, en: u.m.filter((x) => x.l === 'en').length, days: {} };
       u.m.forEach((x) => { if (x.t) { const d = new Date(x.t).toISOString().slice(0, 10); out.bot.days[d] = (out.bot.days[d] || 0) + 1; } });
@@ -204,6 +211,8 @@ function extraHtml(X, days, fa, bars, esc) {
     const when = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? fa(m) + ' دقیقه پیش' : m < 1440 ? fa(Math.round(m / 60)) + ' ساعت پیش' : fa(Math.round(m / 1440)) + ' روز پیش'; };
     h += `<div class="card"><table>${cr.map((x) => `<tr><td><details><summary><b>${esc(x.m)}</b><div class="mut">${esc(x.p)} · ${esc(x.k === 'native' ? 'اندروید (Kotlin)' : 'رابط برنامه (JS)')} · نسخهٔ ${esc(x.v)} · آخرین بار ${when(x.last)}</div></summary><pre style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:11px;opacity:.8">${esc(x.s || '')}</pre></details></td><td class="num">${fa(x.n)}</td></tr>`).join('')}</table></div>`;
   } else h += '<div class="card mut">در ۷ روز گذشته خطایی گزارش نشده (فقط کاربرانی که گزینه را روشن کرده‌اند گزارش می‌فرستند).</div>';
+  if (X.aw) { const a = X.aw, S = { apk: 'اندروید', web: 'وب', win: 'ویندوز' }
+    h += `<h2 style="margin-top:26px">🌤️ Arvan Weather</h2><div class="grid">${card('نصب‌ها (کل)', fa(a.all), 'امروز ' + fa(a.n1) + ' · ۷ روز ' + fa(a.n7) + ' نصب تازه')}${card('فعال ۲۴ ساعت', fa(a.d1), '۷ روز: ' + fa(a.d7))}${card('به تفکیک', a.by.map(x => (S[x.src] || x.src) + ' ' + fa(x.n)).join(' · ') || '—')}${card('نسخه‌ها (۷ روز)', a.ver.map(x => esc(x.v) + ': ' + fa(x.n)).join(' · ') || '—')}</div>` }
   // github
   const g = X.gh || {};
   h += `<h2 style="margin-top:26px">🐙 گیت‌هاب</h2><div class="grid">${card('ستاره‌ها', fa(g.stars), 'فورک: ' + fa(g.forks))}${card('دانلود آخرین ریلیز', fa((g.files || []).reduce((s, x) => s + x[1], 0)), esc(g.rel || ''))}</div>`;
