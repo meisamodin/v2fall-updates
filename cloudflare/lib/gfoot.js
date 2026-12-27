@@ -160,7 +160,7 @@ async function summary(lg, id) {
 }
 const STATS = [['possessionPct', 'مالکیت توپ', '٪'], ['totalShots', 'شوت'], ['shotsOnTarget', 'شوت در چارچوب'], ['wonCorners', 'کرنر'], ['offsides', 'آفساید'], ['foulsCommitted', 'خطا'], ['yellowCards', 'کارت زرد'], ['saves', 'سیو دروازه‌بان']]
 const statLines = (S, m) => { if (!S || !S.home || !S.away) return ''; const r = STATS.filter(([k]) => S.home[k] != null && S.away[k] != null).map(([k, n, u]) => `${fa(Math.round(parseFloat(S.home[k]) || 0))}${u || ''} ${n} ${fa(Math.round(parseFloat(S.away[k]) || 0))}${u || ''}`); return r.length ? `\n\n📊 <b>آمار</b> (${esc(nm(m.h))} | ${esc(nm(m.a))})\n` + r.join('\n') : '' }
-const XTRA = [[/woodwork|hit the (post|bar|crossbar)|post|crossbar/i, '🪵 <b>توپ به تیرک خورد!</b>'], [/penalty.*(miss|saved)|saved.*penalty/i, '🧤 <b>پنالتی از دست رفت!</b>'], [/VAR|disallowed|overturned/i, '📺 <b>بازبینی VAR</b>']]
+const XTRA = [[/woodwork|hits? the (left |right )?(post|bar|crossbar)/i, '🪵 <b>توپ به تیرک خورد!</b>'], [/penalty (missed|saved)|misses? the penalty|penalty.{0,20}saved/i, '🧤 <b>پنالتی از دست رفت!</b>'], [/\bVAR\b|goal disallowed|decision overturned/, '📺 <b>بازبینی VAR</b>']] // the type or text of a key event, never a player's name (Vareta is not VAR)
 
 // Iran's league, read from a Persian football site (ESPN has no Iranian games): the league page lists the round,
 // each match page has the score and every incident (goal with assist, cards)
@@ -222,7 +222,7 @@ export async function goalsCron(env) {
     const k = 'goals:m:' + m.id, old = JSON.parse(await fs.get(k) || 'null')
     // the extras and numbers, only for games being played or just ended (one read each)
     const S = !String(m.id).startsWith('f11:') && (m.state === 'in' || (m.done && old && !old.done)) ? await summary(m.lg, m.id).catch(() => null) : null
-    const xk = S ? S.ke.filter(e => XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
+    const xk = S ? S.ke.filter(e => !/^(Yellow Card|Red Card|Goal|Substitution|Kickoff|Halftime|Start|End)/i.test(e.t) && XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
     const subs2 = S ? S.ke.filter(e => /substitut/i.test(e.t)).map(e => { const r = /(?:\.\s*|^)([^.]+?) replaces ([^.]+?)(?: because of an injury)?\.?\s*$/i.exec(e.tx); return { k: 'u:' + e.id, sub: true, min: e.min, by: r ? r[1].trim() : e.who, out: r ? r[2].trim() : e.who2, team: e.team } }) : []
     const all = [...m.evs, ...xk, ...subs2]
     // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too

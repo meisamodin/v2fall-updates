@@ -26,7 +26,22 @@ function safe(db) {
     const v = t[k]; return typeof v === 'function' ? v.bind(t) : v
   } })
 }
+// the bot's own server keeps the statistics now (no daily read limit there): the app's counters are passed on to it, the
+// /stats page lives there (same password), the download counter tells it about each download
+const BOT = 'https://bot.v2fall.com'
+const FWD = /^\/(s\/hit|s\/total|aw\/ping|aw\/rep|crash)$/
 export async function onRequest(ctx) {
+  const env = ctx.env || {}, u = new URL(ctx.request.url)
+  if (env.BOT_ELSEWHERE && !env.BOT_HOST) {
+    if (u.pathname === '/stats') return Response.redirect(BOT + '/stats' + u.search, 302)
+    if (FWD.test(u.pathname)) {
+      try {
+        const h = new Headers(ctx.request.headers); h.set('x-cc', (ctx.request.cf && ctx.request.cf.country) || ''); h.delete('host')
+        const r = await fetch(BOT + u.pathname + u.search, { method: ctx.request.method, headers: h, body: /GET|HEAD/.test(ctx.request.method) ? undefined : await ctx.request.arrayBuffer(), signal: AbortSignal.timeout(8000) })
+        if (r.status < 500) return new Response(r.body, { status: r.status, headers: r.headers })
+      } catch (e) {}
+    }
+  }
   try { if (ctx.env && ctx.env.STATS) ctx.env.STATS = safe(cachedDB(ctx.env.STATS, 300)) } catch (e) {}
   return ctx.next()
 }

@@ -12,12 +12,18 @@ export async function ensure(db) {
 }
 const clean = (s, max = 24) => String(s || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, max) || '-';
 export async function bump(env, request, kind, platform, channel, version) {
+  // on Cloudflare while the bot's server keeps the numbers: tell it (one download), signed with the bot token's hash
+  if (env.BOT_ELSEWHERE && !env.BOT_HOST && env.TELEGRAM_BOT_TOKEN) {
+    try { const key = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('v2fall-cnt:' + env.TELEGRAM_BOT_TOKEN)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
+      await fetch('https://bot.v2fall.com/s/hit?' + new URLSearchParams({ k: clean(kind, 10), p: clean(platform), ch: clean(channel, 10), v: clean(version, 16) }), { method: 'POST', headers: { 'x-cnt': key, 'x-cc': (request.cf && request.cf.country) || '' }, signal: AbortSignal.timeout(6000) }) } catch (e) {}
+    return;
+  }
   if (!env.STATS) return;
   const db = env.STATS;
   try {
     await ensure(db);
     const day = new Date().toISOString().slice(0, 10);
-    const cc = clean((request.cf && request.cf.country) || '', 2);
+    const cc = clean((request.cf && request.cf.country) || request.headers.get('x-cc') || '', 2);
     await db.prepare('INSERT INTO counts (day, kind, platform, channel, version, country, n) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1) ON CONFLICT (day, kind, platform, channel, version, country) DO UPDATE SET n = n + 1')
       .bind(day, clean(kind, 10), clean(platform), clean(channel, 10), clean(version, 16), cc).run();
   } catch (e) { /* counting must never break a download */ }

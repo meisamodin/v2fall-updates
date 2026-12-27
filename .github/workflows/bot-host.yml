@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       url: { description: 'for «probe»: web addresses to look at from the server (space-separated)', default: '' }
-      action: { description: 'deploy | migrate | kv | switch | back | diag | probe   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
+      action: { description: 'deploy | migrate | kv | switch | back | diag | probe | statsync   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
@@ -142,6 +142,17 @@ jobs:
           K=$(printf %s "v2fall-gtick:$TOKEN" | sha256sum | cut -c1-32)
           ssh bot "curl -s -H 'x-tick: $K' http://127.0.0.1:8787/hz; systemctl is-active v2fall-bot; journalctl -u v2fall-bot -n 40 --no-pager | grep -viE 'token|key|secret' | tail -25"
           scp -q bothost/diag.mjs bot:/tmp/diag.mjs && ssh bot "node /tmp/diag.mjs" || true
+      - name: Stats from Cloudflare to the server (once)
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'statsync'
+        run: |
+          A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          DB=$(curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[] | select(.name=="v2fall-stats") | .uuid' | head -1)
+          q() { curl -sS -X POST -H "$H" -H 'content-type: application/json' "$A/d1/database/$DB/query" --data "$(jq -cn --arg s "$1" '{sql:$s}')" | jq -c 'if .success then .result[0].results else error(tostring) end'; }
+          C=$(q "SELECT * FROM counts") && W=$(q "SELECT * FROM awi") && R=$(q "SELECT * FROM crash" || echo '[]')
+          jq -n --argjson c "$C" --argjson a "$W" --argjson r "$R" '{counts:$c, awi:$a, crash:$r}' > statsync.json
+          echo "rows: $(echo "$C" | jq length) counts, $(echo "$W" | jq length) installs, $(echo "$R" | jq length) errors"
+          scp -q statsync.json bothost/statsync.mjs bot:/tmp/ && rm -f statsync.json
+          ssh bot 'mv /tmp/statsync.json /var/lib/v2fall-bot/ && chown v2fall-bot /var/lib/v2fall-bot/statsync.json && sudo -u v2fall-bot node /tmp/statsync.mjs && rm -f /var/lib/v2fall-bot/statsync.json'
       - name: Probe (what a site sends to the server)
         if: steps.ok.outputs.go == '1' && env.ACTION == 'probe'
         env: { URLS: '${{ inputs.url }}' }

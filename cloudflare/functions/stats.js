@@ -24,7 +24,13 @@ main{max-width:980px;margin:0 auto;padding:18px 16px 40px}h1{font-size:22px;marg
 table{width:100%;border-collapse:collapse}td{padding:5px 2px;border-top:1px solid var(--line);font-size:13.5px}td.n{text-align:left;font-variant-numeric:tabular-nums;width:70px}
 .meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:3px}.meter i{display:block;height:100%;background:var(--acc)}
 form{display:grid;gap:10px;max-width:340px;margin:40px auto}input,button{font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit}button{background:var(--acc);border:0;font-weight:600;cursor:pointer}
-.err{color:#ff7a7a}a{color:var(--acc)}`;
+.err{color:#ff7a7a}a{color:var(--acc)}
+.top{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 85%,transparent);padding:8px 0 10px}.nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:8px}
+.nav a{flex:none;padding:6px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:#e8edf6;text-decoration:none;font-size:13px}
+.sec{margin:30px 0 8px;font-size:18px;scroll-margin-top:96px}.ovs{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px;margin:12px 0 6px;scroll-margin-top:96px}
+.ov{display:flex;gap:12px;align-items:center;background:linear-gradient(135deg,#17203a,#121826);border:1px solid var(--line);border-radius:16px;padding:14px;color:inherit;text-decoration:none}
+.ov .ic{font-size:22px;width:40px;height:40px;display:grid;place-items:center;background:rgba(79,140,255,.12);border-radius:14px;flex:none}.ov>span:last-child{display:flex;flex-direction:column}
+html{scroll-behavior:smooth}`;
 const login = (first, err) => html(`<form method="post"><h1>آمار V2Fall</h1>
   <div class="mut">${first ? 'اولین بار: یک رمز برای این صفحه بگذارید (حداقل ۸ حرف). بعد از این فقط با همین رمز باز می‌شود.' : 'رمز صفحهٔ آمار را وارد کنید.'}</div>
   ${err ? `<div class="err">${esc(err)}</div>` : ''}
@@ -75,6 +81,10 @@ export async function onRequest(ctx) {
 }
 
 // everything else we have, each part on its own so one failing source never breaks the page
+// slow outside numbers are kept a while in memory (the bot's server is one long-running process)
+const MEMO = new Map()
+async function memo(k, ms, f) { const o = MEMO.get(k); if (o && Date.now() - o.t < ms) return o.v; try { const v = await f(); MEMO.set(k, { t: Date.now(), v }); return v } catch (e) { return o ? o.v : null } }
+const APPS = [['v2fall-updates', 'V2Fall', '🛡️'], ['arvan-weather', 'Arvan Weather', '🌤️'], ['mah-ghasi', 'ماه قاصی (Lunar Cycle)', '🌙']]
 async function extras(env) {
   const out = {}, kv = env.CODES, UA = { 'User-Agent': 'v2fall-stats' };
   const countKeys = async (prefix, meta) => { let n = 0, c, m = []; do { const l = await kv.list({ prefix, cursor: c }); n += l.keys.length; if (meta) m.push(...l.keys.map((k) => k.metadata || {})); c = l.list_complete ? null : l.cursor; } while (c && n < 200000); return meta ? { n, m } : n; };
@@ -108,6 +118,33 @@ async function extras(env) {
       const [repo, rel] = await Promise.all(['https://api.github.com/repos/meisamodin/v2fall-updates', 'https://api.github.com/repos/meisamodin/v2fall-updates/releases/latest']
         .map((u) => fetch(u, { headers: { ...UA, Accept: 'application/vnd.github+json' } }).then((r) => r.ok ? r.json() : null)));
       out.gh = { stars: repo && repo.stargazers_count, forks: repo && repo.forks_count, rel: rel && rel.tag_name, files: rel ? rel.assets.map((a) => [a.name, a.download_count]) : [] };
+    })().catch(() => {}),
+    (async () => { // every app on GitHub: all releases' downloads, stars, the latest version (kept 3 hours)
+      out.apps = await memo('apps', 3 * 36e5, async () => Promise.all(APPS.map(async ([repo, name, icon]) => {
+        const H = { headers: { ...UA, Accept: 'application/vnd.github+json' } }
+        const [r, rel] = await Promise.all([fetch('https://api.github.com/repos/meisamodin/' + repo, H).then(x => x.ok ? x.json() : null), fetch('https://api.github.com/repos/meisamodin/' + repo + '/releases?per_page=100', H).then(x => x.ok ? x.json() : [])])
+        const L = Array.isArray(rel) ? rel : [], dl = L.reduce((s, x) => s + (x.assets || []).reduce((a, b) => a + b.download_count, 0), 0)
+        const last = L.find(x => !x.draft && !x.prerelease) || L[0]
+        const week = L.filter(x => Date.now() - Date.parse(x.published_at || 0) < 7 * 864e5).reduce((s, x) => s + (x.assets || []).reduce((a, b) => a + b.download_count, 0), 0)
+        return { repo, name, icon, stars: r && r.stargazers_count, releases: L.length, dl, week, last: last && last.tag_name, lastAt: last && last.published_at }
+      })))
+    })().catch(() => {}),
+    (async () => { // YouTube channel: subscribers, videos and total views from the public channel page (kept 3 hours)
+      out.ytc = await memo('ytc', 3 * 36e5, async () => {
+        const b = await (await fetch('https://www.youtube.com/@v2fall/about', { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130 Safari/537.36', 'Accept-Language': 'en' } })).text()
+        const g = re => ((b.match(re) || [])[1] || '').replace(/\s*(subscribers|videos|views)$/i, '')
+        return { subs: g(/"subscriberCountText":"([^"]+)"/) || g(/"subscriberCountText":\{"accessibility":\{"accessibilityData":\{"label":"([^"]+)"/) || g(/([\d.,]+[KM]?) subscribers/), videos: g(/"videoCountText":\{"runs":\[\{"text":"([^"]+)"/) || g(/([\d,]+) videos/), views: g(/"viewCountText":"([^"]+)"/) || g(/([\d,]+) views"/) }
+      })
+    })().catch(() => {}),
+    (async () => { // the bot in groups (its own server keeps these)
+      const d = env.STATS, one = async (sql, ...b) => { try { const r = await d.prepare(sql).bind(...b).first(); return r ? r.n : null } catch (e) { return null } }
+      out.groups = await one('SELECT COUNT(DISTINCT chat) AS n FROM gmsg')
+      out.groups7 = await one('SELECT COUNT(DISTINCT chat) AS n FROM gmsg WHERE at > ?1', Date.now() - 7 * 864e5)
+      out.gmsg1 = await one('SELECT COUNT(*) AS n FROM gmsg WHERE at > ?1', Date.now() - 864e5)
+      const fk = async k => { try { const r = await d.prepare('SELECT v FROM feedkv WHERE k = ?1').bind(k).first(); return r ? JSON.parse(r.v) : null } catch (e) { return null } }
+      const L = async k => ((await fk(k)) || []).length
+      out.feat = { foot: await L('goals:chats'), poll: await L('goals:polls'), quake: await L('wxg:quake'), morning: await L('wxg:morning'), wxalert: await L('wxg:wxalert') }
+      try { out.hush = Object.keys(JSON.parse(await env.CODES.get('hush:chats') || '{}')).length } catch (e) {}
     })().catch(() => {}),
     (async () => { // website visits: Cloudflare analytics of the zones (needs CF_API_TOKEN with Analytics: Read)
       if (!env.CF_API_TOKEN) return;
@@ -156,7 +193,10 @@ async function page(db, env) {
     return `<div class="card"><h2>${title}</h2>${list.length ? `<table>${list.map(([k, n]) => `<tr><td>${esc(name(k))}<div class="meter"><i style="width:${(n / tt) * 100}%"></i></div></td><td class="n">${fa(n)}</td></tr>`).join('')}</table>` : '<div class="mut">هنوز داده‌ای نیست</div>'}</div>`;
   };
   const d7 = days.slice(-7);
-  return html(`<h1>آمار V2Fall</h1><div class="mut">بدون هیچ اطلاعات شخصی: فقط شمارش روزانه. دانلود = شروع دانلود یک فایل از سرور خود V2Fall (برنامه یا سایت). کاربر فعال = نصبی که آن روز برنامه را باز کرده (از نسخهٔ 18.9.5 به بعد).</div>
+  return html(`<header class="top"><h1>📊 آمار همه‌چیز</h1><div class="mut">V2Fall، Arvan Weather، ماه قاصی، ربات، تلگرام، یوتیوب، گیت‌هاب و سایت — بدون هیچ اطلاعات شخصی</div>
+  <nav class="nav">${[['ov','نمای کلی'],['v2f','V2Fall'],['aw','آروان ودر'],['bot','ربات و تلگرام'],['yt','یوتیوب'],['gh','گیت‌هاب'],['site','سایت'],['err','خطاها']].map(([k, t]) => `<a href="#${k}">${t}</a>`).join('')}</nav></header>
+  ${overview(X, T, gh, dl, ac, today, yest, fa)}
+  <h2 class="sec" id="v2f">🛡️ V2Fall</h2><div class="mut">دانلود = شروع دانلود یک فایل از سرور خود V2Fall. کاربر فعال = برنامه‌ای که امروز یک بار خبر داده.</div>
   <div class="grid">
     <div class="card"><div class="mut">کل دانلودها</div><div class="big">${fa((T.dl || 0) + (gh || 0))}</div><div class="mut">سرور خودمان ${fa(T.dl || 0)} · گیت‌هاب ${fa(gh)}</div></div>
     <div class="card"><div class="mut">دانلود امروز</div><div class="big">${fa(dl[today] || 0)}</div><div class="mut">۷ روز: ${fa(sum(dl, d7))} · ۳۰ روز: ${fa(sum(dl, days))}</div></div>
@@ -172,12 +212,25 @@ async function page(db, env) {
   <p class="mut" style="margin-top:18px">به‌روزرسانی: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</p>`);
 }
 
+function overview(X, T, gh, dl, ac, today, yest, fa) {
+  const A = X.apps || [], ghAll = A.reduce((s, a) => s + (a.dl || 0), 0), aw = X.aw || {}, b = X.bot || {}
+  const c = (icon, t, v, sub, href) => `<a class="ov" href="#${href}"><span class="ic">${icon}</span><span><span class="mut">${t}</span><span class="big">${v}</span>${sub ? `<span class="mut">${sub}</span>` : ''}</span></a>`
+  return `<section id="ov" class="ovs">
+    ${c('⬇️', 'کل دانلودها (همه‌ی اپ‌ها)', fa((T.dl || 0) + (ghAll || gh || 0)), 'سرور خودمان ' + fa(T.dl || 0) + ' · گیت‌هاب ' + fa(ghAll || gh), 'gh')}
+    ${c('🛡️', 'V2Fall فعال دیروز', fa(ac[yest] || 0), 'امروز تا الان ' + fa(ac[today] || 0) + ' · دانلود امروز ' + fa(dl[today] || 0), 'v2f')}
+    ${c('🌤️', 'Arvan Weather نصب‌ها', fa(aw.all), 'فعال ۲۴ ساعت ' + fa(aw.d1), 'aw')}
+    ${c('🤖', 'کاربران ربات', fa(b.users), 'در ' + fa(X.groups) + ' گروه', 'bot')}
+    ${c('📢', 'اعضای کانال @v2fall', fa(X.channel), '', 'bot')}
+    ${c('▶️', 'مشترک‌های یوتیوب', (X.ytc && X.ytc.subs) || '—', (X.ytc && X.ytc.views) || '', 'yt')}
+  </section>`
+}
+
 function extraHtml(X, days, fa, bars, esc) {
   const card = (t, v, sub) => `<div class="card"><div class="mut">${t}</div><div class="big">${v}</div>${sub ? `<div class="mut">${sub}</div>` : ''}</div>`;
   let h = '';
   // site
   const sites = X.site || {}, names = Object.keys(sites);
-  h += '<h2 style="margin-top:26px">🌍 بازدید سایت</h2>';
+  h += '<h2 class="sec" id="site">🌍 بازدید سایت</h2>';
   if (names.length) {
     const tot = {}, pv = {}, uq = {}, cc = {};
     names.forEach((n) => sites[n].forEach((r) => { const d = r.dimensions.date; tot[d] = (tot[d] || 0) + r.sum.requests; pv[d] = (pv[d] || 0) + r.sum.pageViews; uq[d] = (uq[d] || 0) + r.uniq.uniques; (r.sum.countryMap || []).forEach((c) => { cc[c.clientCountryName] = (cc[c.clientCountryName] || 0) + c.requests; }); }));
@@ -189,33 +242,40 @@ function extraHtml(X, days, fa, bars, esc) {
   // bot + channel
   const b = X.bot || {};
   const d7 = days.slice(-7), bd = b.days || {};
-  h += '<h2 style="margin-top:26px">🤖 ربات و تلگرام</h2><div class="grid">' +
+  h += '<h2 class="sec" id="bot">🤖 ربات و تلگرام</h2><div class="grid">' +
     card('کاربران ربات', fa(b.users), `فارسی ${fa((b.users || 0) - (b.en || 0))} · انگلیسی ${fa(b.en)}`) +
     card('کاربر جدید ربات (۷ روز)', fa(d7.reduce((s, d) => s + (bd[d] || 0), 0)), 'امروز: ' + fa(bd[days[29]] || 0)) +
     card('اعضای کانال @v2fall', fa(X.channel)) +
-    card('گزارش مشکل (۳۰ روز)', fa(X.reports), 'کد پشتیبان فعال: ' + fa(X.backups)) + '</div>';
+    card('گزارش مشکل (۳۰ روز)', fa(X.reports), 'کد پشتیبان فعال: ' + fa(X.backups)) +
+    card('گروه‌هایی که ربات در آن‌هاست', fa(X.groups), 'فعال در ۷ روز: ' + fa(X.groups7)) +
+    card('پیام دیده‌شده در گروه‌ها (۲۴ ساعت)', fa(X.gmsg1)) + '</div>';
+  if (X.feat) { const f = X.feat; h += `<div class="card"><h2>قابلیت‌های روشن در گروه‌ها</h2><table>${[['⚽ فوتبال زنده', f.foot], ['🎯 پیش‌بینی روز', f.poll], ['🌍 خبر زلزله', f.quake], ['🌅 گزارش صبح هوا', f.morning], ['⚠️ هشدار خودکار هوا', f.wxalert], ['🤐 گروه ساکت‌شده', X.hush]].map(([n, v]) => `<tr><td>${n}</td><td class="n">${fa(v || 0)}</td></tr>`).join('')}</table></div>` }
   if (X.bc) h += `<div class="card mut">آخرین ارسال همگانی: ${fa(X.bc.sent)} رسید · ${fa(X.bc.failed)} نرسید${X.bc.done ? '' : ' · در جریان'}</div>`;
   if (Object.keys(bd).length) h += `<div class="card" style="margin-top:10px"><h2>کاربر جدید ربات در روز</h2>${bars(bd, 'g')}</div>`;
   // youtube
   const yt = X.yt || [];
-  h += '<h2 style="margin-top:26px">▶️ یوتیوب</h2>';
+  h += '<h2 class="sec" id="yt">▶️ یوتیوب</h2>';
+  if (X.ytc && (X.ytc.subs || X.ytc.views)) h += `<div class="grid">${card('مشترک‌ها', esc(X.ytc.subs || '—'))}${card('ویدیوها', esc(X.ytc.videos || '—'))}${card('کل بازدید کانال', esc(X.ytc.views || '—'))}</div>`;
   if (yt.length) {
     const v = yt.reduce((s, x) => s + x.views, 0), l = yt.reduce((s, x) => s + x.likes, 0), mx = Math.max(1, ...yt.map((x) => x.views));
     h += `<div class="grid">${card('بازدید ' + fa(yt.length) + ' ویدیوی آخر', fa(v))}${card('لایک‌ها', fa(l))}${card('پربازدیدترین', fa(mx))}</div>
     <div class="card"><table>${yt.map((x) => `<tr><td><a href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title)}</a><div class="meter"><i style="width:${(x.views / mx) * 100}%"></i></div></td><td class="n">${fa(x.views)}</td></tr>`).join('')}</table></div>`;
   } else h += '<div class="card mut">فید یوتیوب در دسترس نیست.</div>';
   // app errors, only from users who turned on «گزارش ناشناس خطاهای برنامه»
-  h += '<h2 style="margin-top:26px">🐞 خطاهای برنامه — ۷ روز</h2>';
+  h += '<h2 class="sec" id="err">🐞 خطاهای برنامه — ۷ روز</h2>';
   const cr = X.crash || [];
   if (cr.length) {
     const when = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? fa(m) + ' دقیقه پیش' : m < 1440 ? fa(Math.round(m / 60)) + ' ساعت پیش' : fa(Math.round(m / 1440)) + ' روز پیش'; };
     h += `<div class="card"><table>${cr.map((x) => `<tr><td><details><summary><b>${esc(x.m)}</b><div class="mut">${esc(x.p)} · ${esc(x.k === 'native' ? 'اندروید (Kotlin)' : 'رابط برنامه (JS)')} · نسخهٔ ${esc(x.v)} · آخرین بار ${when(x.last)}</div></summary><pre style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:11px;opacity:.8">${esc(x.s || '')}</pre></details></td><td class="num">${fa(x.n)}</td></tr>`).join('')}</table></div>`;
   } else h += '<div class="card mut">در ۷ روز گذشته خطایی گزارش نشده (فقط کاربرانی که گزینه را روشن کرده‌اند گزارش می‌فرستند).</div>';
   if (X.aw) { const a = X.aw, S = { apk: 'اندروید', web: 'وب', win: 'ویندوز' }
-    h += `<h2 style="margin-top:26px">🌤️ Arvan Weather</h2><div class="grid">${card('نصب‌ها (کل)', fa(a.all), 'امروز ' + fa(a.n1) + ' · ۷ روز ' + fa(a.n7) + ' نصب تازه')}${card('فعال ۲۴ ساعت', fa(a.d1), '۷ روز: ' + fa(a.d7))}${card('به تفکیک', a.by.map(x => (S[x.src] || x.src) + ' ' + fa(x.n)).join(' · ') || '—')}${card('نسخه‌ها (۷ روز)', a.ver.map(x => esc(x.v) + ': ' + fa(x.n)).join(' · ') || '—')}</div>` }
+    h += `<h2 class="sec" id="aw">🌤️ Arvan Weather</h2><div class="grid">${card('نصب‌ها (کل)', fa(a.all), 'امروز ' + fa(a.n1) + ' · ۷ روز ' + fa(a.n7) + ' نصب تازه')}${card('فعال ۲۴ ساعت', fa(a.d1), '۷ روز: ' + fa(a.d7))}${card('به تفکیک', a.by.map(x => (S[x.src] || x.src) + ' ' + fa(x.n)).join(' · ') || '—')}${card('نسخه‌ها (۷ روز)', a.ver.map(x => esc(x.v) + ': ' + fa(x.n)).join(' · ') || '—')}</div>` }
   // github
   const g = X.gh || {};
-  h += `<h2 style="margin-top:26px">🐙 گیت‌هاب</h2><div class="grid">${card('ستاره‌ها', fa(g.stars), 'فورک: ' + fa(g.forks))}${card('دانلود آخرین ریلیز', fa((g.files || []).reduce((s, x) => s + x[1], 0)), esc(g.rel || ''))}</div>`;
+  h += `<h2 class="sec" id="gh">🐙 گیت‌هاب — همه‌ی اپ‌ها</h2>`;
+  if ((X.apps || []).length) { const A = X.apps, mx = Math.max(1, ...A.map(a => a.dl || 0)); h += `<div class="grid">${card('کل دانلود از گیت‌هاب', fa(A.reduce((s, a) => s + (a.dl || 0), 0)), fa(A.reduce((s, a) => s + (a.releases || 0), 0)) + ' نسخه')}${card('دانلود ریلیزهای ۷ روز اخیر', fa(A.reduce((s, a) => s + (a.week || 0), 0)))}${card('ستاره‌ها', fa(A.reduce((s, a) => s + (a.stars || 0), 0)))}</div>
+    <div class="card"><table>${A.map(a => `<tr><td>${a.icon} <b>${esc(a.name)}</b> <span class="mut">· ${esc(a.last || '—')} · ${fa(a.releases)} نسخه · ⭐ ${fa(a.stars)}</span><div class="meter"><i style="width:${((a.dl || 0) / mx) * 100}%"></i></div></td><td class="n">${fa(a.dl)}</td></tr>`).join('')}</table></div>` }
+  h += `<div class="grid">${card('V2Fall: ستاره‌ها', fa(g.stars), 'فورک: ' + fa(g.forks))}${card('V2Fall: دانلود آخرین ریلیز', fa((g.files || []).reduce((s, x) => s + x[1], 0)), esc(g.rel || ''))}</div>`;
   if ((g.files || []).length) { const mx = Math.max(1, ...g.files.map((x) => x[1])); h += `<div class="card"><table>${g.files.sort((a, b) => b[1] - a[1]).map(([n, c]) => `<tr><td>${esc(n)}<div class="meter"><i style="width:${(c / mx) * 100}%"></i></div></td><td class="n">${fa(c)}</td></tr>`).join('')}</table></div>`; }
   return h;
 }
