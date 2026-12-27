@@ -1,4 +1,6 @@
 import { guidePage } from '../lib/guideweb.js';
+import { LASTERR, COOL, modelBoard } from '../lib/llm.js';
+import { FS } from '../lib/feed.js';
 import { crashList } from '../lib/crash.js';
 // /stats — private statistics page. The first visitor sets the password (stored only as a salted hash);
 // after that the page needs it. Login keeps a cookie for 30 days.
@@ -197,7 +199,8 @@ async function page(db, env) {
   };
   const d7 = days.slice(-7);
   return html(`<header class="top"><h1>📊 آمار همه‌چیز</h1><div class="mut">V2Fall، Arvan Weather، ماه قاصی، ربات، تلگرام، یوتیوب، گیت‌هاب و سایت — بدون هیچ اطلاعات شخصی</div>
-  <nav class="nav">${[['ov','نمای کلی'],['v2f','V2Fall'],['aw','آروان ودر'],['bot','ربات و تلگرام'],['yt','یوتیوب'],['gh','گیت‌هاب'],['site','سایت'],['err','خطاها']].map(([k, t]) => `<a href="#${k}">${t}</a>`).join('')}<a href="/stats?p=guide" style="border-color:#f5b041">📘 راهنمای کامل ربات</a></nav></header>
+  <nav class="nav">${[['live','ربات الان'],['ov','نمای کلی'],['v2f','V2Fall'],['aw','آروان ودر'],['bot','ربات و تلگرام'],['yt','یوتیوب'],['gh','گیت‌هاب'],['site','سایت'],['err','خطاها']].map(([k, t]) => `<a href="#${k}">${t}</a>`).join('')}<a href="/stats?p=guide" style="border-color:#f5b041">📘 راهنمای کامل ربات</a></nav></header>
+  ${await liveCard(env, fa)}
   ${overview(X, T, gh, dl, ac, today, yest, fa)}
   <h2 class="sec" id="v2f">🛡️ V2Fall</h2><div class="mut">دانلود = شروع دانلود یک فایل از سرور خود V2Fall. کاربر فعال = برنامه‌ای که امروز یک بار خبر داده.</div>
   <div class="grid">
@@ -215,6 +218,22 @@ async function page(db, env) {
   <p class="mut" style="margin-top:18px">به‌روزرسانی: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</p>`);
 }
 
+// the bot right now (27 Dec, owner: «one place to see if it works»): server, Telegram's delivery, the AI, the timers
+async function liveCard(env, fa) {
+  const row = (k, v, ok) => `<tr><td>${ok === false ? '🔴' : ok === true ? '🟢' : '⚪'} ${k}</td><td class="n">${v}</td></tr>`, L = []
+  try { const P = globalThis.process; if (P && P.uptime) L.push(row('سرور ربات', `روشن · ${fa(Math.round(P.uptime() / 60))} دقیقه از آخرین ری‌استارت · حافظه ${fa(Math.round(P.memoryUsage().rss / 1048576))}MB`, true)) } catch (e) {}
+  try { const w = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getWebhookInfo`, { signal: AbortSignal.timeout(6000) })).json(), r = w.result || {}
+    const here = /bot\.v2fall\.com/.test(r.url || ''), lag = r.last_error_date && Date.now() / 1000 - r.last_error_date < 900
+    L.push(row('تحویل پیام‌های تلگرام', `${here ? 'به سرور خودمان' : esc(r.url || 'هیچ‌جا')} · ${fa(r.pending_update_count || 0)} در صف${lag ? ' · خطا: ' + esc(String(r.last_error_message || '').slice(0, 60)) : ''}`, here && !lag && (r.pending_update_count || 0) < 60)) } catch (e) { L.push(row('تحویل پیام‌های تلگرام', 'بررسی نشد', null)) }
+  try { const b = (modelBoard() || []).sort((p, q) => q.score - p.score).slice(0, 6), cold = [...COOL.entries()].filter(([, t]) => t > Date.now()).length, errs = Object.entries(LASTERR).filter(([k]) => !/^(cold|all-cold)$/.test(k)).slice(0, 8)
+    L.push(row('هوش مصنوعی', b.length ? b.map(x => `${esc(x.m.replace(/#\d+$/, m => ' (کلید' + m.slice(1) + ')'))} ${fa(x.score)}٪`).join(' · ') : '—', b.some(x => x.score >= 50)))
+    L.push(row('مدل‌های در استراحت', fa(cold), cold < 10))
+    if (errs.length) L.push(row('آخرین خطاها', errs.map(([m, e]) => `${esc(m)}: ${esc(String(e).slice(0, 30))}`).join('<br>'), null)) } catch (e) {}
+  try { const parts = JSON.parse(await FS(env).get('self:parts') || '{}'), now = Date.now()
+    const t = Object.entries(parts).filter(([, v]) => v && v.ok).sort((p, q) => q[1].ok - p[1].ok).slice(0, 10)
+    L.push(row('تایمرها و بخش‌ها', t.map(([k, v]) => `${esc(k)} ${fa(Math.max(0, Math.round((now - v.ok) / 60000)))}′${v.fails ? ' ⚠️' + fa(v.fails) : ''}`).join(' · ') || '—', t.length > 0 && t.every(([, v]) => !v.fails))) } catch (e) {}
+  return `<div class="card" id="live"><h2>🩺 ربات همین الان</h2><table>${L.join('')}</table><div class="mut">هر بار که صفحه را باز کنید تازه است.</div></div>`
+}
 function overview(X, T, gh, dl, ac, today, yest, fa) {
   const A = X.apps || [], ghAll = A.reduce((s, a) => s + (a.dl || 0), 0), aw = X.aw || {}, b = X.bot || {}
   const c = (icon, t, v, sub, href) => `<a class="ov" href="#${href}"><span class="ic">${icon}</span><span><span class="mut">${t}</span><span class="big">${v}</span>${sub ? `<span class="mut">${sub}</span>` : ''}</span></a>`

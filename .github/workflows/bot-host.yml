@@ -79,6 +79,8 @@ jobs:
           S_RADAR_DAILY_CHAT: ${{ secrets.RADAR_DAILY_CHAT }}
         run: |
           python3 -c 'import json,os; print(json.dumps({k[2:]: v for k, v in os.environ.items() if k.startswith("S_") and v}))' > env.json
+          # 1) never ship code that does not load (27 Dec: a misplaced comma kept the bot down for 25 minutes)
+          node -e "const fs=require('fs'),path=require('path');const L=[];(function w(d){for(const f of fs.readdirSync(d)){const p=path.join(d,f);fs.statSync(p).isDirectory()?w(p):/\.js$/.test(f)&&L.push(p)}})('cloudflare/functions');Promise.all(L.map(f=>import('./'+f))).then(()=>console.log('the code loads:',L.length,'files')).catch(e=>{console.log('::error::the bot code does not load, nothing was deployed: '+e.message);process.exit(1)})"
           git rev-parse --short HEAD > .commit
           tar czf app.tgz cloudflare/functions cloudflare/lib bothost .commit $( [ -f cloudflare/package.json ] && echo cloudflare/package.json )
           ssh bot 'mkdir -p /opt/v2fall-bot'

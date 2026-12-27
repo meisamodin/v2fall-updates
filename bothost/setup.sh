@@ -64,4 +64,14 @@ if [ -n "$DOMAIN" ]; then
   systemctl enable --now caddy >/dev/null 2>&1; systemctl reload caddy || systemctl restart caddy
   command -v ufw >/dev/null && ufw status | grep -q active && { ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; } || true
 fi
-sleep 3; systemctl is-active v2fall-bot && curl -s -o /dev/null -w 'local: %{http_code}\n' -X POST http://127.0.0.1:8787/tg || true
+# 2) did the new code come up? (the webhook answers 403 without the secret) — if not within 30 s, the previous version
+# goes back in, and the owner hears about it
+ok=0; for i in $(seq 1 15); do sleep 2; c=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/tg || true); [ "$c" = 403 ] && { ok=1; break; }; done
+if [ "$ok" != 1 ]; then
+  echo "the new version did not start — going back to the previous one"
+  journalctl -u v2fall-bot -n 25 --no-pager | grep -viE 'token|key|secret' | tail -12 || true
+  if [ -d "$APP/app.old" ]; then rm -rf "$APP/app.bad"; mv "$APP/app" "$APP/app.bad"; mv "$APP/app.old" "$APP/app"; systemctl restart v2fall-bot; sleep 4; fi
+  node -e "const e=JSON.parse(require('fs').readFileSync('$DATA/env.json','utf8'));if(e.TELEGRAM_BOT_TOKEN&&e.TELEGRAM_ADMIN_ID)fetch('https://api.telegram.org/bot'+e.TELEGRAM_BOT_TOKEN+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:e.TELEGRAM_ADMIN_ID,text:'⚠️ نسخه‌ی تازه‌ی ربات بالا نیامد؛ نسخه‌ی قبلی برگردانده شد و ربات کار می‌کند.'})}).catch(()=>{})" || true
+  exit 1
+fi
+systemctl is-active v2fall-bot && echo 'local: 403'

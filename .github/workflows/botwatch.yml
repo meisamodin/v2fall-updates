@@ -1,0 +1,38 @@
+# Bot watch: every 10 minutes from outside — does the bot's server answer, and is Telegram actually delivering to it?
+# If not, the owner gets one private message when it breaks and one when it is back (state kept in KV).
+name: Bot watch
+on:
+  schedule: [{ cron: '*/10 * * * *' }]
+  workflow_dispatch: {}
+concurrency: { group: botwatch, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DOM: ${{ secrets.BOT_DOMAIN }}
+      TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ADMIN: ${{ secrets.TELEGRAM_ADMIN_ID }}
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Look
+        run: |
+          [ -n "$DOM" ] && [ -n "$TOKEN" ] || { echo "not set up"; exit 0; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://$DOM/tg" -H 'content-type: application/json' -d '{}' || echo 000)
+          W=$(curl -sS -m 20 "https://api.telegram.org/bot$TOKEN/getWebhookInfo" | jq -c '.result // {}')
+          url=$(echo "$W" | jq -r '.url // ""'); pend=$(echo "$W" | jq -r '.pending_update_count // 0'); le=$(echo "$W" | jq -r '.last_error_date // 0'); lm=$(echo "$W" | jq -r '.last_error_message // ""')
+          now=$(date +%s); bad=""
+          [ "$code" = 403 ] || bad="سرور ربات جواب نمی‌دهد (کد $code)"
+          [ -z "$bad" ] && [ "$url" != "https://$DOM/tg" ] && bad="تلگرام پیام‌ها را به جای دیگری می‌فرستد: ${url:-هیچ‌جا}"
+          [ -z "$bad" ] && [ "$pend" -gt 60 ] && [ $((now - le)) -lt 900 ] && bad="$pend پیام در صف تلگرام مانده (خطا: ${lm:0:80})"
+          echo "code=$code url=$url pending=$pend bad=${bad:-none}"
+          # remember the last state in KV, so the owner hears once when it breaks and once when it is back
+          A="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/storage/kv/namespaces"; H="Authorization: Bearer $CF_TOKEN"
+          KV=$(curl -sS -H "$H" "$A?per_page=100" | jq -r '.result[]? | select(.title=="v2fall-codes") | .id' | head -1)
+          was=""; [ -n "$KV" ] && was=$(curl -sS -H "$H" "$A/$KV/values/watch:bad" | grep -v '"success"' || true)
+          say() { curl -sS -m 20 -X POST "https://api.telegram.org/bot$TOKEN/sendMessage" -d chat_id="$ADMIN" --data-urlencode text="$1" >/dev/null || true; }
+          if [ -n "$bad" ] && [ -z "$was" ]; then say "🚨 ربات از کار افتاده: $bad"; [ -n "$KV" ] && curl -sS -X PUT -H "$H" "$A/$KV/values/watch:bad" --data "$now" >/dev/null; fi
+          if [ -z "$bad" ] && [ -n "$was" ]; then say "✅ ربات دوباره کار می‌کند (حدود $(( (now - was) / 60 )) دقیقه قطع بود)."; [ -n "$KV" ] && curl -sS -X DELETE -H "$H" "$A/$KV/values/watch:bad" >/dev/null; fi
+          exit 0
