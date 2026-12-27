@@ -11,7 +11,17 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 const API = 'https://site.api.espn.com/apis/site/v2/sports/soccer/'
 async function jget(u, ttl = 60) { try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36', 'Accept': 'application/json' }, signal: AbortSignal.timeout(7000), cf: { cacheTtl: ttl, cacheEverything: true } }); return r.ok ? await r.json() : null } catch (e) { return null } }
 
-export const LEAGUES = [['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
+// 28 Dec (owner: «support every league»): lower divisions and more countries — the more specific names come first
+export const LEAGUES = [['eng.2', 'چمپیونشیپ انگلیس', /چمپیونشیپ|championship|دسته (اول|یک) انگلیس|لیگ ?(دو|یک) انگلیس/i], ['eng.3', 'لیگ یک انگلیس', /لیگ وان|league one|دسته دوم انگلیس/i], ['eng.4', 'لیگ دو انگلیس', /لیگ تو |league two|دسته سوم انگلیس/i],
+  ['esp.2', 'لالیگا ۲', /لالیگا ?(۲|2|دو)|دسته (اول|دوم) اسپانیا|segunda/i], ['ita.2', 'سری بی', /سری ?بی|serie b|دسته (اول|دوم) ایتالیا/i], ['ger.2', 'بوندسلیگا ۲', /بوندس ?لیگا ?(۲|2|دو)|دسته (اول|دوم) آلمان|2\. bundesliga/i], ['fra.2', 'لیگ دو فرانسه', /لیگ ?(دو|۲|2) فرانسه|دسته (اول|دوم) فرانسه|ligue 2/i],
+  ['ned.1', 'اردیویسی هلند', /اردیویسی|لیگ هلند|eredivisie/i], ['por.1', 'لیگ پرتغال', /لیگ ?(برتر )?پرتغال|لیگا پرتغال|primeira/i], ['tur.1', 'سوپرلیگ ترکیه', /سوپر ?لیگ ترکیه|لیگ (برتر )?ترکیه|super lig/i],
+  ['ksa.1', 'لیگ عربستان', /لیگ (برتر |روشن )?عربستان|روشن لیگ|saudi/i], ['qat.1', 'لیگ ستارگان قطر', /لیگ (ستارگان )?قطر|qatar/i], ['uae.1', 'لیگ امارات', /لیگ (برتر )?امارات|uae/i],
+  ['sco.1', 'لیگ اسکاتلند', /لیگ (برتر )?اسکاتلند|scottish/i], ['bel.1', 'لیگ بلژیک', /لیگ (برتر )?بلژیک|belgian/i], ['gre.1', 'سوپرلیگ یونان', /لیگ (برتر )?یونان|سوپر ?لیگ یونان|greek/i],
+  ['aut.1', 'بوندسلیگا اتریش', /لیگ اتریش|بوندس ?لیگا اتریش/i], ['sui.1', 'سوپرلیگ سوئیس', /لیگ سوئیس|سوپر ?لیگ سوئیس/i], ['den.1', 'سوپرلیگا دانمارک', /لیگ دانمارک/i], ['rus.1', 'لیگ برتر روسیه', /لیگ (برتر )?روسیه|russian/i],
+  ['usa.1', 'MLS آمریکا', /\bmls\b|لیگ (آمریکا|ام ?ال ?اس)/i], ['mex.1', 'لیگا مکزیک', /لیگ مکزیک|لیگا ?ام ?ایکس|liga mx/i], ['bra.1', 'برازیلرائو', /برازیلرائو|لیگ برزیل|brasileir/i], ['arg.1', 'لیگ آرژانتین', /لیگ آرژانتین|argentin/i],
+  ['jpn.1', 'جی‌لیگ ژاپن', /(^|\s)جی ?لیگ|لیگ ژاپن|j1|j-league/i], ['kor.1', 'کی‌لیگ کره', /(^|\s)کی ?لیگ|لیگ کره|k league/i], ['aus.1', 'ای‌لیگ استرالیا', /(^|\s)ای ?لیگ|لیگ استرالیا|a-league/i], ['chn.1', 'سوپرلیگ چین', /لیگ چین|سوپر ?لیگ چین/i],
+  ['uefa.europa.conf', 'لیگ کنفرانس اروپا', /لیگ کنفرانس|کنفرانس لیگ|conference/i],
+  ['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
 const LN = Object.fromEntries(LEAGUES.map(l => [l[0], l[1]]))
 // common teams: Persian name ↔ ESPN's name (the first is how it is said; the rest are other spellings)
 const TEAMS = [['پرسپولیس', 'Persepolis', 'irn.1', /پرسپولیس|پرسپولیسی/], ['استقلال', 'Esteghlal', 'irn.1', /استقلال(?! خوزستان)/], ['سپاهان', 'Sepahan', 'irn.1', /سپاهان/], ['تراکتور', 'Tractor', 'irn.1', /تراکتور/], ['فولاد', 'Foolad', 'irn.1', /فولاد/], ['گل‌گهر', 'Gol Gohar', 'irn.1', /گل ?گهر/],
@@ -102,9 +112,12 @@ async function table(lg, hl) {
 // direct answers, without the AI
 export function footWord(t) {
   t = String(t || '').replace(/@v2fallbot/ig, '').replace(/\u200c/g, ' ').trim(); if (t.length > 60) return null
+  // 28 Dec (owner: «وی تو فال جدول لیگ‌آلمان رو بفرست» got an AI guess): drop the bot's name in front and «رو بفرست / بده / نشون بده» at the end
+  t = t.replace(/^(?:(?:ای |هی )?(?:وی ?تو ?فال|v2fall|ربات|بات)[,،:]?\s+)/i, '').replace(/\s+(?:(?:رو|را|و)\s+)?(?:بفرست|بده|بگو|نشون ?بده|نشان ?بده|میخوام|می ?خوام|لطفا|لطفاً|بذار|بزار)(?:\s+(?:لطفا|لطفاً|ببینم|برام|بی ?زحمت))*[؟?!.]*$/, '').replace(/\s+(?:رو|را)$/, '').trim()
+  t = t.replace(/^(?:لطفا|لطفاً|بی ?زحمت)\s+/, '').replace(/^جدول ?ی /, 'جدول ').replace(/^جدول (?:رده ?بندی|لیگ ?های?) (?=\S)/, 'جدول ')
   if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
   if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
-  let m = /^جدول (.{3,30})$/.exec(t); if (m) { const l = LEAGUES.find(x => x[2].test(m[1])); if (l) return ['table', l[0]] }
+  let m = /^(?:رده ?بندی|جدول) (.{3,30})$/.exec(t); if (m) { const l = LEAGUES.find(x => x[2].test(m[1])); if (l) return ['table', l[0]] }
   m = /^(?:نتیجه|بازی بعدی|بازی|گل(?:های)?) ?(?:ی |‌ی )?(.{2,25}?)[؟?]*$/.exec(t); if (m) { const tm = TEAMS.find(x => x[3].test(m[1])); if (tm) return ['team', tm[1]] }
   return null
 }
