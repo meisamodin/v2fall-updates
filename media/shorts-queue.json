@@ -19,7 +19,8 @@
   "V2Fall-short-botmod.mp4",
   "V2Fall-short-botstats.mp4",
   "V2Fall-short-botshield.mp4",
-  "V2Fall-short-botlife.mp4"
+  "V2Fall-short-botlife.mp4",
+  "V2Fall-short-botteam.mp4"
  ],
  "items": [
   {
@@ -1206,5 +1207,5 @@
   }
  ],
  "every_days": 1,
- "last_date": "2026-12-26"
+ "last_date": "2026-12-28"
 }
