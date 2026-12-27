@@ -19,3 +19,6 @@ for u in sys.argv[1:]:
     for k in ['standings-row', 'region-row']:
         j = b.find(k)
         if j >= 0: print(f'--- block {k}:', b[max(0, j - 300):j + 3500])
+    for k in ['data-matchId', 'match-event', 'event-row', 'timeline', 'goal-', 'score-']:
+        idx = [m.start() for m in re.finditer(k, b)][:2]
+        for j in idx: print(f'--- {k} @{j}:', b[max(0, j - 200):j + 1600])
