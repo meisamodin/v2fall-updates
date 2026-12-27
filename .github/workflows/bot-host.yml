@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       url: { description: 'for «probe»: web addresses to look at from the server (space-separated)', default: '' }
-      action: { description: 'deploy | migrate | kv | switch | back | diag | probe | statsync   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
+      action: { description: 'deploy | migrate | kv | switch | back | diag | probe | statsync | radarsync   (kv = only the KV keys, the server keeps what it already has)', default: deploy }
   push:
     branches: [main]
     paths: ['cloudflare/functions/**', 'cloudflare/lib/**', 'bothost/**']
@@ -153,6 +153,24 @@ jobs:
           echo "rows: $(echo "$C" | jq length) counts, $(echo "$W" | jq length) installs, $(echo "$R" | jq length) errors"
           scp -q statsync.json bothost/statsync.mjs bot:/tmp/ && rm -f statsync.json
           ssh bot 'mv /tmp/statsync.json /var/lib/v2fall-bot/ && chown v2fall-bot /var/lib/v2fall-bot/statsync.json && sudo -u v2fall-bot node /tmp/statsync.mjs && rm -f /var/lib/v2fall-bot/statsync.json'
+      - name: Filter Radar history from Cloudflare to the server (once)
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'radarsync'
+        run: |
+          A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          DB=$(curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[] | select(.name=="v2fall-stats") | .uuid' | head -1)
+          q() { curl -sS -X POST -H "$H" -H 'content-type: application/json' "$A/d1/database/$DB/query" --data "$(jq -cn --arg s "$1" '{sql:$s}')" | jq -c 'if .success then .result[0].results else error(tostring) end'; }
+          echo '{}' > radarsync.json
+          for t in $(q "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'radar%'" | jq -r '.[].name'); do
+            SQL=$(q "SELECT sql FROM sqlite_master WHERE type='table' AND name='$t'" | jq -r '.[0].sql')
+            IDX=$(q "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='$t' AND sql IS NOT NULL" | jq -c '[.[].sql]')
+            echo '[]' > rows.json; off=0
+            while :; do R=$(q "SELECT * FROM $t LIMIT 5000 OFFSET $off") || break; n=$(echo "$R" | jq length); [ "$n" -gt 0 ] || break
+              echo "$R" > page.json; jq -s '.[0] + .[1]' rows.json page.json > r2.json && mv r2.json rows.json; off=$((off + n)); [ "$n" -lt 5000 ] && break; done
+            echo "$t: $(jq length rows.json) rows"
+            jq --arg t "$t" --arg s "$SQL" --argjson i "$IDX" --slurpfile r rows.json '.[$t] = {sql:$s, idx:$i, rows:$r[0]}' radarsync.json > r3.json && mv r3.json radarsync.json
+          done
+          scp -q radarsync.json bothost/radarsync.mjs bot:/tmp/ && rm -f radarsync.json rows.json page.json
+          ssh bot 'mv /tmp/radarsync.json /var/lib/v2fall-bot/ && chown v2fall-bot /var/lib/v2fall-bot/radarsync.json && sudo -u v2fall-bot node /tmp/radarsync.mjs && rm -f /var/lib/v2fall-bot/radarsync.json'
       - name: Probe (what a site sends to the server)
         if: steps.ok.outputs.go == '1' && env.ACTION == 'probe'
         env: { URLS: '${{ inputs.url }}' }

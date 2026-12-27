@@ -29,7 +29,9 @@ function safe(db) {
 // the bot's own server keeps the statistics now (no daily read limit there): the app's counters are passed on to it, the
 // /stats page lives there (same password), the download counter tells it about each download
 const BOT = 'https://bot.v2fall.com'
-const FWD = /^\/(s\/hit|s\/total|aw\/ping|aw\/rep|crash)$/
+// the Filter Radar too (27 Dec): its reports and everything read from them live on the bot's server, out of reach of
+// Cloudflare's daily database limit (the radar's own queries were what used it up)
+const FWD = /^\/(s\/hit|s\/total|aw\/ping|aw\/rep|crash|radar|radar\/feed)$/
 export async function onRequest(ctx) {
   const env = ctx.env || {}, u = new URL(ctx.request.url)
   if (env.BOT_ELSEWHERE && !env.BOT_HOST) {
