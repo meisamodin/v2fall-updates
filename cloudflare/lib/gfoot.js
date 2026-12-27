@@ -38,7 +38,7 @@ function ev(e) {
   const evs = (c.details || []).filter(d => d.scoringPlay || d.redCard || d.yellowCard).map(d => { const tx = (d.type && d.type.text) || '', by = d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName || '', min = d.clock && d.clock.displayValue || ''
     const as = d.scoringPlay && d.athletesInvolved && d.athletesInvolved[1] && d.athletesInvolved[1].displayName || ''
     return { k: (d.scoringPlay ? 'g' : d.redCard ? 'r' : 'y') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, yellow: !!d.yellowCard && !d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, as, home: d.team && h.team && d.team.id === h.team.id } })
-  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, half: st.name === 'STATUS_HALFTIME', clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
+  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, half: /HALFTIME/i.test(st.name || '') || /^(HT|Halftime)$/i.test(st.shortDetail || st.description || ''), clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
 }
 const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${nm(m.a)}`
 
@@ -225,6 +225,8 @@ export async function goalsCron(env) {
     const xk = S ? S.ke.filter(e => !/^(Yellow Card|Red Card|Goal|Substitution|Kickoff|Halftime|Start|End)/i.test(e.t) && XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
     const subs2 = S ? S.ke.filter(e => /substitut/i.test(e.t)).map(e => { const r = /(?:\.\s*|^)([^.]+?) replaces ([^.]+?)(?: because of an injury)?\.?\s*$/i.exec(e.tx); return { k: 'u:' + e.id, sub: true, min: e.min, by: r ? r[1].trim() : e.who, out: r ? r[2].trim() : e.who2, team: e.team } }) : []
     const all = [...m.evs, ...xk, ...subs2]
+    // half-time also from the match's own events (the scoreboard's status can lag): «Halftime» seen, «Start 2nd Half» not yet
+    if (S && !m.half && !m.done && S.ke.some(e => /^Halftime/i.test(e.t)) && !S.ke.some(e => /2nd Half/i.test(e.t))) m.half = true
     // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too
     { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
       if (gh + ga >= (+m.hs || 0) + (+m.as || 0) && (gh > (+m.hs || 0) || ga > (+m.as || 0))) { m.hs = gh; m.as = ga } }
@@ -246,7 +248,8 @@ export async function goalsCron(env) {
         else if (e.sub) posts.push(`🔄 تعویض${side}: ${e.by ? '⬆️ ' + esc(e.by) : ''}${e.out ? '  ⬇️ ' + esc(e.out) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}`)
         else if (e.xtra) posts.push(`${e.xtra}${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
       }
-      if (now.half && !old.half) posts.push(`⏸ <b>پایان نیمه‌ی اول</b>\n${sc}${S ? statLines(S.st, m) : ''}`)
+      if (now.half && !old.half && !old.halfSaid) { posts.push(`⏸ <b>پایان نیمه‌ی اول</b>${lgN}\n${sc}${(() => { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}`).join('\n'); return gl ? '\n' + gl : '' })()}${S ? statLines(S.st, m) : ''}`); now.halfSaid = 1 }
+      if (old.halfSaid) now.halfSaid = 1
       if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
