@@ -60,14 +60,19 @@ async function usage(env) {
   return { req: sum(acc.p, 'requests') + sum(acc.w, 'requests'), rr: sum(acc.d, 'rowsRead'), rw: sum(acc.d, 'rowsWritten'), at: Date.now() }
 }
 export async function isLean(env) { try { const v = await FS(env).get('lean'); return v === new Date().toISOString().slice(0, 10) } catch (e) { return false } }
+let USE_HR = '', LEAN_SAID = ''
 export async function usageCron(env) {
   const t = teh(); if (t.m < 20 || t.m > 30) return // once an hour
+  // the same hour is not checked twice even when D1 can't write (over its own limit): memory and the edge cache remember too
+  const hr = new Date().toISOString().slice(0, 13); if (USE_HR === hr) return; USE_HR = hr
+  try { const ck = new Request('https://cache.local/use/' + hr); if (await caches.default.match(ck)) return; await caches.default.put(ck, new Response('1', { headers: { 'cache-control': 'max-age=7200' } })) } catch (e) {}
   const fs = FS(env); if (Date.now() - (+(await fs.get('use:at')) || 0) < 50 * 60e3) return
   await fs.put('use:at', String(Date.now()))
   const u = await usage(env); if (!u) return
   await fs.put('use:last', JSON.stringify(u), { expirationTtl: 2 * 86400 })
   const p = Math.max(u.req / LIM.req, u.rr / LIM.rr, u.rw / LIM.rw), day = new Date().toISOString().slice(0, 10)
-  if (p >= 0.8 && (await fs.get('lean')) !== day) {
+  if (p >= 0.8 && (await fs.get('lean')) !== day && LEAN_SAID !== day) {
+    LEAN_SAID = day
     await fs.put('lean', day, { expirationTtl: 2 * 86400 })
     if (env.TELEGRAM_ADMIN_ID) await call(env, 'sendMessage', { chat_id: env.TELEGRAM_ADMIN_ID, text: `🪫 به ${fa(Math.round(p * 100))}٪ سقف رایگان امروز Cloudflare رسیدم (درخواست ${big(u.req)}/۱۰۰K، خواندن ${big(u.rr)}/۵M، نوشتن ${big(u.rw)}/۱۰۰K).\nتا ساعت ۳:۳۰ بامداد تهران (شروع روز Cloudflare) کم‌مصرف کار می‌کنم: فید کانال‌های کمتری می‌خواند و کارهای جانبی خاموش است. جواب دادن به آدم‌ها عوض نمی‌شود.` })
   }
