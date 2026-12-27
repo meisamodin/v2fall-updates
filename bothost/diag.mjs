@@ -15,3 +15,15 @@ for (const lg of ['eng.1', 'irn.1']) {
     const j = await r.json(); console.log(lg, r.status, Date.now() - t0 + 'ms', (j.events || []).map(e => `${e.shortName} ${e.status.type.state} ${e.status.displayClock}`).join(' | '))
   } catch (e) { console.log(lg, 'ERR', e.message, e.cause && e.cause.message) }
 }
+// the match summary the live posts read (key events, team numbers)
+try {
+  const H = { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36' } }
+  for (const lg of ['afc.champions', 'eng.1']) {
+    const sb = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/scoreboard`, H)).json()
+    const e = (sb.events || []).find(x => x.status.type.state !== 'pre'); if (!e) continue
+    const j = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/summary?event=${e.id}`, H)).json()
+    console.log('summary', lg, e.shortName, Object.keys(j).join(','))
+    console.log(' key types:', [...new Set((j.keyEvents || []).map(k => k.type && k.type.text))].join(' | '))
+    console.log(' stats:', ((j.boxscore && j.boxscore.teams || [])[0] || {}).homeAway, (((j.boxscore && j.boxscore.teams || [])[0] || {}).statistics || []).map(x => x.name + '=' + x.displayValue).join(' '))
+  }
+} catch (e) { console.log('summary ERR', e.message) }
