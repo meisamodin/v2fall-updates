@@ -184,7 +184,5 @@ export async function workCb(ctx, c) {
 // the cron: appointment reminders an hour before
 export async function workCron(env) {
   const d = await db(env); if (!d) return
-  const r = ((await d.prepare('SELECT id, uid, label, chat FROM wk_slot WHERE uid > 0 AND reminded = 0 AND at BETWEEN ? AND ? LIMIT 100').bind(now(), now() + 3600).all()).results) || []
-  for (const x of r) { await d.prepare('UPDATE wk_slot SET reminded = 1 WHERE id = ?').bind(x.id).run(); await call(env, 'sendMessage', { chat_id: x.uid, text: `⏰ یادآوری نوبت: ${x.label}` }) }
-  if (Math.random() < 0.02) await d.prepare('DELETE FROM wk_slot WHERE at < ?').bind(now() - 7 * 86400).run()
+  if (Math.random() < 0.1) await d.prepare('DELETE FROM wk_slot WHERE at < ?').bind(now() - 7 * 86400).run()
 }
