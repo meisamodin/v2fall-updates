@@ -145,7 +145,7 @@ jobs:
         if: steps.ok.outputs.go == '1' && env.ACTION == 'probe'
         env: { URLS: '${{ inputs.url }}' }
         run: |
-          for u in $URLS; do echo "=== $u"; ssh bot "curl -s -L -m 25 -A 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36' -H 'accept-language: fa,en' -o /tmp/p.html -w 'HTTP %{http_code} %{content_type} %{size_download} bytes\n' '$u'; head -c 6000 /tmp/p.html; echo; echo '--- scripts/api hints:'; grep -oE '(src|href)=\"[^\"]*\.js[^\"]*\"|https?://[^\"'\"' ]*(api|json|ajax|graphql)[^\"'\"' ]*|/api/[^\"'\"' ]*' /tmp/p.html | sort -u | head -40"; done
+          scp -q bothost/probe.py bot:/tmp/probe.py && ssh bot "python3 /tmp/probe.py $URLS"
       - name: Back to Cloudflare
         if: steps.ok.outputs.go == '1' && env.ACTION == 'back'
         run: |

@@ -1,0 +1,18 @@
+# bot-host «probe»: what a web page sends to the server, summarised (status, size, classes, tables, data URLs, text)
+import sys, re, urllib.request, collections, html
+for u in sys.argv[1:]:
+    print('===', u)
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa,en'}), timeout=25)
+        b = r.read().decode('utf-8', 'replace'); print('HTTP', r.status, r.headers.get('content-type'), len(b))
+    except Exception as e:
+        print('ERR', e); continue
+    print('classes:', collections.Counter(c for cl in re.findall(r'class="([^"]+)"', b) for c in cl.split()).most_common(45))
+    print('data urls:', sorted(set(re.findall(r'''https?://[^\s"'<>]*(?:api|ajax|json|widget|live)[^\s"'<>]*''', b)))[:30])
+    print('paths:', sorted(set(re.findall(r'''["'](/(?:api|ajax|match|standing|table|live|tournament)[^"'\s<>]*)''', b)))[:40])
+    i = b.find('<table'); print('first table:', b[i:i + 2500] if i >= 0 else 'none')
+    t = re.sub(r'<script.*?</script>|<style.*?</style>', ' ', b, flags=re.S); t = html.unescape(re.sub(r'<[^>]+>', ' ', t)); t = re.sub(r'\s+', ' ', t)
+    print('text:', t[:3000])
+    for k in ['data-match', 'data-id', 'match-row', 'score', 'goal']:
+        j = b.find(k)
+        if j >= 0: print(f'--- around {k}:', b[max(0, j - 400):j + 900])
