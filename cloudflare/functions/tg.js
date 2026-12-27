@@ -27,6 +27,8 @@ import { healReport } from '../lib/gheal.js';
 import { wxPostCmd } from '../lib/gwx.js';
 import { modelVote } from '../lib/llm.js';
 import { partsBoard, selfTest } from '../lib/gself.js';
+import { ruleCmd, ruleCb } from '../lib/grule.js';
+import { guideSend, guideCb } from '../lib/gguide.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
@@ -553,6 +555,8 @@ export async function onRequestPost(ctx) {
     if (u.callback_query) {
       const c = u.callback_query, chat = c.message && c.message.chat.id;
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
+      if (await ruleCb(env, c)) return new Response('ok') // the owner's plain-language rules (grule.js)
+      if (await guideCb(env, c)) return new Response('ok') // the owner's handbook (gguide.js)
       if (await feedCb(env, c)) return new Response('ok') // the owner's channel feed (feed.js)
       if (/^(gx|gq):/.test(c.data || '') && (await proCb(gctx, c) || await ghCb(gctx, c))) return new Response('ok') // groups managed from private, reports, join requests, anonymous box
       if (/^gdn:\d{1,7}$/.test(c.data || '') && c.message) { await tg(env, 'answerCallbackQuery', { callback_query_id: c.id, text: (ISP[+c.data.slice(4)] || [])[0] || '' }); const fl = FLOOD.get('d' + c.from.id) || 0; if (Date.now() - fl > 300000) { FLOOD.set('d' + c.from.id, Date.now()); await downReport(c.message.chat.id, c.message.message_id, +c.data.slice(4), c.from) } return new Response('ok') } // «من هم قطعم» from «مشکل از منه؟» in private (gwho.js)
@@ -1022,6 +1026,8 @@ export async function onRequestPost(ctx) {
       // /weather: Arvan Weather inside Telegram (a mini app in private chats, a link in groups)
       if (qc === 'weather' || qc === 'hava' || qc === 'havashenasi') { const AWU = 'https://meisamodin.github.io/arvan-weather/'; await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌤️ Arvan Weather — هواشناسی دقیق از ترکیب ۷ مدل جهانی، هشدار رنگی، رادار و هوش مصنوعی هوا.\nرایگان؛ اندروید، ویندوز و داخل همین تلگرام.', reply_markup: { inline_keyboard: [[m.chat.type === 'private' ? { text: '🌤️ باز کردن هواشناسی', web_app: { url: AWU } } : { text: '🌤️ باز کردن هواشناسی', url: AWU }], [{ text: '📥 دانلود اپ', url: AWU }]] } }); return new Response('ok'); }
       if (qc === 'wxpost' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await wxPostCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')) }); return new Response('ok'); }
+      if ((qc === 'guide' || qc === 'owner') && String(m.from.id) === admin && m.chat.type === 'private') { await guideSend(env, m.chat.id); return new Response('ok'); }
+      if (qc === 'rule' && String(m.from.id) === admin) { await ruleCmd(env, m.chat.id, qt.replace(/^\/\w+(@\w+)?/, '')); return new Response('ok'); }
       if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'heal' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healReport(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }
       if (qc === 'health' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: await healthText(env), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); return new Response('ok'); }

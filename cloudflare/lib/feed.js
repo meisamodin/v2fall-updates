@@ -27,7 +27,9 @@ async function call(env, method, body) {
 }
 const say = (env, chat, text, rows) => call(env, 'sendMessage', Object.assign({ chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rows ? { reply_markup: { inline_keyboard: rows } } : {}))
 const DEF = { to: '', sign: '', mode: 'review', rate: 6, src: [], on: true, digest: false, top: false, gap: 0, quiet: '', week: true, marks: true }
-export async function cfgGet(env) { try { return Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}')) } catch (e) { return Object.assign({}, DEF) } }
+let BLOCKRE = null // the owner's own «never post this» words (/rule), set every time the settings are read
+const setBlock = c => { const w = (Array.isArray(c.block) ? c.block : []).map(x => String(x).trim()).filter(x => x.length >= 2).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); BLOCKRE = w.length ? new RegExp(w.join('|'), 'i') : null; return c }
+export async function cfgGet(env) { try { return setBlock(Object.assign({}, DEF, JSON.parse(await FS(env).get('feed:cfg') || '{}'))) } catch (e) { return Object.assign({}, DEF) } }
 export const cfgSave = (env, c) => FS(env).put('feed:cfg', JSON.stringify(c))
 const TOPIC = { news: 'خبر', sport: 'ورزش', price: 'قیمت', fun: 'طنز و جالب', tech: 'فناوری', music: 'موسیقی', edu: 'آموزشی', game: 'بازی', film: 'فیلم و سریال' }
 // what a channel is about, from its recent posts: the AI picks one topic; words decide when no AI answers
@@ -143,6 +145,7 @@ function whyNot(src, p) {
   if (t.length < 40) return own || !VPN.test(p.text) ? 'کوتاه یا بی‌متن' : 'فقط VPN/پروکسی'
   if (AD.test(body) || promo(src, p)) return 'تبلیغ'
   if (POL.test(body)) return 'سیاسی'
+  if (BLOCKRE && BLOCKRE.test(body)) return 'کلمه‌ی ممنوع تو'
   if (SEX.test(p.text)) return '+۱۸'
   if (COPY.test(body)) return 'کپی‌رایت'
   return ''
@@ -174,7 +177,7 @@ const FEEDBY = {}
 async function rewrite(env, src, p) {
   const own = OWN(src.name), body = own ? p.text : stripVpn(p.text)
   const t = unsign(body, src, p)
-  if (t.length < 40 || p.rep || (!src.hand && (AD.test(body) || promo(src, p))) || POL.test(body) || SEX.test(p.text) || COPY.test(body)) return ''
+  if (t.length < 40 || p.rep || (!src.hand && (AD.test(body) || promo(src, p))) || POL.test(body) || (BLOCKRE && BLOCKRE.test(body)) || SEX.test(p.text) || COPY.test(body)) return ''
   const r = await Promise.race([runChain(env, `You edit a Persian Telegram news channel. ${p.pic ? `The post's picture shows: ${p.pic}. Use it to say who or what the post is about (teams, score, minute), but never name a person only from how they look. ` : ''}Rewrite the post below as a short Persian post in your own words (1-4 sentences), keeping every fact, number, name and date exactly; the post must be COMPLETE and clear on its own to a reader who never saw the source: say who or what it is about (the player, team, person, company or place by name) — if the post does not say who it is about and you cannot tell for sure from its text, answer SKIP; for sport, give the teams (or player and his team), the competition, the score and the minute when there is one (a match report is the full picture: who scored, the score now, the minute); no insults or swear words about anyone (write neutral words instead); no links, no @ids, no hashtags, no ads, no opinion. Start with a fitting emoji, then the news. ${own ? '' : 'Leave out every mention of VPNs, filter-breakers, proxies or configs (keep the rest of the post). '}Do NOT name any Telegram channel or group and write no @ids (news agencies, newspapers and TV like Reuters or BBC may stay)${p.title ? ` (never write «${p.title}»)` : ''}. The channel is about: ${TOPIC[src.topic] || 'news'}. Post ONLY real news, a useful or surprising fact, a short useful tip, or light clean humour. If the post is an ad, betting or gambling, a promotion of any channel, site or product, sends readers somewhere else («اخبار واقعی رو اینجا بخونید»), a call to join something, gossip about private people, insults, mockery or slogans aimed at Iran's Supreme Leader (news, the budget, taxes, the economy and other politics are fine and go out), a bare question or reaction with no news in it, has no real content, ${OWN(src.name) ? '' : ''}or is sexual, suggestive or adult in any way, or is someone else's creative work that would be copied (film/series/music/book downloads, song lyrics, poems or long passages from books, paid courses, «exclusive» material marked not to copy), or is an insult, mockery or a slogan aimed at Iran's Supreme Leader, reply exactly SKIP.`, [{ role: 'user', content: t.slice(0, 2500) }], { budget: 12500, maxTokens: 1500, step: 4500, tries: 6, whole: true }).catch(() => null), new Promise(res => setTimeout(() => res(null), 13000))])
   if (r && r.by) FEEDBY[r.by] = (FEEDBY[r.by] || 0) + 1
   const a = String(r && r.answer || '').trim()
