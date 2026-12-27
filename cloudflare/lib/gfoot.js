@@ -223,6 +223,9 @@ export async function goalsCron(env) {
     const S = !String(m.id).startsWith('f11:') && (m.state === 'in' || (m.done && old && !old.done)) ? await summary(m.lg, m.id).catch(() => null) : null
     const xk = S ? S.ke.filter(e => XTRA.some(([re]) => re.test(e.t + ' ' + e.tx))).map(e => ({ k: 'x:' + e.id, xtra: XTRA.find(([re]) => re.test(e.t + ' ' + e.tx))[1], min: e.min, by: e.who, team: e.team })) : []
     const all = [...m.evs, ...xk]
+    // the score: the goal list is often a minute ahead of the scoreboard numbers — count the goals too
+    { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
+      if (gh + ga >= (+m.hs || 0) + (+m.as || 0) && (gh > (+m.hs || 0) || ga > (+m.as || 0))) { m.hs = gh; m.as = ga } }
     const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: all.map(e => e.k) }
     const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
     const minute = parseInt(String(m.clock || m.min || '0')) || 0
@@ -230,7 +233,10 @@ export async function goalsCron(env) {
     if (!old) { // first look: only a game that has really just started is announced (no flood, no repeat of the list)
       if (m.state === 'in' && !m.done && minute <= 4 && !all.length) posts.push(`⏰ <b>بازی شروع شد</b>\n${sc}${lgN}`)
     } else {
-      for (const e of all.filter(e => !(old.seen || []).includes(e.k))) {
+      // only what has just happened: never old cards or replays of a game (after a restart or a new kind of event)
+      const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) }
+      const fresh = e => m.state === 'in' && !m.done && (!minute || em(e) >= minute - 6)
+      for (const e of all.filter(e => !(old.seen || []).includes(e.k) && fresh(e))) {
         const side = e.home === undefined ? (e.team ? ` (${esc(nm(e.team))})` : '') : ` (${esc(nm(e.home ? m.h : m.a))})`
         if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}`)
         else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
