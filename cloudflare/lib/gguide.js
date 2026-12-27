@@ -103,9 +103,27 @@ const P = {
 مخصوص تو:
 • /allon در هر گروه — روشن کردن همه‌ی امکانات آن گروه
 • منشن‌هایت در گروه‌ها برایت در خصوصی می‌آید، با دکمه‌ی «مشاهده‌ی پیام».`],
+  quiet: ['🤐 ساکت کردن', `وقتی کسی یا گروهی از ربات سوءاستفاده می‌کند:
+
+یک نفر:
+• اگر کسی در یک ساعت ۱۲ بار از ربات بپرسد، در خصوصی خبرت می‌کنم با دکمه‌های «یک ساعت / یک روز / همیشه».
+• یا در گروه روی پیامش ریپلای کن و /nobot بزن (/nobot 1h یا /nobot 1d برای مدت کوتاه). در خصوصی: /nobot آیدی‌عددی
+• /botok آیدی — برگرداندن · /nobotlist — فهرست
+• ساکت‌شده جوابی نمی‌گیرد و خبردار هم نمی‌شود؛ فیلترهای گروه روی پیام‌هایش کار می‌کنند.
+
+یک گروه:
+• در خود گروه /hush بزن (پیامت پاک می‌شود). در خصوصی: /hush آیدی یا @گروه
+• /unhush برای برگرداندن · /hushlist فهرست
+• گروه ساکت هیچ چیزی از ربات نمی‌گیرد: نه جواب، نه دکمه، نه پست زمان‌دار.`],
+  sport: ['⚽ ورزش در گروه‌ها', `همه از /panel گروه روشن می‌شوند:
+• ⚽ فوتبال زنده — گل، کارت، تعویض، پایان نیمه با آمار، پایان بازی با آمار، و چند دقیقه بعد جدول کامل همان لیگ به‌صورت عکس (لیگ‌های اروپا، لیگ قهرمانان، لیگ آسیا، لیگ ایران)
+• 🎯 پیش‌بینی روز — نظرسنجی خودکار مهم‌ترین بازی و اعلام برنده‌ها
+• 🏀 NBA و ورزش‌های دیگر — ساعت ۸:۳۰ نتایج NBA دیشب؛ ساعت ۲۲ خلاصه‌ی کشتی، والیبال، فوتسال و بقیه
+• 🌍 خبر زلزله · 🌅 گزارش صبح هوا · ⚠️ هشدار خودکار هوا
+• ✖️ بستن پنل`],
 }
-const ORDER = ['start', 'feed', 'rule', 'heal', 'fix', 'ai', 'wx', 'users', 'groups']
-const kb = cur => ({ inline_keyboard: [ORDER.filter(k => k !== 'start').slice(0, 4).map(k => ({ text: (k === cur ? '• ' : '') + P[k][0], callback_data: 'og:' + k })), ORDER.filter(k => k !== 'start').slice(4).map(k => ({ text: (k === cur ? '• ' : '') + P[k][0], callback_data: 'og:' + k })), ...(cur !== 'start' ? [[{ text: '🏠 شروع راهنما', callback_data: 'og:start' }]] : [])] })
+const ORDER = ['start', 'feed', 'rule', 'heal', 'fix', 'ai', 'wx', 'users', 'groups', 'quiet', 'sport']
+const kb = cur => { const L = ORDER.filter(k => k !== 'start').map(k => ({ text: (k === cur ? '• ' : '') + P[k][0], callback_data: 'og:' + k })), rows = []; for (let i = 0; i < L.length; i += 3) rows.push(L.slice(i, i + 3)); if (cur !== 'start') rows.push([{ text: '🏠 شروع راهنما', callback_data: 'og:start' }]); return { inline_keyboard: rows } }
 const call = async (env, method, body) => { try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return null } }
 const page = k => `${P[k][0]}\n\n${P[k][1]}`
 export const guideSend = (env, chat) => call(env, 'sendMessage', { chat_id: chat, text: page('start'), reply_markup: kb('start'), link_preview_options: { is_disabled: true } })
@@ -117,3 +135,5 @@ export async function guideCb(env, c) {
   await call(env, 'answerCallbackQuery', { callback_query_id: c.id })
   return true
 }
+
+export { P as OWNER_PAGES, ORDER as OWNER_ORDER }

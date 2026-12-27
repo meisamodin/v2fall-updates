@@ -345,3 +345,5 @@ export async function helpCb(env, c) {
   await api('editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: v.rows } })
   return true
 }
+
+export { SEC as HELP_SECTIONS, ORDER as HELP_ORDER }

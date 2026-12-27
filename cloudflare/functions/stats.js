@@ -1,3 +1,4 @@
+import { guidePage } from '../lib/guideweb.js';
 import { crashList } from '../lib/crash.js';
 // /stats — private statistics page. The first visitor sets the password (stored only as a salted hash);
 // after that the page needs it. Login keeps a cookie for 30 days.
@@ -41,6 +42,8 @@ const noPw = () => html('<form><h1>آمار V2Fall</h1><div class="mut">این �
 const cookieOf = (req) => ((req.headers.get('cookie') || '').match(/(?:^|;\s*)v2s=([a-f0-9]{64})/) || [])[1];
 const setCookie = (tok) => ({ 'Set-Cookie': `v2s=${tok}; Path=/stats; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` });
 
+// the full bot guide lives here too, behind the same sign-in (lib/guideweb.js)
+const show = (request, db, env) => new URL(request.url).searchParams.get('p') === 'guide' ? new Response(guidePage(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }) : page(db, env)
 export async function onRequest(ctx) {
   const { request, env } = ctx;
   if (!env.STATS) return html('<h1>آمار V2Fall</h1><p>پایگاه دادهٔ آمار هنوز وصل نشده است (به توکن کلادفلر دسترسی «D1: Edit» بدهید و workflow را دوباره اجرا کنید).</p>');
@@ -57,7 +60,7 @@ export async function onRequest(ctx) {
     if (ok) return new Response(null, { status: 303, headers: { Location: '/stats', ...setCookie(botTok) } });
   }
   const ck = cookieOf(request);
-  if (ck && ck === botTok && request.method !== 'POST') return page(db, env);
+  if (ck && ck === botTok && request.method !== 'POST') return show(request, db, env);
   if (request.method === 'POST') {
     const f = await request.formData(), pw = String(f.get('pw') || '');
     if (!hash) {
@@ -77,7 +80,7 @@ export async function onRequest(ctx) {
   }
   if (!hash) return noPw();
   if (cookieOf(request) !== token) return login(false);
-  return page(db, env);
+  return show(request, db, env);
 }
 
 // everything else we have, each part on its own so one failing source never breaks the page
@@ -194,7 +197,7 @@ async function page(db, env) {
   };
   const d7 = days.slice(-7);
   return html(`<header class="top"><h1>📊 آمار همه‌چیز</h1><div class="mut">V2Fall، Arvan Weather، ماه قاصی، ربات، تلگرام، یوتیوب، گیت‌هاب و سایت — بدون هیچ اطلاعات شخصی</div>
-  <nav class="nav">${[['ov','نمای کلی'],['v2f','V2Fall'],['aw','آروان ودر'],['bot','ربات و تلگرام'],['yt','یوتیوب'],['gh','گیت‌هاب'],['site','سایت'],['err','خطاها']].map(([k, t]) => `<a href="#${k}">${t}</a>`).join('')}</nav></header>
+  <nav class="nav">${[['ov','نمای کلی'],['v2f','V2Fall'],['aw','آروان ودر'],['bot','ربات و تلگرام'],['yt','یوتیوب'],['gh','گیت‌هاب'],['site','سایت'],['err','خطاها']].map(([k, t]) => `<a href="#${k}">${t}</a>`).join('')}<a href="/stats?p=guide" style="border-color:#f5b041">📘 راهنمای کامل ربات</a></nav></header>
   ${overview(X, T, gh, dl, ac, today, yest, fa)}
   <h2 class="sec" id="v2f">🛡️ V2Fall</h2><div class="mut">دانلود = شروع دانلود یک فایل از سرور خود V2Fall. کاربر فعال = برنامه‌ای که امروز یک بار خبر داده.</div>
   <div class="grid">
