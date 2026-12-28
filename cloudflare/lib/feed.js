@@ -308,6 +308,19 @@ async function seenBefore(env, text) {
   return false
 }
 const overlap = (a, b) => { const A = new Set(words(a).filter(x => !STOP.has(x))), B = words(b).filter(x => !STOP.has(x)); return B.length && A.size ? B.filter(x => A.has(x)).length / Math.min(A.size, B.length) : 0 }
+// 28 Dec (owner: «check the news before it goes out»): what the rewrite says that its source does not — numbers first (exact,
+// no AI), then names, titles and places (a short AI check). '' = fine; otherwise a short Persian reason, and the post
+// waits for the owner instead of going out (the «هنیه» post would have been held).
+const latinD = t => String(t || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/(\d)[,٬،](?=\d{3}\b)/g, '$1')
+async function factCheck(env, src, text, quick) {
+  const S = latinD(src), N = [...new Set((latinD(text).match(/\d+(?:[.\/٫]\d+)?/g) || []).filter(x => x.replace(/\D/g, '').length >= 2))]
+  const miss = N.filter(x => !S.includes(x) && !S.includes(x.replace('٫', '.')))
+  if (miss.length) return 'عددهایی که در منبع نیست: ' + miss.slice(0, 4).join('، ')
+  if (quick || String(src || '').length < 40) return ''
+  const r = await Promise.race([runChain(env, 'You fact-check a Persian news channel. Compare the REWRITE with its SOURCE. List ONLY people\'s names, job titles/roles (current/former/acting), organisations or places that appear in the REWRITE but are not in the SOURCE or contradict it (a name swapped for another, a title added). Wording, order and translation of the same names are fine. Reply exactly OK if there is nothing, otherwise one short Persian line naming each problem in «» quotes.', [{ role: 'user', content: 'SOURCE:\n' + String(src).slice(0, 2500) + '\n\nREWRITE:\n' + String(text).slice(0, 1500) }], { budget: 9000, maxTokens: 120, role: 'bg' }).catch(() => null), new Promise(r => setTimeout(() => r(null), 10000))])
+  const a = String(r && r.answer || '').trim()
+  return !a || /^OK\b/i.test(a) || !/«[^»]{2,}»/.test(a) ? '' : a.slice(0, 200)
+}
 async function sameStory(env, text, recent) {
   const r = await Promise.race([runChain(env, 'You check a Persian news channel for repeats. Reply with exactly SAME if the NEW post reports the same news event as any of the RECENT posts (even in other words, from another source, or with a small update), otherwise reply exactly NEW.', [{ role: 'user', content: 'RECENT:\n' + recent.map((x, i) => (i + 1) + '. ' + x).join('\n') + '\n\nNEW:\n' + text.slice(0, 600) }], { role: 'feed', budget: 6000, maxTokens: 5 }).catch(() => null), new Promise(res => setTimeout(() => res(null), 9000))])
   return /^\s*SAME/i.test(String(r && r.answer || ''))
@@ -435,6 +448,8 @@ export async function feedCron(env) {
     if (!text || same[i] || await seenBefore(env, text) || batch.some(b => overlap(b, text) >= 0.4)) continue
     batch.push(text); recent.push(text.replace(/\s+/g, ' ').slice(0, 220)); recent = recent.slice(-20); await FS(env).put('feed:recent', JSON.stringify(recent))
     await remember(env, p.text); await remember(env, text)
+    if (!own && c.mode === 'auto' && c.check !== false) { const bad = await factCheck(env, p.text, text, !!take[i].live).catch(() => '')
+      if (bad) { if (admin) await suggest(env, admin, s, p, text, '🔎 بررسی خودکار جلویش را گرفت — ' + bad + '\nاگر درست است بفرست، وگرنه رد کن', c, mark); continue } }
     if (own) await suggest(env, admin, s, p, text, '⏳ ارسال خودکار نشد (سهم این ساعت پر بود)؛ اگر خواستی دستی بفرست', c, mark)
     else if (c.mode === 'auto' && take[i].live) { await publish(env, c, text, p.ph) } // live sport: now, not after the queue
     else if (c.mode === 'auto' && (c.gap || c.quiet)) { await queuePush(env, { text, ph: p.ph }, take[i].hot); if (!take[i].hot) sent++ }
