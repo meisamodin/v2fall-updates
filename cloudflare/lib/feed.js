@@ -258,7 +258,7 @@ const NON_SPORT = new Set(['مسکن', 'قیمت', 'قیمت_کالا', 'معی�
 function tagsFor(text) { const t = String(text || ''), out = [], sport = SPORT_RE.test(t); for (const [re, tag] of TAGS) { if (sport && NON_SPORT.has(tag)) continue; if (out.length >= 3) break; if (wordRe(re).test(t) && !out.includes('#' + tag)) out.push('#' + tag) } if (out.includes('#قیمت_کالا')) { const i = out.indexOf('#قیمت'); if (i >= 0) out.splice(i, 1) } if (!out.length) out.push('#خبر_روز'); if (out.length < 3 && !out.includes('#خبر_روز')) out.push('#خبر'); return out.slice(0, 3).join(' ') }
 const cleanBody = (t, c) => { let x = String(t || '').split('\n').filter(l => !/^\s*(⏳ ارسال خودکار نشد|📰 (<b>)?پست پیشنهادی|🖼 |🎬 |🔗 t\.me\/|📰 این پست را)/.test(l)).join('\n'); if (c && c.sign) for (const sl of String(c.sign).split('\n').map(z => z.trim()).filter(Boolean)) x = x.split('\n').filter(l => l.trim() !== sl).join('\n'); x = x.split('\n').filter(l => !/^\s*(#[^\s#]+\s*)+$/.test(l)).join('\n'); return x.replace(/\n{3,}/g, '\n\n').trim() }
 async function publish(env, c, text, ph) {
-  text = cleanBody(text, c)
+  text = cleanBody(String(text || '').replace(/^.*(?:اگر درست است بفرست|بررسی خودکار جلویش را گرفت|📰 <b>پست پیشنهادی|📰 پست پیشنهادی).*$\n?/gm, ''), c) // 28 Dec: no review note ever reaches the channel
   // 28 Dec (owner: a post with only «#خبر_روز» and the signature): nothing left to say → no text post at all; a picture/clip
   // with no words goes out without tags
   const words = text.replace(/[^\p{L}\p{N}]/gu, '').length, hasMedia = Array.isArray(ph) ? ph.length > 0 : !!ph
@@ -494,7 +494,9 @@ export async function feedCb(env, c) {
   let q = JSON.parse(await FS(env).get('feedq:' + k) || 'null')
   if (!q && /^[ynt]$/.test(a) && c.message && c.message.text && !/منتشر شد|رد شد/.test(JSON.stringify(c.message.reply_markup || ''))) {
     // KV may not have reached this data centre yet: the post is in the message itself (between the title and the sign or the 🔗 line)
-    let t = c.message.text.split('\n').slice(1).join('\n').replace(/\n*🔗[^\n]*$/, '').trim()
+    // 28 Dec: a review note («🔎 … / اگر درست است بفرست، وگرنه رد کن») sits above the title; everything up to the «📰» title line goes
+    const L = c.message.text.split('\n'), ti = L.findIndex(x => /^📰/.test(x))
+    let t = L.slice(ti >= 0 ? ti + 1 : 1).join('\n').replace(/\n*🔗[^\n]*$/, '').replace(/^(?:🖼[^\n]*\n)/, '').replace(/^.*(?:اگر درست است بفرست|بررسی خودکار جلویش را گرفت).*$\n?/gm, '').trim()
     if (cfg.sign && t.endsWith(cfg.sign.trim())) t = t.slice(0, -cfg.sign.trim().length).trim()
     if (t) q = { text: t, ph: '' }
   }
