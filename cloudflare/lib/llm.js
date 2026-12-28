@@ -194,7 +194,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   if (ROLES[role]) { const mine = pairs.filter(x => ROLES[role].test(x[0].key)), rest = pairs.filter(x => !ROLES[role].test(x[0].key)); pairs.length = 0; pairs.push(...mine, ...rest) }
   // 28 Dec: background jobs and the feed (40 asks in 25 minutes) used up the people's Gemini quota — they may use only Flash-Lite
   // (its own daily quota); Flash and the preview stay for people's questions
-  if (role === 'bg' || role === 'feed') { const keep = pairs.filter(x => !/^GEMINI/.test(x[0].key) || /lite/.test(String(x[1]))); pairs.length = 0; pairs.push(...keep) }
+  if (role === 'bg') { const keep = pairs.filter(x => !/^GEMINI/.test(x[0].key) || /lite/.test(String(x[1]))); pairs.length = 0; pairs.push(...keep) }
   else { const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0]) }
   // every model resting (27 Dec: «cold: 27», the bot answered nothing for hours): a rest is a guess, so then try them all again
   const allCold = pairs.length && pairs.every(([, m]) => cold(String(m)))
