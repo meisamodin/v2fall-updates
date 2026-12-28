@@ -22,7 +22,7 @@ const EN = {
   'سکوت': 'Mute', 'اخراج': 'Kick', 'بن': 'Ban',
   'پیام‌های خوش‌آمد، ساعت سکوت شب و تمیز ماندن گروه.': 'Welcome messages, quiet night hours and a tidy group.',
   'خوش‌آمد': 'Welcome', 'پاک کردن ورود/خروج': 'Clean join/leave', 'پین کانال': 'Channel pins', 'خلاصه‌ی هفته (جمعه ۲۱)': 'Weekly summary (Fri 21:00)',
-  'خلاصه‌ی روز گروه (۲۲)': "Group's day picture (22:00)",
+  'خلاصه‌ی روز گروه (۲۲)': "Group's day picture (22:00)", 'حالت کل‌کل (خودمونی و شوخی)': 'Banter mode (casual & teasing)',
   'نتیجه‌ی زنده، بازی روز و پیش‌بینی‌ها.': 'Live scores, game of the day and predictions.', 'فوتبال زنده': 'Live football',
   'نتیجه‌ی زنده در یک پیام': 'Live score in one message', 'کارت پایان بازی': 'Full-time card', 'پیش‌بینی روز': 'Prediction game',
   'کارت قبل از بازی': 'Pre-match card', 'NBA و ورزش‌های دیگر': 'NBA & other sports',

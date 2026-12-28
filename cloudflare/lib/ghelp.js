@@ -425,7 +425,7 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 // each group on its own page. A switch keeps you on its page (PAGE_OF).
 const PAGES = [['sec', '🛡 محافظت و ضد اسپم'], ['lock', '🔒 قفل‌ها'], ['warn', '⚠️ اخطار و مجازات'], ['grp', '👋 خوش‌آمد و نظم گروه'], ['sport', '⚽ فوتبال و ورزش'], ['wx', '🌦 هوا و زلزله']]
 const PAGE_OF = { cap: 'sec', newbie: 'sec', raid: 'sec', cas: 'sec', scam: 'sec', flood: 'sec', bad: 'sec', nsfw: 'sec', chku: 'sec', chkp: 'sec',
-  wel: 'grp', night: 'grp', clean: 'grp', unpinch: 'grp', wrap: 'grp', daypic: 'grp', endcard: 'sport', foot: 'sport', poll: 'sport', precard: 'sport', livecard: 'sport', sports: 'sport',
+  wel: 'grp', night: 'grp', clean: 'grp', unpinch: 'grp', wrap: 'grp', daypic: 'grp', banter: 'grp', endcard: 'sport', foot: 'sport', poll: 'sport', precard: 'sport', livecard: 'sport', sports: 'sport',
   quake: 'wx', morning: 'wx', wxalert: 'wx' }
 export const panelPage = p => p[1] === 'pg' ? p[2] : p[1] === 'l' ? 'lock' : (p[1] === 'w' || p[1] === 'wa') ? 'warn' : p[1] === 't' ? PAGE_OF[p[2]] || 'home' : 'home'
 // 28 Dec: a group that chose English (/lang en) sees the panel in English (gi18n.js)
@@ -437,12 +437,12 @@ function panelFa(s, pre = 'gh:', page = 'home') {
     scam: [s.scam, '🎣 ضد کلاهبرداری'], flood: [s.flood.on, '🌊 ضد فلود'], bad: [s.bad.on, '🤬 فیلتر فحش'], nsfw: [s.nsfw, '🔞 فیلتر مستهجن'],
     chku: [ck.user, '🪪 یوزرنیم اجباری'], chkp: [ck.photo, '🖼 عکس پروفایل اجباری'],
     wel: [s.welcome.on, '👋 خوش‌آمد'], night: [s.night.on, '🌙 حالت شب'], clean: [s.clean, '🧹 پاک کردن ورود/خروج'], unpinch: [s.unpinch, '📢 پین کانال'], wrap: [s.wrap, '🗓 خلاصه‌ی هفته (جمعه ۲۱)'],
-    daypic: [s.daypic, '🖼 خلاصه‌ی روز گروه (۲۲)'], endcard: [s.endcard, '🏁 کارت پایان بازی'], foot: [s.foot, '⚽ فوتبال زنده'], livecard: [s.livecard, '📺 نتیجه‌ی زنده در یک پیام'], poll: [s.poll, '🎯 پیش‌بینی روز'], precard: [s.precard, '🔮 کارت قبل از بازی'], sports: [s.sports, '🏀 NBA و ورزش‌های دیگر'],
+    daypic: [s.daypic, '🖼 خلاصه‌ی روز گروه (۲۲)'], banter: [s.banter, '😜 حالت کل‌کل (خودمونی و شوخی)'], endcard: [s.endcard, '🏁 کارت پایان بازی'], foot: [s.foot, '⚽ فوتبال زنده'], livecard: [s.livecard, '📺 نتیجه‌ی زنده در یک پیام'], poll: [s.poll, '🎯 پیش‌بینی روز'], precard: [s.precard, '🔮 کارت قبل از بازی'], sports: [s.sports, '🏀 NBA و ورزش‌های دیگر'],
     quake: [s.quake, '🌍 خبر زلزله'], morning: [s.morning, '🌅 گزارش صبح هوا'], wxalert: [s.wxalert, '⚠️ هشدار خودکار هوا'] }
   const btn = k => B(on(T[k][0]) + ' ' + T[k][1], pre + 't:' + k)
   const two = ks => { const r = []; for (let i = 0; i < ks.length; i += 2) r.push(ks.slice(i, i + 2).map(btn)); return r }
   const nav = [B('🔙 برگشت', pre + 'pg:home'), B('✖️ بستن', pre + 'close', 'danger')]
-  const KS = { sec: ['cap', 'newbie', 'raid', 'cas', 'scam', 'flood', 'bad', 'nsfw', 'chku', 'chkp'], grp: ['wel', 'night', 'clean', 'unpinch', 'wrap', 'daypic'], sport: ['foot', 'livecard', 'endcard', 'poll', 'precard', 'sports'], wx: ['quake', 'morning', 'wxalert'] }
+  const KS = { sec: ['cap', 'newbie', 'raid', 'cas', 'scam', 'flood', 'bad', 'nsfw', 'chku', 'chkp'], grp: ['wel', 'night', 'clean', 'unpinch', 'wrap', 'daypic', 'banter'], sport: ['foot', 'livecard', 'endcard', 'poll', 'precard', 'sports'], wx: ['quake', 'morning', 'wxalert'] }
   const lockOn = Object.keys(LOCKS).filter(k => s.locks[k]).length
   const count = id => id === 'lock' ? lockOn : id === 'warn' ? -1 : KS[id].filter(k => T[k][0]).length
   const title = id => (PAGES.find(x => x[0] === id) || [, ''])[1]
@@ -631,7 +631,7 @@ export async function ghApply(env, chat, p, ans = async () => {}) {
   else if (p[1] === 't' && p[2] === 'poll') { s.poll = await pollToggle(env, chat) }
   else if (p[1] === 't' && p[2] === 'sports') { s.sports = await sportsToggle(env, chat) }
   else if (p[1] === 't' && p[2] === 'wrap') { s.wrap = await wrapToggle(env, chat) }
-  else if (p[1] === 't' && ['scam', 'precard', 'livecard', 'endcard', 'daypic'].includes(p[2])) { s[p[2]] = await n10Toggle(env, chat, p[2]) } // round 38 (gnext10.js)
+  else if (p[1] === 't' && ['scam', 'precard', 'livecard', 'endcard', 'daypic', 'banter'].includes(p[2])) { s[p[2]] = await n10Toggle(env, chat, p[2]) } // round 38 (gnext10.js)
   else if (p[1] === 't' && ['quake', 'morning', 'wxalert'].includes(p[2])) { s[p[2]] = await wxgToggle(env, chat, p[2]) } // weather groups (gwxg.js)
   else if (p[1] === 't') { const k = p[2]; if (k === 'nsfw') s.nsfw = !s.nsfw; else if (k === 'unpinch') s.unpinch = !s.unpinch; else if (k === 'chku') s.checks = Object.assign({}, s.checks, { user: !(s.checks && s.checks.user) }); else if (k === 'chkp') s.checks = Object.assign({}, s.checks, { photo: !(s.checks && s.checks.photo) }); else if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return 'stop' } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
   else if (p[1] === 'l' && LOCKS[p[2]]) s.locks[p[2]] = !s.locks[p[2]]
