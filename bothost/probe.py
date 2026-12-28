@@ -7,6 +7,10 @@ for u in sys.argv[1:]:
         b = r.read().decode('utf-8', 'replace'); print('HTTP', r.status, r.headers.get('content-type'), len(b))
     except Exception as e:
         print('ERR', e); continue
+    try:  # a list of models (or anything with ids): every id, so the bot's model names can be checked
+        import json as _j; _d = _j.loads(b); _l = _d.get('data') if isinstance(_d, dict) else _d
+        if isinstance(_l, list) and _l and isinstance(_l[0], dict) and 'id' in _l[0]: print('IDS:', ' '.join(str(x.get('id')) for x in _l[:200]))
+    except Exception: pass
     if b.lstrip()[:1] in '{[':  # JSON: its shape (keys, first item of each list, a few levels deep) instead of HTML clues
         import json
         def shape(v, d=0, k=''):
