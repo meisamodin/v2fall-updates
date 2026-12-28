@@ -33,6 +33,9 @@ export const PROVIDERS = [
   { key: 'GEMINI_KEY4', kind: 'gemini', models: ['gemini-flash-latest#4', 'gemini-flash-lite-latest#4', 'gemini-3-flash-preview#4'] },
   { key: 'GEMINI_KEY5', kind: 'gemini', models: ['gemini-flash-latest#5', 'gemini-flash-lite-latest#5', 'gemini-3-flash-preview#5'] },
   { key: 'GEMINI_KEY6', kind: 'gemini', models: ['gemini-flash-latest#6', 'gemini-flash-lite-latest#6', 'gemini-3-flash-preview#6'] },
+  { key: 'GEMINI_KEY7', kind: 'gemini', models: ['gemini-flash-latest#7', 'gemini-flash-lite-latest#7', 'gemini-3-flash-preview#7'] },
+  { key: 'GEMINI_KEY8', kind: 'gemini', models: ['gemini-flash-latest#8', 'gemini-flash-lite-latest#8', 'gemini-3-flash-preview#8'] },
+  { key: 'GEMINI_KEY9', kind: 'gemini', models: ['gemini-flash-latest#9', 'gemini-flash-lite-latest#9', 'gemini-3-flash-preview#9'] },
   // reliable free tiers before the ones that often time out or come back empty (27 Dec)
   { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
   { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
@@ -178,7 +181,7 @@ async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date
 async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m, s: SC }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
 // who does what (owner, 27 Dec: «let one AI answer, one do the live results, one the feed, so none is worn out»): each
 // kind of job starts with its own providers and only falls back on the others
-const ROLES = { chat: /^(GEMINI_KEY|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY[2-6]|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY[3-6]|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
+const ROLES = { chat: /^(GEMINI_KEY|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY[2-9]|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY[3-9]|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false, role = '' } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
