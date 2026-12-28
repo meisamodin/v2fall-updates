@@ -15,6 +15,7 @@ import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
 import { wizardAsk, wizardCb } from '../lib/gwizard.js';
+import { RESPECTED, noLimitSet } from '../lib/groupbot.js';
 import { muteWord, muteDo, isMuted, noteUse, muteCb } from '../lib/gumute.js';
 import { aliasLearn, aliasCmd } from '../lib/galias.js';
 import { irCity, weatherFor, pricesFor } from '../lib/groupbot.js';
@@ -889,6 +890,10 @@ export async function onRequestPost(ctx) {
       const cmd = cm ? cm[1].toLowerCase() : ''
       if (cmd === 'v2map') { await v2mapCmd((m, b) => tg(env, m, b), gch, cm ? cm[3] || '' : '', gm.message_id); return new Response('ok') } // V2Fall map pictures (gv2map.js)
       const mentioned = /@v2fallbot/i.test(gt)
+      // 28 Dec (owner): the owner or a respected person says «ادامه بده / بدون محدودیت» in a group → no hourly limit there for 24 hours
+      if (!cmd && gt && (String(gf.id) === admin || RESPECTED.some(x => String(x.id) === String(gf.id))) && /^(?:(?:وی ?تو ?فال|ربات|@v2fallbot)[،,:]?\s*)?(?:(?:اینجا|این ?جا|این\u200cجا|تو این گروه|در این گروه)\s+)?(?:ادامه بده|ادامه|بدون محدودیت(?: حرف بزن| جواب بده| ادامه بده)?|محدودیت(?:و|رو|را)? بردار|آزاد(?:ه|ی)? (?:جواب بده|حرف بزن))[!.؟?]*$/.test(gt.replace(/@v2fallbot/i, '').trim())) {
+        await noLimitSet(env, gch, true)
+        await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: 'چشم 🙏 تا ۲۴ ساعت این‌جا بدون محدودیت جواب می‌دهم.' }); return new Response('ok') }
       // 28 Dec (owner: tables still came as text): a table or a prediction («وی تو فال جدول لیگ برتر ایران بگو») goes straight to the picture, before any AI path
       if (!cmd && gt && !gf.is_bot) { const fw0 = footWord(gt); if (fw0 && (fw0[0] === 'table' || fw0[0] === 'pred')) { try { await footAnswer(env, gch, gm.message_id, fw0) } catch (e) { globalThis.__renderLast = { at: new Date().toISOString(), err: 'foot ' + String(e && e.stack || e).slice(0, 300) }; await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: 'الان جدول را نتوانستم بیاورم؛ چند دقیقه‌ی دیگر دوباره بپرس.' }) } return new Response('ok') } }
       if (gt && !gf.is_bot) ctx.waitUntil(aliasLearn(env, gch, gt, irCity).catch(() => {})) // a group's own names for places (galias.js)

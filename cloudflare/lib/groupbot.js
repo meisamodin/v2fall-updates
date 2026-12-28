@@ -170,10 +170,16 @@ const FLOOD = new Map()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 // a lookup that takes longer than 7 s is skipped, so the answer always fits the webhook's time
 const cap = (p, d, ms = 7000) => Promise.race([p, sleep(ms).then(() => d)])
-async function allowed(chat, user) {
+// 28 Dec (owner: «اگه گروهی محدود شد و خودم یا اون آیدی گفتیم ادامه بده، ادامه بده»): no hourly limit for the owner and the
+// people respected like him, nor in a group where one of them said «ادامه بده / بدون محدودیت» (24 hours)
+export const NOLIM = new Map()
+export async function noLimitSet(env, chat, on) { const until = on ? Date.now() + 864e5 : 0; NOLIM.set(String(chat), until); try { on ? await env.CODES.put('nolim:' + chat, String(until), { expirationTtl: 86400 }) : await env.CODES.delete('nolim:' + chat) } catch (e) {} }
+async function noLimit(env, chat) { const k = String(chat); if (!NOLIM.has(k)) { let v = 0; try { v = +(await env.CODES.get('nolim:' + chat)) || 0 } catch (e) {} NOLIM.set(k, v) } return NOLIM.get(k) > Date.now() }
+async function allowed(chat, user, env) {
   const now = Date.now(), priv = +chat > 0, gap = priv ? 1500 : 4000
   const k = 'u' + user, u = (FLOOD.get(k) || []).filter(t => now - t < 3600000)
-  if (u.length >= (priv ? 60 : 20)) return 'limit'
+  const free = (env && String(user) === String(env.TELEGRAM_ADMIN_ID || '')) || RESPECTED.some(x => String(x.id) === String(user)) || (env && await noLimit(env, chat))
+  if (!free && u.length >= (priv ? 60 : 20)) return 'limit'
   const at = Math.max(now, (FLOOD.get('g' + chat) || 0) + gap)
   if (at - now > 12000) return 'busy'
   FLOOD.set('g' + chat, at); u.push(now); FLOOD.set(k, u)
@@ -280,7 +286,7 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   const t0 = Date.now()
   if (casual) return casualReply(env, { chat, user, who, text })
   let q = String(text || '').replace(/@v2fallbot/gi, '').replace(LINK, '[config]').trim()
-  { const ok = await allowed(chat, user); if (ok !== 'ok') botCount(env, ['busy']); if (ok !== 'ok') return auto ? '' : FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
+  { const ok = await allowed(chat, user, env); if (ok !== 'ok') botCount(env, ['busy']); if (ok !== 'ok') return auto ? '' : FLOOD.get('w' + user) > Date.now() - 600000 ? '' : (FLOOD.set('w' + user, Date.now()), busyText(ok, text)) }
   await personNote(env, user, q)
   const person = await personGet(env, user)
   // «it does not connect» with no operator known: one short question with buttons, then the radar answers
@@ -790,7 +796,7 @@ export async function grpList(env) {
 
 // someone named V2Fall in passing (praise, a story, a comparison): a short, warm reply that fits what they said
 async function casualReply(env, { chat, user, who, text }) {
-  if ((await allowed(chat, user)) !== 'ok') return ''
+  if ((await allowed(chat, user, env)) !== 'ok') return ''
   const q = String(text || '').replace(LINK, '[config]').slice(0, 500)
   const mem = await memRead(chat, env, 12)
   const facts = await factsGet(env, chat).catch(() => [])
