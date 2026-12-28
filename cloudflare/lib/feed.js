@@ -259,13 +259,17 @@ function tagsFor(text) { const t = String(text || ''), out = [], sport = SPORT_R
 const cleanBody = (t, c) => { let x = String(t || '').split('\n').filter(l => !/^\s*(⏳ ارسال خودکار نشد|📰 (<b>)?پست پیشنهادی|🖼 |🎬 |🔗 t\.me\/|📰 این پست را)/.test(l)).join('\n'); if (c && c.sign) for (const sl of String(c.sign).split('\n').map(z => z.trim()).filter(Boolean)) x = x.split('\n').filter(l => l.trim() !== sl).join('\n'); x = x.split('\n').filter(l => !/^\s*(#[^\s#]+\s*)+$/.test(l)).join('\n'); return x.replace(/\n{3,}/g, '\n\n').trim() }
 async function publish(env, c, text, ph) {
   text = cleanBody(text, c)
+  // 28 Dec (owner: a post with only «#خبر_روز» and the signature): nothing left to say → no text post at all; a picture/clip
+  // with no words goes out without tags
+  const words = text.replace(/[^\p{L}\p{N}]/gu, '').length, hasMedia = Array.isArray(ph) ? ph.length > 0 : !!ph
+  if (words < 12 && !hasMedia) return { ok: false, empty: true }
   // last guard: the same text never goes out twice in 6 hours, whichever run or button sends it (atomic in D1)
   try { const d = env.STATS; if (d && d.prepare) { await FS(env).get('feed:lock'); const n = text.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 160), now = Date.now()
     const r = await d.prepare("INSERT INTO feedkv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, exp = excluded.exp WHERE feedkv.exp < ?4").bind('pub:' + n, String(now), now + 6 * 3600e3, now).run()
     if (r && r.meta && r.meta.changes === 0) return { ok: false, dup: true } } } catch (e) {}
   try { const k = 'feed:day:' + teh().day, l = JSON.parse(await FS(env).get(k) || '[]'); l.push(text.slice(0, 400)); await FS(env).put(k, JSON.stringify(l.slice(-40)), { expirationTtl: 2 * 86400 }) } catch (e) {} // for the 21:00 digest
-  if (c.tags !== false && !/(^|\s)#[^\s#]+\s*$/.test(text.trim())) text = text.trimEnd() + '\n\n' + tagsFor(text)
-  const body = text + (c.sign ? '\n\n' + c.sign : ''), cap = body.length <= 1024
+  if (words >= 12 && c.tags !== false && !/(^|\s)#[^\s#]+\s*$/.test(text.trim())) text = text.trimEnd() + '\n\n' + tagsFor(text)
+  const body = (text.trim() ? text + (c.sign ? '\n\n' + c.sign : '') : (c.sign || '')), cap = body.length <= 1024
   const L = Array.isArray(ph) ? ph : ph ? [{ t: 'photo', u: ph }] : []
   // ph: a photo (URL or file id), or a list of pictures and clips (an album, a clip); a text too long for a caption goes as its own message after the media
   if (L.length) {
