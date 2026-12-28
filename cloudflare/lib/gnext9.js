@@ -28,7 +28,7 @@ const pk = chat => 'pred:' + chat
 export function predWord(t) { return /^\/(predict|پیش‌بینی)(@\w+)?(\s|$)/i.test(String(t || '')) ? 'new' : /^\/(result|نتیجه)(@\w+)?\s+/i.test(String(t || '')) ? 'end' : null }
 export async function predNew(env, chat, text) {
   const m = clean(text).replace(/^\/\S+\s*/, '').split(/\s*[-–—]\s*|\s+و\s+|\s+vs\.?\s+/i)
-  if (m.length < 2 || !m[0] || !m[1]) return '⚽️ این‌طوری بنویس: /predict پرسپولیس - استقلال'
+  if (m.length < 2 || !m[0] || !m[1]) return '⚽️ این‌طوری بنویس: /predict سپاهان - تراکتور'
   const g = { a: m[0].slice(0, 30), b: m[1].slice(0, 30), at: Date.now(), g: {} }
   await env.CODES.put(pk(chat), JSON.stringify(g), { expirationTtl: 3 * 86400 })
   return `⚽️ پیش‌بینی بازی ${g.a} و ${g.b}\n\nنتیجه را به این پیام جواب بده، مثلاً «۲-۱» (اول ${g.a}).\nهر نفر یک پیش‌بینی؛ دوباره بفرستی عوض می‌شود.\nبعد از بازی ادمین می‌زند: /result ۲-۱`

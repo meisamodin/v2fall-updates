@@ -206,10 +206,10 @@ export async function goalsCmd(env, chat, arg, isAdm) {
   const fs = FS(env), k = 'goals:' + chat, cur = JSON.parse(await fs.get(k) || '[]')
   const on = !/(^|\s)(off|خاموش)(\s|$)/.test(arg), tm = TEAMS.find(x => x[3].test(arg)), lg = LEAGUES.find(l => l[2].test(arg)) || (/لیگ ?(برتر )?ایران|لیگ ?برتر$|خلیج ?فارس/.test(arg) ? ['irn.1', 'لیگ برتر ایران'] : null), all = /همه|all/i.test(arg)
   const label = x => x === 'L:big' ? 'همه‌ی بازی‌های مهم' : x.startsWith('L:') ? (LN[x.slice(2)] || x.slice(2)) : nm(x)
-  if (!arg.trim()) return call(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>پخش زنده‌ی بازی‌ها در گروه</b>\nشروع بازی، هر گل با گلزن و دقیقه، کارت قرمز، بین دو نیمه و پایان بازی — فقط متن، بدون کلیپ.\n\nادمین بنویسد:\n<code>/goals on پرسپولیس</code> — یک تیم\n<code>/goals on لیگ ایران</code> — همه‌ی بازی‌های یک لیگ\n<code>/goals on همه</code> — لیگ ایران، لیگ‌های بزرگ اروپا و جام‌ها\n<code>/goals off ...</code> — خاموش\n\nالان: ${cur.length ? cur.map(label).join('، ') : 'خاموش'}` })
+  if (!arg.trim()) return call(env, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>پخش زنده‌ی بازی‌ها در گروه</b>\nشروع بازی، هر گل با گلزن و دقیقه، کارت قرمز، بین دو نیمه و پایان بازی — فقط متن، بدون کلیپ.\n\nادمین بنویسد:\n<code>/goals on تراکتور</code> — یک تیم\n<code>/goals on لیگ ایران</code> — همه‌ی بازی‌های یک لیگ\n<code>/goals on همه</code> — لیگ ایران، لیگ‌های بزرگ اروپا و جام‌ها\n<code>/goals off ...</code> — خاموش\n\nالان: ${cur.length ? cur.map(label).join('، ') : 'خاموش'}` })
   if (!isAdm) return call(env, 'sendMessage', { chat_id: chat, text: 'این را ادمین گروه روشن می‌کند.' })
   const key = all ? 'L:big' : tm ? tm[1] : lg ? 'L:' + lg[0] : null
-  if (!key) return call(env, 'sendMessage', { chat_id: chat, text: 'تیم یا لیگ را نشناختم؛ مثلاً: /goals on پرسپولیس یا /goals on لیگ ایران یا /goals on همه' })
+  if (!key) return call(env, 'sendMessage', { chat_id: chat, text: 'تیم یا لیگ را نشناختم؛ مثلاً: /goals on استقلال یا /goals on لیگ ایران یا /goals on همه' })
   const l = on ? [...new Set([...cur, key])].slice(0, 8) : cur.filter(x => x !== key)
   await fs.put(k, JSON.stringify(l)); const allc = JSON.parse(await fs.get('goals:chats') || '[]'); await fs.put('goals:chats', JSON.stringify(l.length ? [...new Set([...allc, chat])] : allc.filter(x => x !== chat)))
   try { const g = JSON.parse(await env.CODES.get('gh:' + chat) || '{}'); g.foot = l.length > 0; await env.CODES.put('gh:' + chat, JSON.stringify(g)) } catch (e) {}
