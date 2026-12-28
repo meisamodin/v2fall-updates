@@ -126,6 +126,11 @@ const MW = fs.existsSync(path.join(FN, '_middleware.js')) ? path.join(FN, '_midd
 const pending = new Set()
 async function handle(request) {
   const u0 = new URL(request.url)
+  // Cloudflare's view of the caller (operator/ASN, country), passed on by the Pages middleware and signed with the bot
+  // token — the radar's «?me=1» and its reports need it (28 Dec)
+  { const x = request.headers.get('x-cf'), sig = request.headers.get('x-cf-sig')
+    if (x && sig && sig === crypto.createHash('sha256').update('v2fall-cf:' + (ENV.TELEGRAM_BOT_TOKEN || '') + ':' + x).digest('hex').slice(0, 32)) {
+      try { Object.defineProperty(request, 'cf', { value: JSON.parse(decodeURIComponent(x)), configurable: true }) } catch (e) {} } }
   if (u0.pathname === '/om' || u0.pathname === '/aw/om') return omHandle(request) // Open-Meteo shared cache for the app (om.mjs)
   if (u0.pathname === '/hz') { // health for the owner's workflow (bot-host «diag»): which AI services fail and why — no secrets
     if (request.headers.get('x-tick') !== tickKey) return new Response('no', { status: 403 })

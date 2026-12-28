@@ -39,6 +39,11 @@ export async function onRequest(ctx) {
     if (FWD.test(u.pathname)) {
       try {
         const h = new Headers(ctx.request.headers); h.set('x-cc', (ctx.request.cf && ctx.request.cf.country) || ''); h.delete('host')
+        // 28 Dec: the reporter's operator travels with the request (signed), so «?me=1» and the reports keep their ASN on
+        // the bot's server — without it every app was told «operator 0» and the radar went almost empty
+        try { const c = ctx.request.cf || {}, x = encodeURIComponent(JSON.stringify({ asn: c.asn || 0, country: c.country || '', asOrganization: String(c.asOrganization || '').slice(0, 80), colo: c.colo || '', region: c.region || '', city: c.city || '' }))
+          const sig = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('v2fall-cf:' + (env.TELEGRAM_BOT_TOKEN || '') + ':' + x)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
+          h.set('x-cf', x); h.set('x-cf-sig', sig) } catch (e) {}
         const r = await fetch(BOT + u.pathname + u.search, { method: ctx.request.method, headers: h, body: /GET|HEAD/.test(ctx.request.method) ? undefined : await ctx.request.arrayBuffer(), signal: AbortSignal.timeout(8000) })
         if (r.status < 500) return new Response(r.body, { status: r.status, headers: r.headers })
       } catch (e) {}
