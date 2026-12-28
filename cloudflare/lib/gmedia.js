@@ -7,9 +7,10 @@
 const KIND = [
   ['anime', /انیمه|انیمیشن ژاپنی|مانگا|anime|manga|ون ?پیس|ناروتو|اتک آن تایتان|دث ?نوت|دیمن ?اسلیر|جوجوتسو|بلیچ|دراگون ?بال/i],
   ['game', /\bگیم\b|بازی (?:کامپیوتری|ویدیویی|ویدئویی|موبایلی|آنلاین|پلی ?استیشن|ایکس ?باکس)|پلی ?استیشن|ps ?[45]|xbox|nintendo|نینتندو|steam|استیم|gta|جی ?تی ?ای|کالاف|call of duty|فیفا|fc ?2\d|ماینکرفت|minecraft|فورتنایت|pubg|پابجی|گیمر/i],
-  ['movie', /فیلم|سریال|سینما|اکران|کارگردان|بازیگر|imdb|آی ?ام ?دی ?بی|نتفلیکس|netflix|اسکار|فصل (?:\d|[۰-۹]|اول|دوم|سوم|جدید)|قسمت (?:\d|[۰-۹]|آخر|جدید)|marvel|مارول|دی ?سی|انیمیشن/i]
+  ['music', /آهنگ|ترانه|خواننده|آلبوم|موزیک|موسیقی|کنسرت|ترک (?:جدید|تازه)|تکخوانی|پادکست|spotify|اسپاتیفای|\bbts\b|بی ?تی ?اس|بلک ?پینک|blackpink|کی ?پاپ|k-?pop|رپر|رپ (?:فارسی|جدید)/i],
+  ['movie', /فیلم|سریال|کی ?دراما|k-?drama|دراما (?:کره|ترک)|سریال (?:کره ?ای|ترکی|ترک)|سینما|اکران|کارگردان|بازیگر|imdb|آی ?ام ?دی ?بی|نتفلیکس|netflix|اسکار|فصل (?:\d|[۰-۹]|اول|دوم|سوم|جدید)|قسمت (?:\d|[۰-۹]|آخر|جدید)|marvel|مارول|دی ?سی|انیمیشن/i]
 ]
-const STOP = new Set('درباره راجع به در مورد اطلاعات معرفی بگو بگید چیه چیست چطوره خوبه ببینم ارزش دیدن نقد خلاصه داستان امتیاز کی کیه ساخته ساخت منتشر میاد اومده میشه جدید بهترین فیلم فیلمی سریال سریالی انیمه انیمیشن بازی گیم فصل قسمت رو را از که یه یک این اون برام بهم لطفا لطفاً وی تو فال v2fall ربات هست است کدوم چند چندم و با'.split(' '))
+const STOP = new Set('آهنگ آهنگی ترانه خواننده آلبوم موزیک موسیقی کره ای کره‌ای ترکی ترک جدید تازه درباره راجع به در مورد اطلاعات معرفی بگو بگید چیه چیست چطوره خوبه ببینم ارزش دیدن نقد خلاصه داستان امتیاز کی کیه ساخته ساخت منتشر میاد اومده میشه جدید بهترین فیلم فیلمی سریال سریالی انیمه انیمیشن بازی گیم فصل قسمت رو را از که یه یک این اون برام بهم لطفا لطفاً وی تو فال v2fall ربات هست است کدوم چند چندم و با'.split(' '))
 async function jget(url, init, ms = 6000) { try { const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(ms), headers: { 'User-Agent': 'V2FallBot/1.0 (+https://v2fall.com)', Accept: 'application/json' } }, init || {})); return r.ok ? await r.json() : null } catch (e) { return null } }
 const clean = s => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 
@@ -57,6 +58,20 @@ async function game(env, title, q) {
   return j && j.results ? j.results.map(g => `${g.name} — released ${g.released || '?'}${g.tba ? ' (TBA)' : ''}, platforms ${(g.platforms || []).map(p => p.platform.name).join(', ')}, genres ${(g.genres || []).map(x => x.name).join(', ')}, ${g.metacritic ? 'Metacritic ' + g.metacritic + ', ' : ''}user rating ${g.rating}/5 (${g.ratings_count} votes)`).join('\n') : ''
 }
 
+// songs, singers and albums: iTunes search (free, no key) and Deezer (free, no key; the artist's fans and top tracks).
+// Lyrics are never quoted — only facts about the song.
+async function music(title, q) {
+  if (!title) return ''
+  const [it, dz] = await Promise.all([
+    jget('https://itunes.apple.com/search?media=music&limit=6&term=' + encodeURIComponent(title)),
+    jget('https://api.deezer.com/search/artist?limit=1&q=' + encodeURIComponent(title))])
+  const out = []
+  const R = it && it.results || []
+  if (R.length) out.push('SONGS / ALBUMS: ' + R.slice(0, 6).map(r => `«${r.trackName || r.collectionName}» by ${r.artistName} — album «${r.collectionName || ''}», ${String(r.releaseDate || '').slice(0, 10)}, ${r.primaryGenreName || ''}`).join('; '))
+  const a = dz && dz.data && dz.data[0]
+  if (a) { const top = await jget(`https://api.deezer.com/artist/${a.id}/top?limit=5`); out.push(`ARTIST ${a.name}: ${a.nb_fan ? a.nb_fan.toLocaleString('en') + ' fans on Deezer, ' : ''}${a.nb_album || '?'} albums${top && top.data ? ', most played: ' + top.data.map(t => '«' + t.title + '»').join(', ') : ''}`) }
+  return out.length ? out.join('\n') + '\nNever quote or reconstruct song lyrics (at most a few words of a title); talk about the song, the singer, the album and the release instead.' : ''
+}
 export async function mediaFor(q, env) {
   q = String(q || '').replace(/\u200c/g, ' ').slice(0, 200)
   const kind = (KIND.find(([, re]) => re.test(q)) || [])[0]; if (!kind) return ''
@@ -64,6 +79,7 @@ export async function mediaFor(q, env) {
   const parts = await Promise.all([
     kind === 'anime' || (kind === 'movie' && /انیمیشن/.test(q)) ? anime(title).catch(() => '') : '',
     kind === 'movie' ? movie(env, t.en || (/^[\x00-\x7f]+$/.test(t.q) ? t.q : ''), q).catch(() => '') : '',
+    kind === 'music' ? music(t.en || t.q, q).catch(() => '') : '',
     kind === 'game' ? game(env, t.en || (/^[\x00-\x7f]+$/.test(t.q) ? t.q : ''), q).catch(() => '') : ''
   ])
   const facts = parts.filter(Boolean).join('\n')
