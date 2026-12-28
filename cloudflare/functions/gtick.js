@@ -36,6 +36,7 @@ import { quakeCron, morningCron, wxAlertCron } from '../lib/gwxg.js'
 import { sportsCron } from '../lib/gsports.js'
 import { wrapCron } from '../lib/gwrap.js'
 import { preCardCron, wxCityCron } from '../lib/gnext10.js'
+import { dayPicCron } from '../lib/gcards.js'
 import { predGradeCron } from '../lib/gpredict.js'
 // the radar's channel posts every minute from the ticker too (before: only when reports came in), each with its own lock
 const RSIGN = '🆔 @v2fall\n⬇️ دانلود رایگان: v2fall.com\n📺 یوتیوب: youtube.com/@v2fall\n🤖 ربات: @v2fallbot'
@@ -97,6 +98,7 @@ export async function onRequestPost(ctx) {
     ctx.waitUntil(track(env, 'wrapCron', () => wrapCron(env)).catch(e => oops(env, 'wrapCron', e)))
     ctx.waitUntil(track(env, 'preCardCron', () => preCardCron(env)).catch(e => oops(env, 'preCardCron', e))) // round 38 (gnext10.js)
     ctx.waitUntil(track(env, 'wxCityCron', () => wxCityCron(env)).catch(e => oops(env, 'wxCityCron', e)))
+    ctx.waitUntil(track(env, 'dayPicCron', () => dayPicCron(env)).catch(e => oops(env, 'dayPicCron', e)))
     ctx.waitUntil(track(env, 'predGradeCron', () => predGradeCron(env)).catch(e => oops(env, 'predGradeCron', e)))
     ctx.waitUntil(track(env, 'morningCron', () => morningCron(env)).catch(e => oops(env, 'morningCron', e)))
     ctx.waitUntil(track(env, 'wxAlertCron', () => wxAlertCron(env)).catch(e => oops(env, 'wxAlertCron', e)))

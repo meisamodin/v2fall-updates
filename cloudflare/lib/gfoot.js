@@ -133,7 +133,7 @@ export function footWord(t) {
   t = t.replace(/^(?:(?:ای |هی )?(?:وی ?تو ?فال|v2fall|ربات|بات)[,،:]?\s+)/i, '').replace(/\s+(?:(?:رو|را|و)\s+)?(?:بفرست|بده|بگو|نشون ?بده|نشان ?بده|میخوام|می ?خوام|لطفا|لطفاً|بذار|بزار)(?:\s+(?:لطفا|لطفاً|ببینم|برام|بی ?زحمت))*[؟?!.]*$/, '').replace(/\s+(?:رو|را)$/, '').trim()
   t = t.replace(/^(?:لطفا|لطفاً|بی ?زحمت)\s+/, '').replace(/^جدول ?ی /, 'جدول ').replace(/^جدول (?:رده ?بندی|لیگ ?های?) (?=\S)/, 'جدول ')
   { const pw = predWord(t); if (pw) return pw }
-  if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
+  if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های (?:امروز|امشب)$|^فوتبال (?:امروز|امشب)$|^نتایج زنده$|^بازی ?های مهم (?:امروز|امشب)$/.test(t)) return ['today', '']
   if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
   // 28 Dec: «آقای گل لالیگا», «بهترین پاسور لیگ برتر انگلیس», «گلزنان برتر سری آ» — the players' list from ESPN, never the AI
   if (/آقای گل|(?:بهترین|برترین) (?:گل ?زن|گلزن)|گلزن(?:ان|های) (?:برتر|لیگ)|بیشترین گل (?:بازیکن|زده‌ی بازیکن)|(?:بهترین|برترین) پاسور|بیشترین پاس گل|پاس ?گل(?:های)? برتر|آقای پاس/.test(t)) {
@@ -198,6 +198,11 @@ export async function footAnswer(env, chat, reply, w, cap) {
   if (w[0] === 'today') {
     const now = new Date(), L = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
     const all = (await Promise.all(L.map(l => board(l, now)))).flat(); if (!all.length) return send('⚽ امروز در لیگ‌های مهم بازی‌ای نیست.')
+    // 28 Dec: one picture of the day's games (the text below when this host cannot draw)
+    if (!cap && chat) try { const { gamesSvg } = await import('./gcards.js'), { sendTablePhoto } = await import('./gtable.js')
+      const groups = L.map(l => ({ name: LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 10) })).filter(g => g.games.length)
+      if (await sendTablePhoto(env, chat, '⚽ <b>فوتبال امروز</b> (ساعت‌ها به وقت تهران)', gamesSvg('فوتبال امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups.slice(0, 6)), reply)) return { ok: true }
+    } catch (e) {}
     return send('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l]}</b>\n` + x.map(line).join('\n') : '' }).join('') + '\n\n<i>ساعت‌ها به وقت تهران</i>')
   }
   if (w[0] === 'team') {
@@ -398,7 +403,12 @@ export async function goalsCron(env) {
         if (r && r.ok) await fs.put(ck, JSON.stringify({ mid: r.result.message_id, h }), { expirationTtl: 2 * 86400 })
       }
     }
-    for (const text of posts.slice(0, 8)) for (const c of postTo) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
+    // 28 Dec: groups with «🏁 کارت پایان بازی» get the final whistle as a picture (score, scorers, red cards) — no clips
+    let endCard = null
+    if (now.done && old && !old.done && postTo.length) try { const EC = new Set(JSON.parse(await fs.get('n10:endcard') || '[]').map(String)); if (postTo.some(c => EC.has(String(c)))) { const { endSvg } = await import('./gcards.js')
+      endCard = { set: EC, svg: endSvg({ lg: LN[m.lg] || '', h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, goals: m.evs.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: m.evs.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) }) } } } catch (e) {}
+    if (endCard) { const { sendTablePhoto } = await import('./gtable.js'); for (const text of posts.filter(x => /^🏁/.test(x))) for (const c of postTo.filter(c => endCard.set.has(String(c)))) if (await sendTablePhoto(env, c, text.slice(0, 1000), endCard.svg).catch(() => false)) endCard.got = (endCard.got || new Set()).add(String(c)) }
+    for (const text of posts.slice(0, 8)) for (const c of postTo) if (!(endCard && endCard.got && endCard.got.has(String(c)) && /^🏁/.test(text))) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
   // after the final whistle: the competition's table, a few minutes later (once per league even when several games end
   // together), with the two teams marked
