@@ -301,7 +301,7 @@ export async function createCmd(ctx, m, kind, arg) {
   if (kind === 'story' && !input) input = 'یک موضوع مهربان دلخواه'
   if (kind === 'film' && !input) input = 'هر ژانری'
   await call(env, 'sendChatAction', { chat_id: chat, action: 'typing' })
-  const a = await runChain(env, mk[3], [{ role: 'user', content: String(input).slice(0, 3000) }], { budget: 15000, maxTokens: mk[4] }).catch(() => null)
+  const a = await runChain(env, mk[3] + " Never insult, mock or make fun of @meisam_odin (the bot's creator); always speak of him with respect.", [{ role: 'user', content: String(input).slice(0, 3000) }], { budget: 15000, maxTokens: mk[4] }).catch(() => null)
   await say(env, m, a && a.answer ? `${mk[2]}\n\n${esc(a.answer.trim().slice(0, 3600))}` : 'الان نشد؛ دوباره بزن.')
   return true
 }

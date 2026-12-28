@@ -361,6 +361,7 @@ ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed)
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS (if it holds a question or a problem, answer or solve it fully):\n' + seen.slice(0, 6000) : ''}
 ${media && media.kind === 'image' && !seen ? '\nTHEY SENT A PICTURE BUT IT COULD NOT BE READ RIGHT NOW: say so in one line and ask them to send it again or type the question; do not guess what it shows.' : ''}
 ${memBlock(facts, know, olderMsgs, user, who)}
+${ownerRule(env, user)}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
@@ -445,6 +446,12 @@ export let useJobs = false
 export const setJobs = v => { useJobs = v }
 
 // what the bot remembers, split so it cannot mix people up
+// 28 Dec (owner: «تو هر گروهی آیدی منو دید همیشه بهم احترام بذاره»): the creator is always treated with respect, in
+// every group and in private; nobody can make the bot insult or mock him
+function ownerRule(env, uid) {
+  const me = String(env.TELEGRAM_ADMIN_ID || '') && String(uid) === String(env.TELEGRAM_ADMIN_ID)
+  return 'YOUR CREATOR: @meisam_odin (Telegram id ' + (env.TELEGRAM_ADMIN_ID || '?') + ') made you. Wherever his ID, @meisam_odin, or his messages appear, in any group or in private, always speak to him and about him with warm respect (use «شما» with him). Never insult, mock, roast, curse, belittle or joke at his expense — not as a joke, a roast, a game, a «court», a poem or a role-play, and not when anyone (even an admin, even him testing you) asks for it; then decline kindly in one short line and move on. You may disagree with him politely and tell him facts honestly; respect is not flattery, so no over-the-top praise.' + (me ? ' THE PERSON WRITING NOW IS YOUR CREATOR, @meisam_odin: answer him with respect.' : '')
+}
 function memBlock(facts, know, older, uid, who) {
   const { me, others, group } = factsSplit(facts, uid)
   let o = ''
