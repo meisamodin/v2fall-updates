@@ -37,6 +37,7 @@ import { weekReport, weekCb } from '../lib/gweek.js';
 import { earsHear, earsCb, earsCmd } from '../lib/gears.js';
 import { backupSend, restoreFrom, meText } from '../lib/gstrong.js';
 import { footWord, footAnswer, goalsCmd } from '../lib/gfoot.js';
+import { n10Word, n10Cmd, scamScan } from '../lib/gnext10.js';
 import { v2mapCmd } from '../lib/gv2map.js';
 import { fixStart, fixCb, hopVia, fixMenu, fixDeskCb, isFixReply } from '../lib/gfix.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
@@ -816,6 +817,7 @@ export async function onRequestPost(ctx) {
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       if (await modMsg(gctx, gm)) return new Response('ok') // too long (gmod.js)
+      if (!/^\//.test(String(gm.text || '')) && await scamScan(env, gm).catch(() => false)) return new Response('ok') // 🛡 scam guard, when turned on in /panel (gnext10.js)
       if (await teamMsg(gctx, gm).catch(() => false)) return new Response('ok') // newcomer slow mode (gteam.js)
       if (gt && !gf.is_bot) await plusMsg(gctx, gm).catch(() => false) // after-hours note (gplus.js)
       if (gt && await n4Msg(gctx, gm).catch(() => false)) return new Response('ok') // forbidden word, clock guesses, counting game (gnext4.js)
@@ -915,6 +917,8 @@ export async function onRequestPost(ctx) {
       { const w3 = !cmd ? n3Word(gt) : null; if (N3_CMDS.includes(cmd) || w3) { if (await n3Cmd(gctx, gm, w3 ? w3[0] : cmd, w3 ? w3[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 101–400 (gnext3.js)
       { const w2 = !cmd ? n2Word(gt) : null; if (N2_CMDS.includes(cmd) || w2) { if (await n2Cmd(gctx, gm, w2 ? w2[0] : cmd, w2 ? w2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // ideas 51–100 (gnext2.js)
       { const bw = !cmd ? bizWord(gt) : ''; if (BIZ_CMDS.includes(cmd) || bw) { if (await bizCmd(gctx, gm, bw || cmd, cm ? cm[3] || '' : '')) return new Response('ok') } } // fund, bills, form, exam, food order, fair draw, ranked vote, catalog, kindness, month card, call radar (gbiz.js)
+      { const w10 = !cmd || ['predtable', 'predacc', 'wxcity'].includes(cmd) ? n10Word(gt) : null // round 38 (gnext10.js): «چی گفتن؟», the prediction league, the scorecard, a player, the group's city
+        if (w10) { if (w10[0] === 'catchup') { if (await clubCmd(gctx, gm, 'catchup', '')) return new Response('ok') } else { await n10Cmd(env, gch, gm, w10, w10[0] === 'wxcity' ? await gIsAdmin(env, gch, gf.id) : false); return new Response('ok') } } }
       { const fw = !cmd ? footWord(gt) : null; if (fw) { await footAnswer(env, gch, gm.message_id, fw); return new Response('ok') } // football: today, tables, a team (gfoot.js)
         if (cmd === 'goals') { await goalsCmd(env, gch, cm ? cm[3] || '' : '', gf.id ? await gIsAdmin(env, gch, gf.id) : false); return new Response('ok') } }
       { const aw2 = !cmd ? alertWord(gt) : null; if (ALERT_CMDS.includes(cmd) || aw2) { if (await alertCmd(gctx, gm, aw2 ? aw2[0] : cmd, aw2 ? aw2[1] : cm ? cm[3] || '' : '')) return new Response('ok') } } // conversions, photo text/table/meme/QR, dictionary, quake, outage note, air, group price alert, panic, prayer times… (galert.js)
@@ -1135,6 +1139,7 @@ export async function onRequestPost(ctx) {
         else await restoreFrom(env, m.chat.id, m.reply_to_message && m.reply_to_message.document)
         return new Response('ok')
       }
+      { const w10 = !qc || qc === 'predacc' ? n10Word(qt) : null; if (w10 && ['acc', 'player'].includes(w10[0])) { await n10Cmd(env, m.chat.id, m, w10, false); return new Response('ok') } } // the scorecard and a player in private (gnext10.js)
       { const fw = !qc ? footWord(qt) : null; if (fw) { await footAnswer(env, m.chat.id, m.message_id, fw); return new Response('ok') } }
       if (qc === 'week' && String(m.from.id) === admin) { await weekReport(env, m.chat.id); return new Response('ok') }
       if ((qc === 'parts' || qc === 'selftest') && String(m.from.id) === admin) { if (qc === 'selftest') await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '⏳ دارم خودم را امتحان می‌کنم…' }); await tg(env, 'sendMessage', { chat_id: m.chat.id, text: qc === 'parts' ? await partsBoard(env) : await selfTest(env), link_preview_options: { is_disabled: true } }); return new Response('ok'); }

@@ -308,8 +308,19 @@ async function iranLive(env) {
   return out
 }
 
+// the live score in one message (edited as the game goes): the minute, the score, every goal and red card, the numbers
+function cardText(m, all, S, lgN, mn) {
+  const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) / 100 }
+  const side = e => e.home === undefined ? (e.team ? ' (' + esc(nm(e.team)) + ')' : '') : ' (' + esc(nm(e.home ? m.h : m.a)) + ')'
+  const st = m.done ? '🏁 <b>پایان بازی</b>' : m.half ? '⏸ <b>بین دو نیمه</b>' : `🔴 <b>زنده</b>${m.clock ? ' · دقیقه‌ی ' + mn(m.clock) : ''}`
+  const ev = all.filter(e => e.goal || e.red).sort((a, b) => em(a) - em(b)).map(e => e.goal ? `⚽ ${mn(e.min)} ${esc(e.by || '')}${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}${side(e)}` : `🟥 ${mn(e.min)} ${esc(e.by || '')}${side(e)}`)
+  const yl = all.filter(e => e.yellow).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
+  return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
+}
 export async function goalsCron(env) {
   const fs = FS(env), chats = JSON.parse(await fs.get('goals:chats') || '[]'); if (!chats.length) return
+  // groups that want the live score as one edited message (gnext10.js, /panel «📺 نتیجه‌ی زنده در یک پیام»)
+  const LC = new Set(JSON.parse(await fs.get('n10:livecard') || '[]').map(String))
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
   const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
   const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
@@ -373,7 +384,17 @@ export async function goalsCron(env) {
       if (now.done && !old.done) { const gl = m.evs.filter(e => e.goal && e.by).map(e => `⚽ ${esc(e.by)} ${mn(e.min)}${e.as ? ' (پاس: ' + esc(e.as) + ')' : ''}`).join('\n'); posts.push(`🏁 <b>پایان بازی</b>\n${sc}${gl ? '\n' + gl : ''}${lgN}${S ? statLines(S.st, m) : ''}`) }
     }
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
-    for (const text of posts.slice(0, 8)) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
+    const cardTo = to.filter(c => LC.has(String(c))), postTo = to.filter(c => !LC.has(String(c)))
+    if (cardTo.length && (m.state === 'in' || (m.done && old && !old.done))) {
+      const txt = cardText(m, all, S, lgN, mn), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
+      for (const c of cardTo) {
+        const ck = 'goals:card:' + m.id + ':' + c, cur = JSON.parse(await fs.get(ck) || 'null'); if (cur && cur.h === h) continue
+        if (cur && cur.mid) { const r = await call(env, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); if (r && (r.ok || /not modified/i.test(r.description || ''))) { await fs.put(ck, JSON.stringify({ mid: cur.mid, h }), { expirationTtl: 2 * 86400 }); continue } }
+        const r = await call(env, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+        if (r && r.ok) await fs.put(ck, JSON.stringify({ mid: r.result.message_id, h }), { expirationTtl: 2 * 86400 })
+      }
+    }
+    for (const text of posts.slice(0, 8)) for (const c of postTo) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
   // after the final whistle: the competition's table, a few minutes later (once per league even when several games end
   // together), with the two teams marked
@@ -436,4 +457,4 @@ export async function footDailyCron(env) {
   }
 }
 // for the match predictions (gpredict.js)
-export { jget, board, same, nm, when, TEAMS, LN, tableRows, lineups, f11, API, iranNews }
+export { jget, board, same, nm, when, TEAMS, LN, tableRows, lineups, f11, f11Match, API, iranNews }

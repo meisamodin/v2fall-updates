@@ -52,6 +52,7 @@ export async function selfTestCron(env) {
   const fs = FS(env), t = new Date(Date.now() + 3.5 * 3600e3), day = t.toISOString().slice(0, 10)
   if (t.getUTCHours() !== 7 || t.getUTCMinutes() < 40 || (await fs.get('self:test:day')) === day) return
   await fs.put('self:test:day', day, { expirationTtl: 3 * 86400 })
-  const text = await selfTest(env), admin = env.TELEGRAM_ADMIN_ID
+  let text = await selfTest(env); const admin = env.TELEGRAM_ADMIN_ID
+  try { const { aiDayText } = await import('./llm.js'); const a = aiDayText(); if (a.split('\n').length > 1) text += '\n\n' + a } catch (e) {} // the AI's day (round 38)
   if (admin) await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: admin, text, disable_web_page_preview: true }) }).catch(() => {})
 }

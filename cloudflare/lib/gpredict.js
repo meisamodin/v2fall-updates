@@ -150,10 +150,10 @@ ${bar(530, 'برد ' + P.hn, P.m.ph, '#22c55e')}${bar(620, 'مساوی', P.m.pd,
 const say = (x, hn, an) => x[0] === x[1] ? `مساوی ${fa(x[0])}–${fa(x[1])}` : `${fa(Math.max(x[0], x[1]))}–${fa(Math.min(x[0], x[1]))} به سود ${x[0] > x[1] ? hn : an}`
 const FAR = { w: 'ب', d: 'م', l: 'ش' }
 const fLine = f => (f && f.length ? f.slice(-5).map(r => FAR[r]).join(' ') : '—')
-export async function predAnswer(env, chat, reply, w, cap) {
+export async function predAnswer(env, chat, reply, w, cap, built) {
   const send = cap || (text => fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } }) }).catch(() => null))
   const qa = w[1], qb = w[2] || ''
-  const P = await build(qa, qb).catch(e => ({ err: String(e && e.message || e) }))
+  const P = built || await build(qa, qb).catch(e => ({ err: String(e && e.message || e) }))
   if (!P || P.err) return send(P && P.msg ? P.msg : 'برای این بازی آمار کافی پیدا نکردم که پیش‌بینی درستی بدهم. نام دو تیم را کامل بنویس، مثلاً: «پیش‌بینی استقلال و سپاهان»')
   // two or three sentences from the AI about these numbers only (cached per match for half an hour)
   const key = 'pr:' + [P.hn, P.an, P.whenTxt].join('|').slice(0, 200)
@@ -167,6 +167,7 @@ export async function predAnswer(env, chat, reply, w, cap) {
     if (note) { const cut = note.lastIndexOf('.'), cut2 = Math.max(cut, note.lastIndexOf('؛')); if (cut2 > 80 && cut2 < note.length - 1) note = note.slice(0, cut2 + 1) }
     if (note) try { await env.CODES.put(key, note, { expirationTtl: 1800 }) } catch (e) {}
   }
+  await predRecord(env, P).catch(() => {})
   const pc = x => fa(Math.round(x * 100)) + '٪'
   const text = `🔮 <b>پیش‌بینی آماری: ${esc(P.hn)} – ${esc(P.an)}</b>\n🗓 ${esc(P.whenTxt)}\n\n`
     + `📊 برد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n`
@@ -179,7 +180,7 @@ export async function predAnswer(env, chat, reply, w, cap) {
   return send(text)
 }
 
-async function build(qa, qb) {
+export async function build(qa, qb) {
   const ta = TEAMS.find(x => x[3].test(qa)), tb = qb ? TEAMS.find(x => x[3].test(qb)) : null
   const iran = (!ta || ta[2] === 'irn.1') && (!qb || !tb || tb[2] === 'irn.1')
   if (iran) {
@@ -206,7 +207,7 @@ async function build(qa, qb) {
     const desc = (r, p) => `rank ${rk(r)}/${T.overall.length}, ${r.pts} pts, ${r.gp} games W${r.w} D${r.d} L${r.l}, goals ${r.gf}:${r.ga}; at home ${p.hgp} games ${p.hgf}:${p.hga}; away ${p.agp} games ${p.agf}:${p.aga}; last five ${(p.form || []).join('') || 'unknown'}`
     const last = (p, n) => (p ? p.games.filter(g => g.done).slice(-4).map(g => `${g.h} ${g.hs}-${g.as} ${g.a}`).join('; ') : '')
     let news = ''; try { news = (await iranNews()).split('\n').filter(l => [home.name, away.name].some(n => l.includes(n))).slice(0, 4).join('\n') } catch (e) {}
-    return { m, hn: home.name, an: away.name, hf: H.form, af: Aw.form, lg: 'لیگ برتر ایران', derby,
+    return { m, hn: home.name, an: away.name, hf: H.form, af: Aw.form, lg: 'لیگ برتر ایران', derby, rec: fx ? { src: 'iran', k: 'f11:' + home.name + '|' + away.name + '|' + fx.date, href: home.href, t: jt(fx.date, fx.clock) } : null,
       whenTxt: fx ? `${jd(fx.date)}${fx.clock && !/FT/.test(fx.clock) ? '، ساعت ' + fa(fx.clock) : ''} · میزبان ${home.name}` : 'این دو تیم در برنامه‌ی بازی‌های پیش رو نیستند · با فرض زمین بی‌طرف',
       venueTxt: fx ? `${home.name} at home, ${fx.date}` : 'not on the fixture list; neutral ground assumed',
       hs: desc(home, H) + (last(home === A ? pa : pb) ? '; recent: ' + last(home === A ? pa : pb) : ''), as: desc(away, Aw) + (last(away === A ? pa : pb) ? '; recent: ' + last(away === A ? pa : pb) : ''),
@@ -234,7 +235,70 @@ async function build(qa, qb) {
   let lu = ''
   if (fx && new Date(fx.t) - now < 90 * 60e3) { const L = await lineups(fx.lg, fx.id).catch(() => null); if (L) lu = L.map(x => nm(x.team) + (x.form ? ' ' + x.form : '')).join(' · ') }
   const d = (P, F) => `${P.r && P.r.rank ? 'rank ' + P.r.rank + ', ' + P.r.pts + ' pts, ' : ''}${P.gp} games, goals ${P.gf}:${P.ga}; last results ${F.slice(-5).map(x => (x.home ? 'vs ' : 'at ') + x.op + ' ' + x.gf + '-' + x.ga).join('; ')}`
-  return { m, hn, an, hf: H.form, af: Aw.form, lg: LN[fx ? fx.lg : lg] || '', lu, derby,
+  return { m, hn, an, hf: H.form, af: Aw.form, lg: LN[fx ? fx.lg : lg] || '', lu, derby, rec: fx ? { src: 'espn', k: 'e:' + fx.id, id: fx.id, lgc: fx.lg, t: +new Date(fx.t), h: fx.h, a: fx.a } : null,
     whenTxt: fx ? `${when(fx.t)} · میزبان ${hn}` : 'این دو تیم در برنامه‌ی سه هفته‌ی آینده نیستند · با فرض زمین بی‌طرف', venueTxt: fx ? `${hn} at home` : 'neutral ground assumed',
     hs: d(H, homeIsA ? fA : fB), as: d(Aw, homeIsA ? fB : fA), extra: (derby ? 'This is a big derby (usually tight).\n' : '') + (lu ? 'Line-ups are out: ' + lu : '') }
+}
+
+// ---- the scorecard (owner, 28 Dec: «make them all»): every prediction of a scheduled game is kept and checked
+// against the final score after the game; «دقت پیش‌بینی» shows how often the bot was right ----
+// the site's Jalali «05/10/08» + «15:30» (Tehran) → a time
+function j2g(jy, jm, jd) { jy += 1595; let days = -355668 + 365 * jy + ~~(jy / 33) * 8 + ~~(((jy % 33) + 3) / 4) + jd + (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186); let gy = 400 * ~~(days / 146097); days %= 146097; if (days > 36524) { gy += 100 * ~~(--days / 36524); days %= 36524; if (days >= 365) days++ } gy += 4 * ~~(days / 1461); days %= 1461; if (days > 365) { gy += ~~((days - 1) / 365); days = (days - 1) % 365 } let gd = days + 1; const sal = [0, 31, (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; let gm; for (gm = 0; gm < 13 && gd > sal[gm]; gm++) gd -= sal[gm]; return [gy, gm, gd] }
+function jt(date, clock) { const m = /(\d{1,2})\/(\d{1,2})\/(\d{1,2})$/.exec(String(date || '')); if (!m) return 0; const [y, mo, d] = j2g(1400 + +m[1], +m[2], +m[3]); const c = /(\d{1,2}):(\d{2})/.exec(String(clock || '')) || [0, 18, 0]; return Date.UTC(y, mo - 1, d, +c[1], +c[2]) - 3.5 * 36e5 }
+const outc = (x, y) => x > y ? 'h' : x < y ? 'a' : 'd'
+async function predRecord(env, P) {
+  if (!P.rec || !P.rec.t || !env.CODES) return
+  const L = JSON.parse(await env.CODES.get('prl:pend') || '[]'); if (L.some(x => x.k === P.rec.k)) return
+  const pick = P.m.ph >= P.m.pd && P.m.ph >= P.m.pa ? 'h' : P.m.pa >= P.m.pd ? 'a' : 'd'
+  L.push({ ...P.rec, hn: P.hn, an: P.an, lg: P.lg, ph: +P.m.ph.toFixed(3), pd: +P.m.pd.toFixed(3), pa: +P.m.pa.toFixed(3), top: P.m.top[0].slice(0, 2), pick, at: Date.now() })
+  await env.CODES.put('prl:pend', JSON.stringify(L.slice(-200)), { expirationTtl: 60 * 86400 })
+}
+// every 30 minutes: the games that ended (kick-off + 2½ hours) get their score and go to the record
+export async function predGradeCron(env) {
+  if (!env.CODES) return
+  const last = +(await env.CODES.get('prl:at') || 0); if (Date.now() - last < 30 * 6e4) return
+  await env.CODES.put('prl:at', String(Date.now()), { expirationTtl: 86400 })
+  const L = JSON.parse(await env.CODES.get('prl:pend') || '[]'); if (!L.length) return
+  const D = JSON.parse(await env.CODES.get('prl:done') || '[]'), keep = []
+  for (const r of L) {
+    if (Date.now() < r.t + 150 * 6e4) { keep.push(r); continue }
+    if (Date.now() > r.t + 5 * 864e5) continue // never found: dropped
+    let res = null
+    try {
+      if (r.src === 'espn') { const B = await board(r.lgc, new Date(r.t - 864e5), new Date(r.t + 864e5)); const g = B.find(x => String(x.id) === String(r.id)); if (g && g.done && g.hs != null) res = [+g.hs, +g.as] }
+      else { const p = await iranTeam(r.href); const g = p && p.games.find(x => x.done && x.h === r.hn && x.a === r.an && Math.abs(jt(x.date, '12:00') - r.t) < 2 * 864e5); if (g) res = [g.hs, g.as] }
+    } catch (e) {}
+    if (!res) { keep.push(r); continue }
+    const o = outc(res[0], res[1])
+    D.push({ hn: r.hn, an: r.an, lg: r.lg, t: r.t, pick: r.pick, top: r.top, res, ok: r.pick === o, exact: r.top[0] === res[0] && r.top[1] === res[1], p: o === 'h' ? r.ph : o === 'd' ? r.pd : r.pa })
+  }
+  await env.CODES.put('prl:pend', JSON.stringify(keep), { expirationTtl: 60 * 86400 })
+  await env.CODES.put('prl:done', JSON.stringify(D.slice(-500)), { expirationTtl: 400 * 86400 })
+}
+export function accWord(t) { return /^(?:\/predacc|دقت (?:پیش ?بینی|پیشبینی)(?: ?های)?(?: ربات| بات| تو| شما)?|پیش ?بینی ?(?:‌?های)? (?:ربات|بات) چقدر درست (?:بوده|بود|است|هست)|کارنامه ?ی? پیش ?بینی)[؟?!.]*$/.test(String(t || '').replace(/\u200c/g, ' ').replace(/@\w+/g, '').trim()) }
+export async function accText(env) {
+  const D = JSON.parse(await env.CODES.get('prl:done') || '[]'), pend = JSON.parse(await env.CODES.get('prl:pend') || '[]')
+  if (!D.length) return `📒 <b>کارنامه‌ی پیش‌بینی ربات</b>
+
+هنوز بازی‌ای تمام نشده که پیش‌بینی‌اش را بسنجم${pend.length ? ` (${fa(pend.length)} پیش‌بینی منتظر نتیجه است)` : ''}. هر پیش‌بینی بازیِ در برنامه، بعد از سوت پایان با نتیجه‌ی واقعی مقایسه می‌شود.`
+  const part = X => { const n = X.length, ok = X.filter(x => x.ok).length, ex = X.filter(x => x.exact).length, p = X.reduce((s, x) => s + x.p, 0) / n; return { n, ok, ex, p } }
+  const all = part(D), M = D.filter(x => x.t > Date.now() - 30 * 864e5), mo = M.length ? part(M) : null
+  const pc = (a, b) => fa(Math.round(100 * a / Math.max(1, b))) + '٪'
+  const line = x => `${x.ok ? (x.exact ? '🎯' : '✅') : '❌'} ${esc(x.hn)} ${fa(x.res[0])}–${fa(x.res[1])} ${esc(x.an)} <i>(پیش‌بینی: ${x.pick === 'd' ? 'مساوی' : 'برد ' + esc(x.pick === 'h' ? x.hn : x.an)} · محتمل‌ترین نتیجه ${fa(x.top[0])}–${fa(x.top[1])})</i>`
+  return `📒 <b>کارنامه‌ی پیش‌بینی ربات</b>
+
+` + (mo ? `<b>۳۰ روز گذشته</b> (${fa(mo.n)} بازی)
+✅ برنده یا مساوی درست: <b>${pc(mo.ok, mo.n)}</b>
+🎯 نتیجه‌ی دقیق: <b>${pc(mo.ex, mo.n)}</b>
+📈 احتمالی که به نتیجه‌ی واقعی داده بود: به‌طور میانگین ${pc(mo.p, 1)}
+
+` : '')
+    + `<b>از اول</b> (${fa(all.n)} بازی): درست ${pc(all.ok, all.n)} · دقیق ${pc(all.ex, all.n)}
+
+<b>آخرین‌ها</b>
+` + D.slice(-6).reverse().map(line).join('\n')
+    + `
+
+<i>برای مقایسه: حدس تصادفی بین برد، مساوی و باخت حدود ۳۳٪ درست درمی‌آید.</i>${pend.length ? `
+⏳ ${fa(pend.length)} پیش‌بینی منتظر نتیجه` : ''}`
 }

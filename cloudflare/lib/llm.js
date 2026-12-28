@@ -187,7 +187,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
   await stateLoad()
-  const c0 = JSON.stringify([...COOL]), done = r => { if (r && r.answer) aiHealth(env, true, role); const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
+  const c0 = JSON.stringify([...COOL]), done = r => { if (r && r.answer) aiHealth(env, true, role, r.by); const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
   const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
@@ -238,7 +238,23 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
 // 28 Dec (owner): hear about it when the AI keeps failing — of the last 40 asks, 20 or more got no answer from any
 // model → one message to the owner (at most every 3 hours) with the models' last errors
 const AIH = { r: [], t: 0 }
-export function aiHealth(env, ok, role) {
+// the AI's day, for the owner's morning report (gself.js): questions, answered, which models answered, background jobs
+const AID = { d: '', q: 0, ok: 0, bq: 0, bok: 0, by: {}, prev: null }
+const tday = () => new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10)
+function aiCount(ok, role, by) {
+  const d = tday(); if (AID.d !== d) { if (AID.d) AID.prev = { d: AID.d, q: AID.q, ok: AID.ok, bq: AID.bq, bok: AID.bok, by: AID.by }; Object.assign(AID, { d, q: 0, ok: 0, bq: 0, bok: 0, by: {} }) }
+  if (role === 'bg' || role === 'feed') { AID.bq++; if (ok) AID.bok++ } else { AID.q++; if (ok) AID.ok++ }
+  if (ok && by) AID.by[by] = (AID.by[by] || 0) + 1
+}
+export function aiDayText() {
+  const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), pc = (a, b) => b ? fa(Math.round(100 * a / b)) + '٪' : '—'
+  const one = (X, t) => { if (!X || !(X.q + X.bq)) return ''; const top = Object.entries(X.by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, n]) => `${m.replace(/#\d+$/, '')} ${fa(n)}`).join('، ')
+    return `${t}: ${fa(X.q)} سؤال، جواب ${pc(X.ok, X.q)} · کارهای پس‌زمینه ${fa(X.bq)}، موفق ${pc(X.bok, X.bq)}${top ? '\n   بیشترین جواب: ' + top : ''}` }
+  const cold = [...COOL].filter(([, t]) => t > Date.now()).length
+  return ['🤖 هوش مصنوعی', one(AID.prev, '   دیروز'), one(AID, '   امروز تا الان'), cold ? `   ${fa(cold)} مدل الان در استراحت (سهمیه یا خطا)` : ''].filter(Boolean).join('\n')
+}
+export function aiHealth(env, ok, role, by) {
+  aiCount(ok, role, by)
   if (role === 'bg' || role === 'feed') return // background jobs with a short wait (fact checks, repeats, notes) are not people's questions
   AIH.r.push(ok ? 1 : 0); if (AIH.r.length > 40) AIH.r.shift()
   const bad = AIH.r.filter(x => !x).length

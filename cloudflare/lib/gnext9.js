@@ -51,8 +51,9 @@ export async function predEnd(env, chat, text) {
   const wk = 'predw:' + chat + ':' + Math.floor(Date.now() / (7 * 864e5)); let w = {}; try { w = JSON.parse(await env.CODES.get(wk) || '{}') } catch (e) {}
   for (const [n, p, uid] of rows) if (p) w[uid] = { n, p: ((w[uid] || {}).p || 0) + p }
   await env.CODES.put(wk, JSON.stringify(w), { expirationTtl: 9 * 86400 }); await env.CODES.delete(pk(chat))
+  try { const { seasonAdd } = await import('./gnext10.js'); await seasonAdd(env, chat, rows) } catch (e) {} // the season table («جدول پیش‌بینی»)
   const top = Object.values(w).sort((a, b) => b.p - a.p).slice(0, 5)
-  return `🏁 نتیجه: ${g.a} ${FA(s[0])} – ${FA(s[1])} ${g.b}\n\n` + (rows.some(r => r[1]) ? rows.filter(r => r[1]).slice(0, 15).map(([n, p]) => `${p === 3 ? '🎯' : '✅'} ${n}: ${FA(p)} امتیاز`).join('\n') : 'کسی درست حدس نزد 😅') + `\n\n(نتیجهٔ دقیق ۳ امتیاز، برنده یا مساوی درست ۱ امتیاز)` + (top.length ? `\n\n🏆 جدول این هفته:\n` + top.map((x, i) => `${['🥇', '🥈', '🥉'][i] || FA(i + 1) + '.'} ${x.n} — ${FA(x.p)}`).join('\n') : '')
+  return `🏁 نتیجه: ${g.a} ${FA(s[0])} – ${FA(s[1])} ${g.b}\n\n` + (rows.some(r => r[1]) ? rows.filter(r => r[1]).slice(0, 15).map(([n, p]) => `${p === 3 ? '🎯' : '✅'} ${n}: ${FA(p)} امتیاز`).join('\n') : 'کسی درست حدس نزد 😅') + `\n\n(نتیجهٔ دقیق ۳ امتیاز، برنده یا مساوی درست ۱ امتیاز · جدول فصل: «جدول پیش‌بینی»)` + (top.length ? `\n\n🏆 جدول این هفته:\n` + top.map((x, i) => `${['🥇', '🥈', '🥉'][i] || FA(i + 1) + '.'} ${x.n} — ${FA(x.p)}`).join('\n') : '')
 }
 
 // ---- a config link in private: a plain check of what is in it (nothing is stored or tested)
