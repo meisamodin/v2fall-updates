@@ -13,7 +13,7 @@ export async function hushDo(env, tg, w, here, title) {
   if (!id) return 'بنویس کدام گروه: «/hush -100…» یا «/hush @group»، یا همین دستور را داخل خود گروه بزن.'
   if (/^@?[A-Za-z]\w{4,}$/.test(id) || /^-?\d+$/.test(id)) {
     const r = await tg(env, 'getChat', { chat_id: /^-?\d+$/.test(id) ? id : '@' + id.replace(/^@/, '') }).catch(() => null)
-    if (r && r.ok) { id = String(r.result.id); name = r.result.title || name } else if (!/^-\d+$/.test(id)) return 'این گروه پیدا نشد؛ آیدی عددی‌اش را بفرست (مثل -100…).'
+    if (r && r.ok && r.result) { id = String(r.result.id); name = r.result.title || name } else if (!/^-\d+$/.test(id)) return 'این گروه پیدا نشد؛ آیدی عددی‌اش را بفرست (مثل -100…).'
   } else return 'آیدی گروه درست نیست.'
   if (w.op === 'unhush') { if (!L[id]) return `🔊 «${name || id}» ساکت نبود.`; delete L[id]; await kv.put(K, JSON.stringify(L)); return `🔊 ربات در «${name || id}» دوباره حرف می‌زند.` }
   L[id] = { t: name, at: Date.now() }; await kv.put(K, JSON.stringify(L))

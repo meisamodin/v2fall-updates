@@ -38,7 +38,26 @@ export async function onRequestPost({ request, env, params }) {
     if (out.length) { try { await env.CODES.put('adg:' + u.id, JSON.stringify(out.slice(0, 30).map(g => [g.id, g.t]))) } catch (e) {} }
     return J({ ok: true, groups: out })
   }
-  const chat = +j.chat; if (!chat || !(await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)
+  const owner = String(u.id) === String(env.TELEGRAM_ADMIN_ID || '')
+  // 28 Dec (owner: «یه بخش مخصوص خودم»): the owner's own section — the bot's health, the feed, silenced groups, every group
+  if (params.action === 'me') return J({ ok: true, owner })
+  if (params.action === 'own') {
+    if (!owner) return J({ error: 'owner only' }, 403)
+    const F = await import('../../lib/feed.js'), H = await import('../../lib/ghush.js'), op = String(j.op || '')
+    const c = await F.cfgGet(env)
+    if (op === 'feed:on' || op === 'feed:off') { c.on = op === 'feed:on'; await F.cfgSave(env, c) }
+    if (op === 'feed:auto' || op === 'feed:review') { c.mode = op === 'feed:auto' ? 'auto' : 'review'; await F.cfgSave(env, c) }
+    if (/^(hush|unhush):-?\d+$/.test(op)) { const [w, id] = op.split(':'); await H.hushDo(env, async (e, m, b) => { try { return await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${m}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json() } catch (x) { return {} } }, { op: w, arg: id }, '', '') }
+    let llm = {}; try { llm = await import('../../lib/llm.js') } catch (e) {}
+    const A = llm.AID || {}, tk = globalThis.__tick || {}, hl = await H.hushList(env.CODES)
+    let gs = []; try { gs = (await grpList(env)).filter(g => !g.gone && /^-\d+$/.test(String(g.id))).map(g => ({ id: +g.id, t: g.t || String(g.id), n: g.n || 0, hushed: !!hl[String(g.id)] })).sort((a, b) => b.n - a.n).slice(0, 80) } catch (e) {}
+    const keys = Object.keys(env).filter(k => /_KEY\d*$|_TOKEN$/.test(k) && env[k] && !/TELEGRAM|CLOUDFLARE|GH_FIX|CF_/.test(k))
+    return J({ ok: true,
+      health: { up: Math.round(process.uptime ? process.uptime() : 0), tickAt: tk.at || '', tickRun: tk.run !== false, hook: tk.hook || '', tgAt: globalThis.__tgAt ? new Date(globalThis.__tgAt).toISOString() : '', aiQ: A.q || 0, aiOk: A.ok || 0, bgQ: A.bq || 0, bgOk: A.bok || 0, by: A.by || {}, keys: keys.length, gemini: keys.filter(k => /^GEMINI/.test(k)).length, render: typeof globalThis.__svgPng === 'function' },
+      feed: { on: !!c.on, mode: c.mode, to: c.to || '', src: (c.src || []).length, rate: c.rate || 0 },
+      groups: gs })
+  }
+  const chat = +j.chat; if (!chat || !(owner || await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)
   if (params.action === 'view') return J({ ok: true, ...view(await ghGet(env, chat), j.page) })
   if (params.action === 'act') {
     const d = String(j.d || ''); if (!/^(t|l|w|wa|pg):[\w-]{1,20}$/.test(d)) return J({ error: 'bad' }, 400)

@@ -13,6 +13,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 Vazirmatn,syste
 h1{font-size:19px;margin:4px 0 2px}
 .sub{color:var(--dim);font-size:13px;margin-bottom:14px}
 .g{display:block;width:100%;text-align:right;background:var(--card);color:var(--fg);border:0;border-radius:14px;padding:14px 16px;margin:0 0 8px;font:inherit;font-weight:700;cursor:pointer}
+.g.own{background:color-mix(in srgb,#f59e0b 22%,var(--card))}
 .g small{display:block;color:var(--dim);font-weight:400;font-size:12px}
 .txt{white-space:pre-wrap;background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:14px}
 .row{display:flex;gap:8px;margin-bottom:8px}
@@ -36,7 +37,7 @@ const W = window.Telegram && Telegram.WebApp; if (W) { W.ready(); W.expand() }
 const init = W ? W.initData : ''
 const $app = document.getElementById('app')
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-let G = [], cur = null
+let G = [], cur = null, OWNER = null
 function note(t) { const n = document.getElementById('note'); n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 2600) }
 async function api(a, body) {
   const r = await fetch('/gp/' + a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ initData: init }, body || {})) })
@@ -47,9 +48,38 @@ async function api(a, body) {
 async function groups() {
   if (!init) { $app.innerHTML = '<div class="empty">این صفحه را از داخل ربات @v2fallbot باز کن (دکمه‌ی «پنل کامل» در /panel).</div>'; return }
   try { G = (await api('groups')).groups || [] } catch (e) { $app.innerHTML = '<div class="empty">نشد؛ چند لحظه‌ی دیگر دوباره باز کن.</div>'; return }
-  $app.innerHTML = `<h1>🛡 گروه‌های تو</h1><div class="sub">فقط گروه‌هایی که در آن‌ها ادمینی</div>` + (G.length ? G.map(g => `<button class="g" data-id="${g.id}">${esc(g.t)}<small>${g.id}</small></button>`).join('') : '<div class="empty">هنوز گروهی پیدا نکردم. در گروهت یک بار /panel بزن تا اینجا بیاید.</div>')
-  $app.querySelectorAll('.g').forEach(b => b.onclick = () => open(+b.dataset.id))
+  if (OWNER === null) { try { OWNER = !!(await api('me')).owner } catch (e) { OWNER = false } }
+  $app.innerHTML = (OWNER ? `<button class="g own" id="ownBtn">👑 بخش مالک<small>سلامت ربات، فید، گروه‌های ساکت، همه‌ی گروه‌ها</small></button>` : '') + `<h1>🛡 گروه‌های تو</h1><div class="sub">فقط گروه‌هایی که در آن‌ها ادمینی</div>` + (G.length ? G.map(g => `<button class="g" data-id="${g.id}">${esc(g.t)}<small>${g.id}</small></button>`).join('') : '<div class="empty">هنوز گروهی پیدا نکردم. در گروهت یک بار /panel بزن تا اینجا بیاید.</div>')
+  $app.querySelectorAll('.g[data-id]').forEach(b => b.onclick = () => open(+b.dataset.id))
+  const ob = document.getElementById('ownBtn'); if (ob) ob.onclick = () => own()
   if (W) W.BackButton.hide()
+}
+// ---- the owner's section (only the bot's owner gets it; the server checks too) ----
+const ago = t => { if (!t) return '—'; const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? 'همین الان' : m < 60 ? m + ' دقیقه پیش' : Math.round(m / 60) + ' ساعت پیش' }
+async function own(op) {
+  let o; try { o = await api('own', op ? { op } : {}) } catch (e) { note('نشد؛ دوباره امتحان کن'); return }
+  if (op) note('✅ انجام شد')
+  const h = o.health, f = o.feed, ok = (b, y, n) => b ? '✅ ' + y : '⚠️ ' + n
+  const top = Object.entries(h.by || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, n]) => esc(m.replace(/#\d+$/, '')) + ' ' + n).join('، ')
+  $app.innerHTML = `<button class="back" id="bk">→ برگشت</button><h1>👑 بخش مالک</h1>
+<div class="txt"><b>سلامت ربات</b>
+${ok(h.tickRun && h.tickAt && Date.now() - Date.parse(h.tickAt) < 10 * 6e4, 'کارهای زمان‌دار: ' + ago(h.tickAt), 'کارهای زمان‌دار اجرا نشده‌اند (' + ago(h.tickAt) + ')')}
+${ok(h.tgAt && Date.now() - Date.parse(h.tgAt) < 40 * 6e4, 'آخرین پیام تلگرام: ' + ago(h.tgAt), 'پیام تلگرام نرسیده (' + ago(h.tgAt) + ')')}
+${ok(!h.aiQ || h.aiOk / h.aiQ >= 0.5, 'هوش مصنوعی امروز: ' + h.aiOk + ' از ' + h.aiQ + ' سؤال مردم', 'هوش مصنوعی امروز فقط ' + h.aiOk + ' از ' + h.aiQ)}
+🔑 ${h.keys} کلید فعال (${h.gemini} جمنای) · کارهای پس‌زمینه: ${h.bgOk} از ${h.bgQ}
+${top ? '🏆 پرکارترین مدل‌ها: ' + top : ''}
+${ok(h.render, 'ساخت عکس جدول فعال', 'ساخت عکس خاموش')}
+⏱ ربات ${Math.round(h.up / 60)} دقیقه است روشن است</div>
+<div class="txt"><b>📰 فید کانال</b>
+${f.on ? '✅ روشن' : '⬜️ خاموش'} · ${f.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · ${f.src} منبع · مقصد ${esc(f.to || '—')}</div>
+<div class="row"><button class="b ${f.on ? 'danger' : 'success'}" data-op="${f.on ? 'feed:off' : 'feed:on'}">${f.on ? '⏸ خاموش کردن فید' : '▶️ روشن کردن فید'}</button><button class="b" data-op="${f.mode === 'auto' ? 'feed:review' : 'feed:auto'}">${f.mode === 'auto' ? '👀 حالت با تأیید' : '⚡ حالت خودکار'}</button></div>
+<h1 style="margin-top:16px">👥 همه‌ی گروه‌ها (${o.groups.length})</h1><div class="sub">ساکت کردن ربات در یک گروه، یا باز کردن پنل هر گروه</div>
+${o.groups.map(g => `<div class="row"><button class="b" style="flex:3;text-align:right" data-open="${g.id}">${esc(g.t)}<br><small style="color:var(--dim)">${g.n ? g.n.toLocaleString('fa-IR') + ' عضو' : ''}</small></button><button class="b ${g.hushed ? 'success' : 'danger'}" data-op="${g.hushed ? 'unhush' : 'hush'}:${g.id}">${g.hushed ? '🔊 باز کردن' : '🤐 ساکت'}</button></div>`).join('')}`
+  document.getElementById('bk').onclick = groups
+  $app.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { b.disabled = true; own(b.dataset.op) })
+  $app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const id = +b.dataset.open; if (!G.some(g => g.id === id)) { const g = o.groups.find(x => x.id === id); G.push({ id, t: g ? g.t : String(id) }) } open(id) })
+  if (W) { W.BackButton.show(); W.BackButton.onClick(groups) }
+  scrollTo(0, 0)
 }
 function draw(v) {
   const g = G.find(x => x.id === cur) || { t: '' }
