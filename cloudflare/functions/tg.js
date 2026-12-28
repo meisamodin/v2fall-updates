@@ -711,6 +711,8 @@ export async function onRequestPost(ctx) {
       { const more = await inlineMore(env, iq).catch(() => []); if (more.length) { await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 0, is_personal: true, results: more }); return new Response('ok'); } } // whispers, maths, dates, translation (gmore.js)
       try { // 27 Dec (owner): inline in any chat can do what the bot does in private — football, weather, prices, any question.
         // The AI part is slow, so it gets ~8 s; if it isn't ready, the answer is kept and shows on the next keystroke.
+        // one clock for the whole answer: Telegram drops an inline answer after ~10 s («query is too old»), 28 Dec
+        const IQ0 = Date.now(), iqLeft = (cap) => Math.max(400, Math.min(cap, 8500 - (Date.now() - IQ0)))
         const raw = String(iq.query || '').trim(), key = raw.replace(/[\s؟?!.،]+/g, ' ').trim().toLowerCase()
         if (key.length >= 6 && !/^(نجوا|whisper)\b/i.test(raw) && !/رادار|radar|ایرانسل|همراه ?اول|رایتل|مخابرات|شاتل|آسیاتک|مبین|^دانلود|^نصب|v2fall|وی ?تو ?فال/i.test(raw)) {
           // only for channel members, like private chat (owner, 27 Dec)
@@ -723,8 +725,8 @@ export async function onRequestPost(ctx) {
           if (fw) { let t = ''; await footAnswer(env, 0, 0, fw, async x => { t += (t ? '\n\n' : '') + x; return { ok: true } }).catch(() => {}); if (t) res('ft' + key.length, '⚽ ' + raw, t, true) }
           // weather and prices straight from the data, no AI needed (fast)
           let fast = ''
-          if (!fw) { fast = await Promise.race([weatherFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), 6000))]); if (fast) { fast = wxBrief(fast); if (fast) res('wx' + key.length, '🌤 ' + raw, fast, false) } }
-          if (!fw && !fast && /قیمت|دلار|طلا|سکه|یورو|تتر|بیت ?کوین|ترون|price|usd|btc/i.test(raw)) { fast = await Promise.race([pricesFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), 5000))]); if (fast) res('pr' + key.length, '💱 ' + raw, String(fast).replace(/^LIVE MARKET PRICES[^\n]*\n?/i, ''), false) }
+          if (!fw) { fast = await Promise.race([weatherFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), iqLeft(3500)))]); if (fast) { fast = wxBrief(fast); if (fast) res('wx' + key.length, '🌤 ' + raw, fast, false) } }
+          if (!fw && !fast && /قیمت|دلار|طلا|سکه|یورو|تتر|بیت ?کوین|ترون|price|usd|btc/i.test(raw)) { fast = await Promise.race([pricesFor(raw).catch(() => ''), new Promise(r => setTimeout(() => r(''), iqLeft(3500)))]); if (fast) res('pr' + key.length, '💱 ' + raw, String(fast).replace(/^LIVE MARKET PRICES[^\n]*\n?/i, ''), false) }
           if (fw || fast) {}
           else {
             const ck = 'iq:' + (await sha256hex(key)).slice(0, 24), hit = await kv.get(ck)
@@ -733,14 +735,14 @@ export async function onRequestPost(ctx) {
               const who = [iq.from.first_name, iq.from.last_name].filter(Boolean).join(' ') || 'user'
               const job = (async () => { await kv.put(ck, '…', { expirationTtl: 120 }); const a = await groupAnswer(env, { chat: iq.from.id, user: iq.from.id, who, text: raw, replyText: '' }); const t = String(a && typeof a === 'object' ? a.text || '' : a || '').trim(); if (t) await kv.put(ck, t.slice(0, 4000), { expirationTtl: 1800 }); return t })()
               if (hit !== '…') ctx.waitUntil(job.catch(() => {}))
-              const t = hit === '…' ? '' : await Promise.race([job, new Promise(r => setTimeout(() => r(''), 6000))]).catch(() => '')
+              const t = hit === '…' ? '' : await Promise.race([job, new Promise(r => setTimeout(() => r(''), iqLeft(6000)))]).catch(() => '')
               if (t) res('ai' + ck.slice(3, 15), '🤖 ' + raw, t, false)
               else box.push({ type: 'article', id: 'wait' + ck.slice(3, 15), title: '⏳ دارم جواب را آماده می‌کنم…', description: 'چند ثانیه بعد یک فاصله بزن تا جواب بیاید', input_message_content: { message_text: '🤖 ' + raw + '\n\nجوابش را در پیوی ربات بپرس: @v2fallbot' }, reply_markup: { inline_keyboard: [[{ text: '💬 پرسیدن در پیوی ربات', url: 'https://t.me/v2fallbot' }]] } })
             }
           }
           if (box.length) {
             const r = await tg(env, 'answerInlineQuery', { inline_query_id: iq.id, cache_time: 30, is_personal: true, results: box })
-            if (!(r && r.ok) && String(iq.from.id) === admin) await tg(env, 'sendMessage', { chat_id: admin, text: '⚠️ جواب اینلاین نرسید: ' + String(r && r.description || 'بی‌جواب').slice(0, 200) + '\n«' + raw.slice(0, 60) + '»' })
+            if (!(r && r.ok) && String(iq.from.id) === admin && !/too old|query id is invalid/i.test(String(r && r.description || ''))) await tg(env, 'sendMessage', { chat_id: admin, text: '⚠️ جواب اینلاین نرسید: ' + String(r && r.description || 'بی‌جواب').slice(0, 200) + '\n«' + raw.slice(0, 60) + '»' })
             return new Response('ok')
           }
         }
