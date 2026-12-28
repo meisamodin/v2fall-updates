@@ -172,5 +172,5 @@ http.createServer(async (req, res) => {
 
 // ---- the timer: what GitHub Actions' bot-cron did every 5 minutes, now every minute from here ----
 const tickKey = crypto.createHash('sha256').update('v2fall-gtick:' + (ENV.TELEGRAM_BOT_TOKEN || '')).digest('hex').slice(0, 32)
-setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
+if (!process.env.NO_TICK) setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
 process.on('unhandledRejection', e => log('unhandled', e && e.message))
