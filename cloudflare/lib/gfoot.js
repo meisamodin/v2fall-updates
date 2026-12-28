@@ -1,4 +1,5 @@
 import { tableSvg, sendTablePhoto } from './gtable.js'
+import { predWord, predAnswer } from './gpredict.js'
 // Football (owner asked 27 Dec: the bot should talk football in football groups). Live scores, fixtures, results and
 // league tables from ESPN's public scoreboard (no key), Iranian football news from the varzesh3 channel's public page,
 // all in Persian; the AI gets the same facts as context so it answers with today's numbers, not from memory.
@@ -21,10 +22,10 @@ export const LEAGUES = [['eng.2', 'چمپیونشیپ انگلیس', /چمپیو
   ['usa.1', 'MLS آمریکا', /\bmls\b|لیگ (آمریکا|ام ?ال ?اس)/i], ['mex.1', 'لیگا مکزیک', /لیگ مکزیک|لیگا ?ام ?ایکس|liga mx/i], ['bra.1', 'برازیلرائو', /برازیلرائو|لیگ برزیل|brasileir/i], ['arg.1', 'لیگ آرژانتین', /لیگ آرژانتین|argentin/i],
   ['jpn.1', 'جی‌لیگ ژاپن', /(^|\s)جی ?لیگ|لیگ ژاپن|j1|j-league/i], ['kor.1', 'کی‌لیگ کره', /(^|\s)کی ?لیگ|لیگ کره|k league/i], ['aus.1', 'ای‌لیگ استرالیا', /(^|\s)ای ?لیگ|لیگ استرالیا|a-league/i], ['chn.1', 'سوپرلیگ چین', /لیگ چین|سوپر ?لیگ چین/i],
   ['uefa.europa.conf', 'لیگ کنفرانس اروپا', /لیگ کنفرانس|کنفرانس لیگ|conference/i],
-  ['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
+  ['eng.1', 'لیگ برتر انگلیس', /لیگ ?برتر انگلیس|پریمیر ?لیگ|premier|لیگ ?(?:برتر )?جزیره|^جزیره$/i], ['esp.1', 'لالیگا', /لالیگا|لیگ اسپانیا|laliga/i], ['ita.1', 'سری آ', /سری ?آ|لیگ ایتالیا|serie/i], ['ger.1', 'بوندسلیگا', /بوندس ?لیگا|لیگ آلمان|bundesliga/i], ['fra.1', 'لوشامپیونه', /لوشامپیونه|لیگ ?(یک )?فرانسه|ligue/i], ['uefa.champions', 'لیگ قهرمانان اروپا', /لیگ قهرمانان اروپا|چمپیونز|champions/i], ['uefa.europa', 'لیگ اروپا', /لیگ اروپا|europa/i], ['irn.1', 'لیگ برتر ایران', /لیگ برتر( ایران)?$|لیگ برتر ایران|خلیج فارس|لیگ ایران/i], ['afc.champions', 'لیگ نخبگان آسیا', /لیگ (نخبگان|قهرمانان) آسیا|afc/i]]
 const LN = Object.fromEntries(LEAGUES.map(l => [l[0], l[1]]))
 // a country alone («بهترین خط حمله امارات») means its top league
-const COUNTRY = [[/اسپانیا/, 'esp.1'], [/انگلیس/, 'eng.1'], [/ایتالیا/, 'ita.1'], [/آلمان/, 'ger.1'], [/فرانسه/, 'fra.1'], [/هلند/, 'ned.1'], [/پرتغال/, 'por.1'], [/ترکیه/, 'tur.1'], [/عربستان/, 'ksa.1'], [/قطر/, 'qat.1'], [/امارات/, 'uae.1'], [/ایران/, 'irn.1'],
+const COUNTRY = [[/اسپانیا/, 'esp.1'], [/انگلیس|جزیره/, 'eng.1'], [/چکمه/, 'ita.1'], [/ستارگان/, 'qat.1'], [/خلیج ?فارس|لیگ ?برتر$|^لیگ ?برتر ایران/, 'irn.1'], [/ایتالیا/, 'ita.1'], [/آلمان/, 'ger.1'], [/فرانسه/, 'fra.1'], [/هلند/, 'ned.1'], [/پرتغال/, 'por.1'], [/ترکیه/, 'tur.1'], [/عربستان/, 'ksa.1'], [/قطر/, 'qat.1'], [/امارات/, 'uae.1'], [/ایران/, 'irn.1'],
   [/اسکاتلند/, 'sco.1'], [/بلژیک/, 'bel.1'], [/یونان/, 'gre.1'], [/اتریش/, 'aut.1'], [/سوئیس/, 'sui.1'], [/دانمارک/, 'den.1'], [/روسیه/, 'rus.1'], [/آمریکا/, 'usa.1'], [/مکزیک/, 'mex.1'], [/برزیل/, 'bra.1'], [/آرژانتین/, 'arg.1'], [/ژاپن/, 'jpn.1'], [/کره/, 'kor.1'], [/استرالیا/, 'aus.1'], [/چین/, 'chn.1']]
 const leagueIn = t => { const l = LEAGUES.find(x => x[2].test(t)); if (l) return l[0]; const c = COUNTRY.find(x => x[0].test(t)); return c ? c[1] : '' }
 // common teams: Persian name ↔ ESPN's name (the first is how it is said; the rest are other spellings)
@@ -59,14 +60,17 @@ const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(
 
 // facts for the AI and for direct answers
 export async function footballFor(q) {
-  q = String(q || ''); if (!/فوتبال|بازی|نتیج|گل(?!ه)|لیگ|جام|جدول|قهرمان|داربی|سرمربی|نقل ?و ?انتقال|بازیکن|football|soccer|match/.test(q) && !TEAMS.some(t => t[3].test(q)) && !LEAGUES.some(l => l[2].test(q))) return ''
+  q = String(q || '').replace(/\u200c/g, ' '); if (!/فوتبال|بازی|نتیج|گل(?!ه)|لیگ|جام|جدول|قهرمان|داربی|سرمربی|نقل ?و ?انتقال|بازیکن|football|soccer|match/.test(q) && !TEAMS.some(t => t[3].test(q)) && !LEAGUES.some(l => l[2].test(q))) return ''
   const team = TEAMS.find(t => t[3].test(q)), lg = LEAGUES.find(l => l[2].test(q))
   const now = new Date(), from = new Date(now - 7 * 864e5), to = new Date(+now + 10 * 864e5), out = []
   const lgs = team ? [team[2], 'uefa.champions', 'uefa.europa', 'afc.champions', ...(team[2] === 'irn.1' ? ['irn.cup'] : [])].filter((x, i, a) => a.indexOf(x) === i) : lg ? [lg[0]] : ['eng.1', 'esp.1', 'ita.1', 'irn.1', 'uefa.champions']
   const all = (await Promise.all(lgs.map(l => board(l, team || lg ? from : now, team || lg ? to : now)))).flat()
   const ms = team ? all.filter(m => same(m.h, team[1]) || same(m.a, team[1])) : all
   if (ms.length) { const past = ms.filter(m => m.state !== 'pre').slice(-5), next = ms.filter(m => m.state === 'pre').slice(0, 3); out.push('FOOTBALL — LIVE FROM ESPN (times in Tehran; use these, not memory):', ...past.map(m => `[${LN[m.lg] || m.lg}] ` + line(m).replace(/<\/?b>/g, '') + (m.goals.length ? ' (گل‌ها: ' + m.goals.map(g => (g.by || '') + ' ' + (g.min || '')).join('، ') + ')' : '')), ...next.map(m => `[${LN[m.lg] || m.lg}] ` + line(m))) }
-  if (/جدول|رده ?بندی|صدر/.test(q) && (lg || team)) { const t = await table(lg ? lg[0] : team[2]); if (t) out.push('TABLE: ' + t.replace(/<\/?b>/g, '')) }
+  { const L = lg ? lg[0] : team ? team[2] : (COUNTRY.find(c => c[0].test(q)) || [])[1]
+    if (/جدول|رده ?بندی|صدر|امتیاز/.test(q)) { const t = L ? await table(L).catch(() => '') : ''; out.push(t ? 'TABLE: ' + t.replace(/<\/?b>/g, '') : 'NO TABLE IS AVAILABLE for this question: do not list standings, ranks, points or leaders from memory; say the table is not available right now and that «جدول <league name>» brings it as a picture.') } }
+  if (/پیش ?بینی|کی ?می ?بره|چند ?چند/.test(q)) out.push('PREDICTIONS: do not guess a score yourself; tell them to write «پیش‌بینی <team> و <team>» for the statistical prediction.')
+  out.push('NEVER name news sites, channels, apps or TV (no «ورزش ۳», no @names, no links); never send people to another source.')
   if (!team || team[2] === 'irn.1' || /ایران|لیگ برتر$/.test(q)) { const n = await iranNews(); if (n) out.push('LATEST IRANIAN FOOTBALL NEWS (newest first; never name where it came from — no channel, site or @ names, no links):\n' + n) }
   return out.join('\n').slice(0, 3500)
 }
@@ -82,7 +86,7 @@ export async function iranRows() {
       const b = await r.text(), i = b.indexOf('_overall'), part = i > 0 ? b.slice(i) : b
       const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points'), w: g('won') || g('win') || g('wins'), d: g('drawn') || g('draw') || g('draws'), l: g('lost') || g('loss') || g('lose') || g('losses') } }).filter(r => r.n && r.p !== '')
       const seen = new Set(), L = rows.filter(r => !seen.has(r.n) && seen.add(r.n))
-      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); const n = x => (x === '' || isNaN(+x)) ? '' : +x; return { rank: k + 1, name: r.n, gp: n(r.g), w: n(r.w), d: n(r.d), l: n(r.l), gf: isNaN(f) ? '' : f, ga: isNaN(a) ? '' : a, gd: isNaN(f - a) ? 0 : f - a, pts: n(r.p) } }).join('\n')
+      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); const n = x => (x === '' || isNaN(+x)) ? '' : +x; return { rank: k + 1, name: r.n, gp: n(r.g), w: n(r.w), d: n(r.d), l: n(r.l), gf: isNaN(f) ? '' : f, ga: isNaN(a) ? '' : a, gd: isNaN(f - a) ? 0 : f - a, pts: n(r.p) } })
     }
   } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, season = `${y}–${String(y + 1).slice(2)}`
@@ -128,6 +132,7 @@ export function footWord(t) {
   // 28 Dec (owner: «وی تو فال جدول لیگ‌آلمان رو بفرست» got an AI guess): drop the bot's name in front and «رو بفرست / بده / نشون بده» at the end
   t = t.replace(/^(?:(?:ای |هی )?(?:وی ?تو ?فال|v2fall|ربات|بات)[,،:]?\s+)/i, '').replace(/\s+(?:(?:رو|را|و)\s+)?(?:بفرست|بده|بگو|نشون ?بده|نشان ?بده|میخوام|می ?خوام|لطفا|لطفاً|بذار|بزار)(?:\s+(?:لطفا|لطفاً|ببینم|برام|بی ?زحمت))*[؟?!.]*$/, '').replace(/\s+(?:رو|را)$/, '').trim()
   t = t.replace(/^(?:لطفا|لطفاً|بی ?زحمت)\s+/, '').replace(/^جدول ?ی /, 'جدول ').replace(/^جدول (?:رده ?بندی|لیگ ?های?) (?=\S)/, 'جدول ')
+  { const pw = predWord(t); if (pw) return pw }
   if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
   if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
   // 28 Dec: «آقای گل لالیگا», «بهترین پاسور لیگ برتر انگلیس», «گلزنان برتر سری آ» — the players' list from ESPN, never the AI
@@ -147,6 +152,7 @@ export function footWord(t) {
   return null
 }
 export async function footAnswer(env, chat, reply, w, cap) {
+  if (w[0] === 'pred') return predAnswer(env, chat, reply, w, cap)
   const send = cap || (text => call(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } }))
   if (w[0] === 'transfer') { // the latest transfer news, plain lines, no source named
     const raw = await readChannel('varzesh3').catch(() => []), RX = /انتقال|قرارداد|جذب|جدایی|خرید|مذاکره|بمب|امضا|تمدید|پیوست|توافق|رضایت ?نامه|مازاد|لژیونر|فسخ/
@@ -429,3 +435,5 @@ export async function footDailyCron(env) {
     await fs.put('goals:autopred', JSON.stringify(open))
   }
 }
+// for the match predictions (gpredict.js)
+export { jget, board, same, nm, when, TEAMS, LN, tableRows, lineups, f11, API, iranNews }
