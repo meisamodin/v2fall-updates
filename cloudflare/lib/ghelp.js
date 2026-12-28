@@ -417,22 +417,47 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 @admin یا /report — خبر دادن به ادمین‌ها در پی‌وی
 
 ⚙️ همه‌ی کلیدها یک‌جا: /panel`
-export function panel(s, pre = 'gh:') {
-  const on = v => v ? '✅' : '⬜️'
+// 28 Dec (owner: «اینام دسته بندی کن و مرتب کن»): the panel was one long list; now a home page with the groups, and
+// each group on its own page. A switch keeps you on its page (PAGE_OF).
+const PAGES = [['sec', '🛡 محافظت و ضد اسپم'], ['lock', '🔒 قفل‌ها'], ['warn', '⚠️ اخطار و مجازات'], ['grp', '👋 خوش‌آمد و نظم گروه'], ['sport', '⚽ فوتبال و ورزش'], ['wx', '🌦 هوا و زلزله']]
+const PAGE_OF = { cap: 'sec', newbie: 'sec', raid: 'sec', cas: 'sec', scam: 'sec', flood: 'sec', bad: 'sec', nsfw: 'sec', chku: 'sec', chkp: 'sec',
+  wel: 'grp', night: 'grp', clean: 'grp', unpinch: 'grp', wrap: 'grp', foot: 'sport', poll: 'sport', precard: 'sport', livecard: 'sport', sports: 'sport',
+  quake: 'wx', morning: 'wx', wxalert: 'wx' }
+export const panelPage = p => p[1] === 'pg' ? p[2] : p[1] === 'l' ? 'lock' : (p[1] === 'w' || p[1] === 'wa') ? 'warn' : p[1] === 't' ? PAGE_OF[p[2]] || 'home' : 'home'
+export function panel(s, pre = 'gh:', page = 'home') {
+  const on = v => v ? '✅' : '⬜️', ck = s.checks || {}
+  // every switch once: [key, on?, label]; the pages pick from here
+  const T = { cap: [s.cap.on, '🧩 کپچا'], newbie: [s.guard.newbie, '🤖 ضد ربات تبلیغ'], raid: [s.guard.raid, '🚨 ضد هجوم'], cas: [s.guard.cas, '🧾 ضد اسپمر (CAS)'],
+    scam: [s.scam, '🎣 ضد کلاهبرداری'], flood: [s.flood.on, '🌊 ضد فلود'], bad: [s.bad.on, '🤬 فیلتر فحش'], nsfw: [s.nsfw, '🔞 فیلتر مستهجن'],
+    chku: [ck.user, '🪪 یوزرنیم اجباری'], chkp: [ck.photo, '🖼 عکس پروفایل اجباری'],
+    wel: [s.welcome.on, '👋 خوش‌آمد'], night: [s.night.on, '🌙 حالت شب'], clean: [s.clean, '🧹 پاک کردن ورود/خروج'], unpinch: [s.unpinch, '📢 پین کانال'], wrap: [s.wrap, '🗓 خلاصه‌ی هفته (جمعه ۲۱)'],
+    foot: [s.foot, '⚽ فوتبال زنده'], livecard: [s.livecard, '📺 نتیجه‌ی زنده در یک پیام'], poll: [s.poll, '🎯 پیش‌بینی روز'], precard: [s.precard, '🔮 کارت قبل از بازی'], sports: [s.sports, '🏀 NBA و ورزش‌های دیگر'],
+    quake: [s.quake, '🌍 خبر زلزله'], morning: [s.morning, '🌅 گزارش صبح هوا'], wxalert: [s.wxalert, '⚠️ هشدار خودکار هوا'] }
+  const btn = k => B(on(T[k][0]) + ' ' + T[k][1], pre + 't:' + k)
+  const two = ks => { const r = []; for (let i = 0; i < ks.length; i += 2) r.push(ks.slice(i, i + 2).map(btn)); return r }
+  const nav = [B('🔙 برگشت', pre + 'pg:home'), B('✖️ بستن', pre + 'close', 'danger')]
+  const KS = { sec: ['cap', 'newbie', 'raid', 'cas', 'scam', 'flood', 'bad', 'nsfw', 'chku', 'chkp'], grp: ['wel', 'night', 'clean', 'unpinch', 'wrap'], sport: ['foot', 'livecard', 'poll', 'precard', 'sports'], wx: ['quake', 'morning', 'wxalert'] }
+  const lockOn = Object.keys(LOCKS).filter(k => s.locks[k]).length
+  const count = id => id === 'lock' ? lockOn : id === 'warn' ? -1 : KS[id].filter(k => T[k][0]).length
+  const title = id => (PAGES.find(x => x[0] === id) || [, ''])[1]
+  if (page === 'lock') {
+    const rows = [], ks = Object.keys(LOCKS)
+    for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B((s.locks[k] ? '🔒 ' : '🔓 ') + LOCKS[k], pre + 'l:' + k, s.locks[k] ? 'danger' : undefined)))
+    rows.push(nav)
+    return { text: `🔒 <b>قفل‌ها</b>\n\nقفل روشن (🔒) یعنی آن نوع پیام از اعضای عادی پاک می‌شود. ادمین‌ها و افراد معاف (/approve) آزادند.\n\nروشن: ${fa(lockOn)} از ${fa(Object.keys(LOCKS).length)}`, rows }
+  }
+  if (page === 'warn') {
+    const rows = [[3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, pre + 'w:' + n, s.warn.max === n ? 'success' : undefined)),
+      ['mute', 'kick', 'ban'].map(a => B({ mute: '🔇 سکوت', kick: '👢 اخراج', ban: '⛔️ بن' }[a], pre + 'wa:' + a, s.warn.act === a ? 'success' : undefined)), nav]
+    return { text: `⚠️ <b>اخطار و مجازات</b>\n\nبعد از ${fa(s.warn.max)} اخطار → ${{ mute: 'سکوت', kick: 'اخراج', ban: 'بن' }[s.warn.act] || s.warn.act}\n\nردیف اول: چند اخطار · ردیف دوم: چه مجازاتی (گزینه‌ی سبز انتخاب شده است)`, rows }
+  }
+  if (KS[page]) {
+    const hint = { sec: 'عضوهای تازه، ربات‌های تبلیغ، فحش و کلاهبرداری.', grp: 'پیام‌های خوش‌آمد، ساعت سکوت شب و تمیز ماندن گروه.', sport: 'نتیجه‌ی زنده، بازی روز و پیش‌بینی‌ها.', wx: 'هشدار و گزارش هوا و خبر زلزله‌ی نزدیک.' }[page]
+    return { text: `${title(page).replace(/^(\S+) /, '$1 <b>')}</b>\n\n${hint}\nروشن: ${fa(count(page))} از ${fa(KS[page].length)}`, rows: two(KS[page]).concat([nav]) }
+  }
   const text = `🛡 <b>پنل مدیریت گروه</b>\n\n🧩 کپچا: ${on(s.cap.on)} (${fa(s.cap.min)} دقیقه)\n👋 خوش‌آمد سفارشی: ${on(s.welcome.on)}${s.welcome.text ? '' : ' (متن: /setwelcome)'}\n🌊 ضد فلود: ${on(s.flood.on)} (${fa(s.flood.n)} پیام در ${fa(s.flood.s)} ثانیه → ${{ mute: 'سکوت', kick: 'اخراج', ban: 'بن', warn: 'اخطار' }[s.flood.act]})\n🌙 حالت شب: ${on(s.night.on)} (${fa(s.night.from)} تا ${fa(s.night.to)})\n🧹 پاک کردن ورود و خروج: ${on(s.clean)}\n⚠️ اخطار: ${fa(s.warn.max)} اخطار → ${{ mute: 'سکوت یک‌روزه', kick: 'اخراج', ban: 'بن' }[s.warn.act]}\n🤬 فیلتر فحش: ${on(s.bad.on)} (${{ warn: 'اخطار', mute: 'سکوت', del: 'فقط پاک' }[s.bad.act]})\n🛡 ضد ربات: CAS ${on(s.guard.cas)} · تازه‌وارد تبلیغاتی ${on(s.guard.newbie)} · ضد هجوم ${on(s.guard.raid)}\n🔍 فیلترها: ${fa(Object.keys(s.filters).length)}   📜 قوانین: ${s.rules ? '✅' : '—'}   📋 گزارش: ${s.log ? '✅' : '—'}\n\n🔒 قفل‌ها:`
-  const rows = [[B(on(s.cap.on) + ' کپچا', pre + 't:cap'), B(on(s.welcome.on) + ' خوش‌آمد', pre + 't:wel')], [B(on(s.flood.on) + ' ضد فلود', pre + 't:flood'), B(on(s.night.on) + ' حالت شب', pre + 't:night')], [B(on(s.clean) + ' پاک کردن ورود/خروج', pre + 't:clean'), B(on(s.bad.on) + ' فیلتر فحش', pre + 't:bad')], [B(on(s.guard.cas) + ' CAS', pre + 't:cas'), B(on(s.guard.newbie) + ' ضد ربات تبلیغ', pre + 't:newbie'), B(on(s.guard.raid) + ' ضد هجوم', pre + 't:raid')]]
-  const ks = Object.keys(LOCKS)
-  for (let i = 0; i < ks.length; i += 2) rows.push(ks.slice(i, i + 2).map(k => B((s.locks[k] ? '🔒 ' : '🔓 ') + LOCKS[k], pre + 'l:' + k, s.locks[k] ? 'danger' : undefined)))
-  rows.push([3, 5].map(n => B(`⚠️ ${fa(n)} اخطار`, pre + 'w:' + n, s.warn.max === n ? 'success' : undefined)).concat(['mute', 'kick', 'ban'].map(a => B({ mute: '🔇', kick: '👢', ban: '⛔️' }[a], pre + 'wa:' + a, s.warn.act === a ? 'success' : undefined))))
-  rows.push([B(on(s.nsfw) + ' 🔞 فیلتر مستهجن', pre + 't:nsfw'), B(on(s.unpinch) + ' 📢 پین کانال', pre + 't:unpinch')])
-  rows.push([B(on(s.checks && s.checks.user) + ' 🪪 یوزرنیم اجباری', pre + 't:chku'), B(on(s.checks && s.checks.photo) + ' 🖼 عکس پروفایل اجباری', pre + 't:chkp')])
-  rows.push([B(on(s.foot) + ' ⚽ فوتبال زنده', pre + 't:foot'), B(on(s.poll) + ' 🎯 پیش‌بینی روز', pre + 't:poll')])
-  rows.push([B(on(s.sports) + ' 🏀 NBA و ورزش‌های دیگر', pre + 't:sports')])
-  rows.push([B(on(s.wrap) + ' 🗓 خلاصه‌ی هفته‌ی گروه (جمعه ۲۱)', pre + 't:wrap')])
-  rows.push([B(on(s.scam) + ' 🛡 ضد کلاهبرداری', pre + 't:scam'), B(on(s.precard) + ' 🔮 کارت قبل از بازی', pre + 't:precard')])
-  rows.push([B(on(s.livecard) + ' 📺 نتیجه‌ی زنده در یک پیام', pre + 't:livecard')])
-  rows.push([B(on(s.quake) + ' 🌍 خبر زلزله', pre + 't:quake'), B(on(s.morning) + ' 🌅 گزارش صبح هوا', pre + 't:morning')])
-  rows.push([B(on(s.wxalert) + ' ⚠️ هشدار خودکار هوا', pre + 't:wxalert')])
+  const rows = []
+  for (let i = 0; i < PAGES.length; i += 2) rows.push(PAGES.slice(i, i + 2).map(([id, t]) => { const n = count(id); return B(t + (n > 0 ? ` (${fa(n)})` : ''), pre + 'pg:' + id, n > 0 ? 'primary' : undefined) }))
   rows.push([B('📖 راهنمای دستورها', pre + 'help'), B('✖️ بستن پنل', pre + 'close', 'danger')])
   return { text, rows }
 }
@@ -608,6 +633,7 @@ export async function ghCb(ctx, c) {
   if (p[1] === 'uw') { const n = await warnAdd(env, chat, +p[2], -1); await ans(`اخطار برداشته شد (${fa(n)})`); await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   if (p[1] === 'un') { const r = await act(env, chat, +p[3], p[2] === 'ban' ? 'unban' : 'unmute'); await ans(why(r) || (p[2] === 'ban' ? '✅ رفع بن شد' : '🔊 رفع سکوت شد'), !!why(r)); if (!why(r)) await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   const s = await ghGet(env, chat)
+  if (p[1] === 'pg') { await ans(); const v = panel(s, pre, p[2] || 'home'); if (pre !== 'gh:' && v.rows.length) v.rows.push([B('⚙️ امکانات حرفه‌ای', 'gx:mp:' + chat, 'primary')]); await call(env, 'editMessageText', { chat_id: here, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } }); return true }
   if (p[1] === 't' && p[2] === 'foot') { s.foot = await footToggle(env, chat) } // live football posts (gfoot.js)
   else if (p[1] === 't' && p[2] === 'poll') { s.poll = await pollToggle(env, chat) }
   else if (p[1] === 't' && p[2] === 'sports') { s.sports = await sportsToggle(env, chat) }
@@ -620,7 +646,7 @@ export async function ghCb(ctx, c) {
   else if (p[1] === 'wa' && ['mute', 'kick', 'ban'].includes(p[2])) s.warn.act = p[2]
   else { await ans(); return true }
   await ghSave(env, chat, s); await ans('✅')
-  const v = panel(s, pre)
+  const v = panel(s, pre, panelPage(p))
   if (pre !== 'gh:') v.rows.push([B('⚙️ امکانات حرفه‌ای', 'gx:mp:' + chat, 'primary')])
   await call(env, 'editMessageText', { chat_id: here, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } })
   return true

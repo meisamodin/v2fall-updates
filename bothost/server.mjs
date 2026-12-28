@@ -17,8 +17,9 @@ import { createRequire } from 'node:module'
 try {
   const RD = process.env.RENDER_DIR || '/opt/v2fall-bot/render', req = createRequire(path.join(RD, 'x.js')), { Resvg } = req('@resvg/resvg-js')
   const fd = path.join(RD, 'node_modules/vazirmatn/fonts/ttf'), files = ['Regular', 'SemiBold', 'Bold', 'ExtraBold'].map(w => path.join(fd, `Vazirmatn-${w}.ttf`)).filter(f => fs.existsSync(f))
+  globalThis.__render = { fonts: files.length }
   if (files.length) globalThis.__svgPng = svg => new Resvg(svg, { font: { fontFiles: files, loadSystemFonts: false, defaultFontFamily: 'Vazirmatn' } }).render().asPng()
-} catch (e) { console.log('render: off (' + String(e && e.message || e).slice(0, 80) + ')') }
+} catch (e) { globalThis.__render = { off: String(e && e.message || e).slice(0, 120) }; console.log('render: off (' + String(e && e.message || e).slice(0, 80) + ')') }
 // voice replies (28 Dec): raw speech (16-bit PCM) → an OGG/Opus voice note with ffmpeg, when ffmpeg is installed
 try {
   const { spawnSync } = await import('node:child_process')
@@ -136,7 +137,7 @@ async function handle(request) {
     if (request.headers.get('x-tick') !== tickKey) return new Response('no', { status: 403 })
     let llm = {}; try { llm = await import(pathToFileURL(path.join(ROOT, 'lib/llm.js')).href) } catch (e) {}
     const keys = Object.keys(ENV).filter(k => /KEY|TOKEN/.test(k)).map(k => k + (ENV[k] ? ':set' : ':empty'))
-    return new Response(JSON.stringify({ up: Math.round(process.uptime()), mem: Math.round(process.memoryUsage().rss / 1e6) + 'MB', om: omStats(), lasterr: llm.LASTERR || {}, cool: llm.COOL ? [...llm.COOL.entries()].map(([k, v]) => [k, Math.round((v - Date.now()) / 1000)]) : [], keys }, null, 1), { headers: { 'content-type': 'application/json' } })
+    return new Response(JSON.stringify({ up: Math.round(process.uptime()), mem: Math.round(process.memoryUsage().rss / 1e6) + 'MB', render: { ...(globalThis.__render || {}), fn: typeof globalThis.__svgPng === 'function', test: (() => { try { return globalThis.__svgPng ? globalThis.__svgPng('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text x="2" y="15">جدول</text></svg>').length : 0 } catch (e) { return String(e && e.message || e).slice(0, 120) } })(), last: globalThis.__renderLast || null }, om: omStats(), lasterr: llm.LASTERR || {}, cool: llm.COOL ? [...llm.COOL.entries()].map(([k, v]) => [k, Math.round((v - Date.now()) / 1000)]) : [], keys }, null, 1), { headers: { 'content-type': 'application/json' } })
   }
   if (u0.pathname === '/om/stats') return new Response(JSON.stringify(omStats()), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
   const u = u0, r = routes.find(x => x.re.test(u.pathname))

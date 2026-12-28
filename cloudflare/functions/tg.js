@@ -910,7 +910,7 @@ export async function onRequestPost(ctx) {
       { // round 37 in groups (gnext9.js): operator status with the radar picture, the score-guess game, a theme code
         const pw = predWord(gt)
         if (pw) { if (!(await gIsAdmin(env, gch, gf.id))) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: '⛔ فقط ادمین‌های گروه' }); return new Response('ok') }
-          await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: pw === 'new' ? await predNew(env, gch, gt) : await predEnd(env, gch, gt) }); return new Response('ok') }
+          await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: pw === 'new' ? await predNew(env, gch, gt, gm.reply_to_message && (gm.reply_to_message.text || gm.reply_to_message.caption)) : await predEnd(env, gch, gt) }); return new Response('ok') }
         if (!cmd && gt.length <= 7) { const ok = await predGuess(env, gch, gf, gt).catch(() => null); if (ok) { await tg(env, 'setMessageReaction', { chat_id: gch, message_id: gm.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }); return new Response('ok') } }
         const ow = !cmd ? opWord(gt) : 0; if (ow) { await opStatus(env, gch, ow); return new Response('ok') }
         const tw = !cmd ? themeWord(gt) : ''; if (tw) { await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, parse_mode: 'HTML', text: await themeMake(env, tw, gf.id) }); return new Response('ok') }

@@ -54,14 +54,15 @@ ${wmark(W, H)}
 }
 // send the picture; false when this host can't draw (then the caller sends text)
 export async function sendTablePhoto(env, chat, caption, svg, reply) {
-  if (typeof globalThis.__svgPng !== 'function') return false
+  if (typeof globalThis.__svgPng !== 'function') { globalThis.__renderLast = { at: new Date().toISOString(), err: 'no renderer' }; return false }
   try {
     const png = globalThis.__svgPng(svg), fd = new FormData()
     fd.append('chat_id', String(chat)); fd.append('caption', caption); fd.append('parse_mode', 'HTML'); fd.append('disable_notification', 'true'); if (reply) { fd.append('reply_to_message_id', String(reply)); fd.append('allow_sending_without_reply', 'true') }
     fd.append('photo', new Blob([png], { type: 'image/png' }), 'table.png')
     const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: fd }); const j = await r.json()
+    if (!j.ok) globalThis.__renderLast = { at: new Date().toISOString(), tg: String(j.description || r.status).slice(0, 160) }
     return !!j.ok
-  } catch (e) { return false }
+  } catch (e) { globalThis.__renderLast = { at: new Date().toISOString(), err: String(e && e.message || e).slice(0, 160) }; return false }
 }
 
 // 28 Dec: the radar of one operator as a picture — 24 hourly bars of connection success (colour by how good), with
