@@ -461,6 +461,7 @@ export function panel(s, pre = 'gh:', page = 'home') {
   const text = `🛡 <b>پنل مدیریت گروه</b>\n\n🧩 کپچا: ${on(s.cap.on)} (${fa(s.cap.min)} دقیقه)\n👋 خوش‌آمد سفارشی: ${on(s.welcome.on)}${s.welcome.text ? '' : ' (متن: /setwelcome)'}\n🌊 ضد فلود: ${on(s.flood.on)} (${fa(s.flood.n)} پیام در ${fa(s.flood.s)} ثانیه → ${{ mute: 'سکوت', kick: 'اخراج', ban: 'بن', warn: 'اخطار' }[s.flood.act]})\n🌙 حالت شب: ${on(s.night.on)} (${fa(s.night.from)} تا ${fa(s.night.to)})\n🧹 پاک کردن ورود و خروج: ${on(s.clean)}\n⚠️ اخطار: ${fa(s.warn.max)} اخطار → ${{ mute: 'سکوت یک‌روزه', kick: 'اخراج', ban: 'بن' }[s.warn.act]}\n🤬 فیلتر فحش: ${on(s.bad.on)} (${{ warn: 'اخطار', mute: 'سکوت', del: 'فقط پاک' }[s.bad.act]})\n🛡 ضد ربات: CAS ${on(s.guard.cas)} · تازه‌وارد تبلیغاتی ${on(s.guard.newbie)} · ضد هجوم ${on(s.guard.raid)}\n🔍 فیلترها: ${fa(Object.keys(s.filters).length)}   📜 قوانین: ${s.rules ? '✅' : '—'}   📋 گزارش: ${s.log ? '✅' : '—'}\n\n🔒 قفل‌ها:`
   const rows = []
   for (let i = 0; i < PAGES.length; i += 2) rows.push(PAGES.slice(i, i + 2).map(([id, t]) => { const n = count(id); return B(t + (n > 0 ? ` (${fa(n)})` : ''), pre + 'pg:' + id, n > 0 ? 'primary' : undefined) }))
+  if (pre !== 'w:') rows.push([{ text: '🖥 پنل کامل در مینی‌اپ', url: 'https://t.me/v2fallbot?start=gpanel' }])
   rows.push([B('📖 راهنمای دستورها', pre + 'help'), B('✖️ بستن پنل', pre + 'close', 'danger')])
   return { text, rows }
 }
@@ -619,6 +620,22 @@ export async function ghCmd(ctx, m, cmd, arg) {
 }
 
 // ---- buttons ----
+// 28 Dec: one switch from the panel, the same for the chat buttons and the web panel (mini app); 'ok' when saved
+export async function ghApply(env, chat, p, ans = async () => {}) {
+  const s = await ghGet(env, chat)
+  if (p[1] === 't' && p[2] === 'foot') { s.foot = await footToggle(env, chat) } // live football posts (gfoot.js)
+  else if (p[1] === 't' && p[2] === 'poll') { s.poll = await pollToggle(env, chat) }
+  else if (p[1] === 't' && p[2] === 'sports') { s.sports = await sportsToggle(env, chat) }
+  else if (p[1] === 't' && p[2] === 'wrap') { s.wrap = await wrapToggle(env, chat) }
+  else if (p[1] === 't' && ['scam', 'precard', 'livecard', 'endcard', 'daypic'].includes(p[2])) { s[p[2]] = await n10Toggle(env, chat, p[2]) } // round 38 (gnext10.js)
+  else if (p[1] === 't' && ['quake', 'morning', 'wxalert'].includes(p[2])) { s[p[2]] = await wxgToggle(env, chat, p[2]) } // weather groups (gwxg.js)
+  else if (p[1] === 't') { const k = p[2]; if (k === 'nsfw') s.nsfw = !s.nsfw; else if (k === 'unpinch') s.unpinch = !s.unpinch; else if (k === 'chku') s.checks = Object.assign({}, s.checks, { user: !(s.checks && s.checks.user) }); else if (k === 'chkp') s.checks = Object.assign({}, s.checks, { photo: !(s.checks && s.checks.photo) }); else if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return 'stop' } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
+  else if (p[1] === 'l' && LOCKS[p[2]]) s.locks[p[2]] = !s.locks[p[2]]
+  else if (p[1] === 'w') s.warn.max = +p[2] || 3
+  else if (p[1] === 'wa' && ['mute', 'kick', 'ban'].includes(p[2])) s.warn.act = p[2]
+  else return 'none'
+  await ghSave(env, chat, s); return 'ok'
+}
 export async function ghCb(ctx, c) {
   let d = c.data || ''
   if (!d.startsWith('gh:') && !d.startsWith('gq:')) return false
@@ -644,19 +661,11 @@ export async function ghCb(ctx, c) {
   if (p[1] === 'un') { const r = await act(env, chat, +p[3], p[2] === 'ban' ? 'unban' : 'unmute'); await ans(why(r) || (p[2] === 'ban' ? '✅ رفع بن شد' : '🔊 رفع سکوت شد'), !!why(r)); if (!why(r)) await call(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
   const s = await ghGet(env, chat)
   if (p[1] === 'pg') { await ans(); const v = panel(s, pre, p[2] || 'home'); if (pre !== 'gh:' && v.rows.length) v.rows.push([B('⚙️ امکانات حرفه‌ای', 'gx:mp:' + chat, 'primary')]); await call(env, 'editMessageText', { chat_id: here, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } }); return true }
-  if (p[1] === 't' && p[2] === 'foot') { s.foot = await footToggle(env, chat) } // live football posts (gfoot.js)
-  else if (p[1] === 't' && p[2] === 'poll') { s.poll = await pollToggle(env, chat) }
-  else if (p[1] === 't' && p[2] === 'sports') { s.sports = await sportsToggle(env, chat) }
-  else if (p[1] === 't' && p[2] === 'wrap') { s.wrap = await wrapToggle(env, chat) }
-  else if (p[1] === 't' && ['scam', 'precard', 'livecard', 'endcard', 'daypic'].includes(p[2])) { s[p[2]] = await n10Toggle(env, chat, p[2]) } // round 38 (gnext10.js)
-  else if (p[1] === 't' && ['quake', 'morning', 'wxalert'].includes(p[2])) { s[p[2]] = await wxgToggle(env, chat, p[2]) } // weather groups (gwxg.js)
-  else if (p[1] === 't') { const k = p[2]; if (k === 'nsfw') s.nsfw = !s.nsfw; else if (k === 'unpinch') s.unpinch = !s.unpinch; else if (k === 'chku') s.checks = Object.assign({}, s.checks, { user: !(s.checks && s.checks.user) }); else if (k === 'chkp') s.checks = Object.assign({}, s.checks, { photo: !(s.checks && s.checks.photo) }); else if (k === 'cap') s.cap.on = !s.cap.on; else if (k === 'wel') { if (!s.welcome.text) { await ans('اول متن خوش‌آمد را بده: /setwelcome متن', true); return true } s.welcome.on = !s.welcome.on } else if (k === 'flood') s.flood.on = !s.flood.on; else if (k === 'night') s.night.on = !s.night.on; else if (k === 'clean') s.clean = !s.clean; else if (k === 'bad') s.bad.on = !s.bad.on; else if (['cas', 'newbie', 'raid'].includes(k)) s.guard[k] = !s.guard[k] }
-  else if (p[1] === 'l' && LOCKS[p[2]]) s.locks[p[2]] = !s.locks[p[2]]
-  else if (p[1] === 'w') s.warn.max = +p[2] || 3
-  else if (p[1] === 'wa' && ['mute', 'kick', 'ban'].includes(p[2])) s.warn.act = p[2]
-  else { await ans(); return true }
-  await ghSave(env, chat, s); await ans('✅')
-  const v = panel(s, pre, panelPage(p))
+  const r = await ghApply(env, chat, p, ans)
+  if (r === 'stop') return true
+  if (r === 'none') { await ans(); return true }
+  const s2 = await ghGet(env, chat); await ans('✅')
+  const v = panel(s2, pre, panelPage(p))
   if (pre !== 'gh:') v.rows.push([B('⚙️ امکانات حرفه‌ای', 'gx:mp:' + chat, 'primary')])
   await call(env, 'editMessageText', { chat_id: here, message_id: c.message.message_id, text: v.text, parse_mode: 'HTML', reply_markup: { inline_keyboard: v.rows } })
   return true

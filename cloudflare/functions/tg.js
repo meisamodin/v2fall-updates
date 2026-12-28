@@ -1107,6 +1107,7 @@ export async function onRequestPost(ctx) {
       if (qt && !qt.startsWith('/') && ALERT_Q.test(qt)) { await partyCmd(gctx, m, 'alert', qt); return new Response('ok'); }
       if (qc === 'addq' || /^\/start\s+addq\b/.test(qt)) { await addqStart(gctx, m.chat.id, m.from.id); return new Response('ok'); }
       if (qc === 'designers') { await gameCmd(gctx, m, 'designers', ''); return new Response('ok'); }
+      if (/^\/start\s+gpanel\b/.test(qt) || qc === 'gpanel') { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🖥 پنل کامل مدیریت گروه‌هایت: همه‌ی کلیدها، قفل‌ها و اخطارها در یک صفحه. فقط گروه‌هایی که در آن‌ها ادمینی نشان داده می‌شوند.', reply_markup: { inline_keyboard: [[{ text: '🖥 باز کردن پنل', web_app: { url: 'https://dl.v2fall.com/gpanel/' } }]] } }); return new Response('ok') } // 28 Dec: the web panel (functions/gp)
       if (/^\/start\s+newfed\b/.test(qt)) { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🌐 برای ساختن فدراسیون بنویس:\n/newfed اسم دلخواه\n\nمثلاً: /newfed گروه‌های من' }); return new Response('ok'); }
       if (qc === 'id' || qc === 'whois' || /^(آیدی|ایدی|استعلام)$/.test(qt.trim())) { await whois(gctx, m, qt.replace(/^\/\w+(@\w+)?\s*/, '').replace(/^(آیدی|ایدی|استعلام)$/, '')); return new Response('ok'); }
       if (String(m.from.id) === admin && m.forward_origin && !m.document && await feedForward(env, m)) return new Response('ok'); // the owner forwards a post for his channel (feed.js)
