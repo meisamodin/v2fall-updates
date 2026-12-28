@@ -431,7 +431,7 @@ export async function feedCron(env) {
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
   // the owner asked: with automatic sending on, the posts left over (this hour's 5 are used up) still come to him as
   // suggestions, to send by hand if he wants: every one, each minute's run (up to 8 a run, the time a run has)
-  if (c.mode === 'auto' && c.ownCopy !== false && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 8)) take.push(Object.assign({}, x, { own: true }))
+  if (c.mode === 'auto' && c.ownCopy === true && admin) for (const x of cand.filter(x => !take.includes(x)).slice(0, 8)) take.push(Object.assign({}, x, { own: true }))
   for (const { s, p } of take) done[s.name] = Math.max(done[s.name], p.id)
   await Promise.all(take.map(async ({ s, p }) => { if (p.look && (s.topic === 'sport' || LIVE.test(p.text || '') || String(p.text || '').length < 220)) p.pic = await picInfo(env, p.look).catch(() => '') }))
   // the posts going out get the AI first, a few at a time (16 at once overran the free models and most came back empty);
