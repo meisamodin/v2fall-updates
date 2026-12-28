@@ -7,6 +7,22 @@ for u in sys.argv[1:]:
         b = r.read().decode('utf-8', 'replace'); print('HTTP', r.status, r.headers.get('content-type'), len(b))
     except Exception as e:
         print('ERR', e); continue
+    if b.lstrip()[:1] in '{[':  # JSON: its shape (keys, first item of each list, a few levels deep) instead of HTML clues
+        import json
+        def shape(v, d=0, k=''):
+            pad = '  ' * d
+            if isinstance(v, dict):
+                print(f'{pad}{k}{{}} keys:', list(v)[:30])
+                if d < 4:
+                    for kk, vv in list(v.items())[:30]:
+                        if isinstance(vv, (dict, list)): shape(vv, d + 1, kk + ' ')
+                        elif d < 4: print(f'{pad}  {kk} = {str(vv)[:80]}')
+            elif isinstance(v, list):
+                print(f'{pad}{k}[{len(v)}]')
+                if v and d < 4: shape(v[0], d + 1, '0 ')
+        try: shape(json.loads(b))
+        except Exception as e: print('json?', e)
+        continue
     print('classes:', collections.Counter(c for cl in re.findall(r'class="([^"]+)"', b) for c in cl.split()).most_common(45))
     print('data urls:', sorted(set(re.findall(r'''https?://[^\s"'<>]*(?:api|ajax|json|widget|live)[^\s"'<>]*''', b)))[:30])
     print('paths:', sorted(set(re.findall(r'''["'](/(?:api|ajax|match|standing|table|live|tournament)[^"'\s<>]*)''', b)))[:40])
