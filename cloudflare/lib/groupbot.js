@@ -596,12 +596,14 @@ export function answerButtons(gs, op) {
 export async function dailyBrief(env, botText) {
   const lv = await latest()
   const r = env.STATS ? await botText(env.STATS, false).catch(() => '') : ''
-  return ['☀️ صبح بخیر! وضعیت امروز:', String(r || '').slice(0, 2500), lv ? `\n🆕 آخرین نسخه‌ی V2Fall: ${lv.v} — v2fall.com` : '', '\n❓ سؤال داشتی منشنم کن: @v2fallbot'].filter(Boolean).join('\n')
+  // the version number isolated left-to-right, so «23.6» does not get mixed into the Persian around it
+  return ['☀️ صبح بخیر! وضعیت امروز:', String(r || '').slice(0, 2500), lv ? `\n🆕 آخرین نسخه‌ی V2Fall: \u2066${lv.v}\u2069 · v2fall.com` : '', '\n❓ سؤال داشتی منشنم کن: @v2fallbot'].filter(Boolean).join('\n')
 }
-// once a day, on the first message after 9:00 Tehran
+// once a day, on the first message between 9:00 and 13:00 Tehran (28 Dec: a quiet group got «صبح بخیر» at 17:38 —
+// after 13:00 the morning brief waits for the next morning)
 export function dailyDue(s) {
-  const t = new Date(Date.now() + 3.5 * 3600e3), day = t.toISOString().slice(0, 10)
-  return s.daily && t.getUTCHours() >= 9 && s.lastDaily !== day ? day : ''
+  const t = new Date(Date.now() + 3.5 * 3600e3), day = t.toISOString().slice(0, 10), h = t.getUTCHours()
+  return s.daily && h >= 9 && h < 13 && s.lastDaily !== day ? day : ''
 }
 
 // ---- spam: config links and sales ads from people who are not admins ----

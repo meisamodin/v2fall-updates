@@ -174,14 +174,16 @@ export async function summary(db) {
 
 // the bot's /radar answer
 export async function botText(db, en) {
-  const ops = (await summary(db)).filter(o => ISP[o.a]).slice(0, 10); // only operators we can name (AS29049 is Iran's route through Baku: many operators)
+  // only operators we can name (AS29049 is Iran's route through Baku: many operators), and only with enough reports to
+  // mean something (28 Dec: «همراه اول: ۱۰۰٪» from a handful of connections)
+  const ops = (await summary(db)).filter(o => ISP[o.a] && o.n >= 15).slice(0, 10);
   if (!ops.length) return en ? '📡 Filter Radar\n\nNot enough reports in the last 24 hours yet.' : '📡 رادار فیلترینگ\n\nهنوز در ۲۴ ساعت گذشته گزارش کافی نرسیده.';
   const L = [en ? '📡 Filter Radar — last 24 hours\nWhich kind of connection works on which operator, from anonymous reports of V2Fall apps.\n' : '📡 رادار فیلترینگ — ۲۴ ساعت گذشته\nکدام نوع اتصال روی کدام اپراتور جواب می‌دهد، از گزارش‌های ناشناس برنامه‌های V2Fall.\n'];
   for (const o of ops) {
     const p = pct(o.ok, o.n), dot = o.drop ? '⚠️' : p >= 70 ? '🟢' : p >= 40 ? '🟡' : '🔴';
     const b = o.best.slice(0, 2).map(x => label(x.k) + ' ' + (en ? pct(x.ok, x.n) + '%' : FA(pct(x.ok, x.n)) + '٪'));
     const cl = calLine(await calendar(db, o.a).catch(() => null), en);
-    L.push(`${dot} ${ispName(o.a, en)}: ${en ? p + '%' : FA(p) + '٪'}${o.drop ? (en ? ' — sudden drop in the last 2 h' : ' — افت ناگهانی در ۲ ساعت اخیر') : o.block ? (en ? ' — ' + famLabel(o.block.f) + ' blocked' : ' — ' + famLabel(o.block.f) + ' مختل') : o.slowAll ? (en ? ' — 🐢 slower in the last 2 h' : ' — 🐢 کندتر در ۲ ساعت اخیر') : ''}` + (b.length ? '\n   ' + (en ? 'best: ' : 'بهترین: ') + b.join(en ? ', ' : '، ') : '') + (cl ? '\n   ⏰ ' + cl : ''));
+    L.push(`${dot} ${ispName(o.a, en)}: ${en ? p + '%' : FA(p) + '٪'}${en ? ` (${o.n} connections)` : ` (${FA(o.n)} اتصال)`}${o.drop ? (en ? ' — sudden drop in the last 2 h' : ' — افت ناگهانی در ۲ ساعت اخیر') : o.block ? (en ? ' — ' + famLabel(o.block.f) + ' blocked' : ' — ' + famLabel(o.block.f) + ' مختل') : o.slowAll ? (en ? ' — 🐢 slower in the last 2 h' : ' — 🐢 کندتر در ۲ ساعت اخیر') : ''}` + (b.length ? '\n   ' + (en ? 'best: ' : 'بهترین: ') + b.join(en ? ', ' : '، ') : '') + (cl ? '\n   ⏰ ' + cl : ''));
   }
   L.push(en ? '\n🔒 Only counters per operator are kept: no IP, no server, no user.' : '\n🔒 فقط شمارنده برای هر اپراتور نگه داشته می‌شود: نه IP، نه سرور، نه کاربر.');
   return L.join('\n');
