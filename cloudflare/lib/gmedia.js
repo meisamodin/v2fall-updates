@@ -14,7 +14,7 @@ async function jget(url, init, ms = 6000) { try { const r = await fetch(url, Obj
 const clean = s => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 
 // the title in the question → an English title through Persian Wikipedia (Persian names of films and anime)
-async function titleOf(q) {
+export async function titleOf(q) {
   const t = q.replace(/[؟?!.،,«»"']/g, ' ').split(/\s+/).filter(w => w && !STOP.has(w.toLowerCase())).join(' ').trim()
   if (!t || t.length < 2) return { q: '', en: '', wiki: '' }
   if (/^[\x00-\x7f]+$/.test(t)) return { q: t, en: t, wiki: '' }
