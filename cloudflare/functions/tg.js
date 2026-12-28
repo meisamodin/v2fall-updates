@@ -1354,6 +1354,7 @@ function wxBrief(data) {
   const days = L.filter(l => /^\d{4}-\d{2}-\d{2}:/.test(l)).slice(0, 3), names = ['امروز', 'فردا', 'پس‌فردا']
   days.forEach((l, i) => { const m = l.match(/^[\d-]+: (-?\d+|\?)–(-?\d+|\?)°C, ([^,]*), rain ([\d.]+) mm.*?snow ([\d.]+) cm, gusts (\d+)/); if (!m) return
     const r = +m[4], sn = +m[5]
+    if (/نم‌نم/.test(m[3]) && r >= 2) m[3] = r < 5 ? 'باران سبک' : r < 15 ? 'باران' : 'باران شدید' // 28 Dec: «نم‌نم» with 6 mm read as a contradiction; the amount names it
     out.push(`📅 ${names[i]}: ${fa(m[1])}° تا ${fa(m[2])}°${m[3] ? ' · ' + m[3] : ''}${sn >= 0.5 ? ' · ❄️ ' + fa(sn.toFixed(0)) + ' سانت برف' : r >= 0.5 ? ' · 🌧 ' + fa(r.toFixed(1)) + ' میلی‌متر' : ''}${+m[6] >= 40 ? ' · 💨 ' + fa(m[6]) : ''}`) })
   out.push('📱 جزئیات ساعتی، رادار و هشدارها در اپ آروان هواشناسی')
   return out.join('\n')
