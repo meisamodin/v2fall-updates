@@ -78,10 +78,17 @@ async function iranNews() { try { const p = await readChannel('varzesh3'); retur
 // ESPN has no table for Iran's league: Wikipedia's current-season article has it (the Sports table module's numbers,
 // kept up to date by editors after each round); the order there is the standing
 // Iran's table as rows (the freshest source first; then Wikipedia's season table); [] when neither answers
-export async function iranRows() {
+export async function iranRows() { // the last good table is kept for a day: a slow source no longer turns the picture into text (29 Dec)
+  const c = globalThis.__irnRows
+  if (c && Date.now() - c.t < 20 * 60e3) return c.R
+  const R = await iranRows0().catch(() => [])
+  if (R.length) { globalThis.__irnRows = { t: Date.now(), R }; return R }
+  return c && Date.now() - c.t < 24 * 36e5 ? c.R : []
+}
+async function iranRows0() {
   // the freshest table first (updated right after each game); sources are never named in what the bot says
   try {
-    const r = await fetch('https://footba11.co/tournament/27', { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 600, cacheEverything: true } })
+    const r = await fetch('https://footba11.co/tournament/27', { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa' }, signal: AbortSignal.timeout(14000), cf: { cacheTtl: 600, cacheEverything: true } })
     if (r.ok) {
       const b = await r.text(), i = b.indexOf('_overall'), part = i > 0 ? b.slice(i) : b
       const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points'), w: g('won') || g('win') || g('wins'), d: g('drawn') || g('draw') || g('draws'), l: g('lost') || g('loss') || g('lose') || g('losses') } }).filter(r => r.n && r.p !== '')
