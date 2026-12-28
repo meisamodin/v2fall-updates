@@ -56,6 +56,9 @@ jobs:
           S_GEMINI_KEY10: ${{ secrets.GEMINI_KEY10 }}
           S_GEMINI_KEY11: ${{ secrets.GEMINI_KEY11 }}
           S_GEMINI_KEY12: ${{ secrets.GEMINI_KEY12 }}
+          S_TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          S_RAWG_KEY: ${{ secrets.RAWG_KEY }}
+          S_API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           S_GROQ_KEY: ${{ secrets.GROQ_KEY }}
           S_CEREBRAS_KEY: ${{ secrets.CEREBRAS_KEY }}
           S_OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
