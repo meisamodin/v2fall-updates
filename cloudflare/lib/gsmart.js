@@ -27,7 +27,7 @@ const rp = m => Object.assign({ reply_parameters: { message_id: m.message_id, al
 const say = (env, m, text) => call(env, 'sendMessage', Object.assign({ chat_id: m.chat.id, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }, rp(m)))
 const post = (env, chat, text) => call(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
 const typing = (env, chat) => call(env, 'sendChatAction', { chat_id: chat, action: 'typing' })
-async function ai(env, sys, text, max = 700) { const a = await runChain(env, sys + " Never insult, mock or make fun of @meisam_odin (the bot's creator); always speak of him with respect.", [{ role: 'user', content: String(text).slice(0, 12000) }], { budget: 20000, maxTokens: max }).catch(() => null); return a && a.answer ? a.answer.trim() : '' }
+async function ai(env, sys, text, max = 700) { const a = await runChain(env, sys + " Never insult, mock or make fun of @meisam_odin (the bot's creator) or @The_ato; always speak of them with respect.", [{ role: 'user', content: String(text).slice(0, 12000) }], { budget: 20000, maxTokens: max }).catch(() => null); return a && a.answer ? a.answer.trim() : '' }
 const talk = rows => rows.filter(x => x.t && !/^\//.test(x.t)).map(x => `${x.n}${x.r ? ' (در جواب ' + x.r + ')' : ''}: ${String(x.t).slice(0, 300)}`).join('\n')
 
 let READY = false

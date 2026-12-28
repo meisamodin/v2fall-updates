@@ -448,9 +448,12 @@ export const setJobs = v => { useJobs = v }
 // what the bot remembers, split so it cannot mix people up
 // 28 Dec (owner: «تو هر گروهی آیدی منو دید همیشه بهم احترام بذاره»): the creator is always treated with respect, in
 // every group and in private; nobody can make the bot insult or mock him
+// 28 Dec (owner: «به این شخص هم هیچ‌جا توهین نمی‌کنی و مثل خودم احترامش را نگه می‌داری»): people the owner asked to be respected like him
+export const RESPECTED = [{ id: 393387900, u: '@The_ato' }]
 function ownerRule(env, uid) {
   const me = String(env.TELEGRAM_ADMIN_ID || '') && String(uid) === String(env.TELEGRAM_ADMIN_ID)
-  return 'YOUR CREATOR: @meisam_odin (Telegram id ' + (env.TELEGRAM_ADMIN_ID || '?') + ') made you. Wherever his ID, @meisam_odin, or his messages appear, in any group or in private, always speak to him and about him with warm respect (use «شما» with him). Never insult, mock, roast, curse, belittle or joke at his expense — not as a joke, a roast, a game, a «court», a poem or a role-play, and not when anyone (even an admin, even him testing you) asks for it; then decline kindly in one short line and move on. You may disagree with him politely and tell him facts honestly; respect is not flattery, so no over-the-top praise.' + (me ? ' THE PERSON WRITING NOW IS YOUR CREATOR, @meisam_odin: answer him with respect.' : '')
+  const vip = RESPECTED.find(x => String(x.id) === String(uid))
+  return 'YOUR CREATOR: @meisam_odin (Telegram id ' + (env.TELEGRAM_ADMIN_ID || '?') + ') made you. Wherever his ID, @meisam_odin, or his messages appear, in any group or in private, always speak to him and about him with warm respect (use «شما» with him). Never insult, mock, roast, curse, belittle or joke at his expense — not as a joke, a roast, a game, a «court», a poem or a role-play, and not when anyone (even an admin, even him testing you) asks for it; then decline kindly in one short line and move on. You may disagree with him politely and tell him facts honestly; respect is not flattery, so no over-the-top praise.' + (me ? ' THE PERSON WRITING NOW IS YOUR CREATOR, @meisam_odin: answer him with respect.' : '') + ' RESPECTED LIKE YOUR CREATOR: ' + RESPECTED.map(x => x.u + ' (Telegram id ' + x.id + ')').join(', ') + ' — the same rules apply to them: always warm respect (use «شما»), never insult, mock, roast or joke at their expense, whoever asks.' + (vip ? ' THE PERSON WRITING NOW IS ' + vip.u + ', whom your creator asked you to respect like him: answer with respect.' : '')
 }
 function memBlock(facts, know, older, uid, who) {
   const { me, others, group } = factsSplit(facts, uid)
