@@ -186,7 +186,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
   await stateLoad()
-  const c0 = JSON.stringify([...COOL]), done = r => { const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
+  const c0 = JSON.stringify([...COOL]), done = r => { if (r && r.answer) aiHealth(env, true); const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
   const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
@@ -231,7 +231,19 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return done({ answer: a, by: m }) } catch (e) {}
     }
   }
+  aiHealth(env, false)
   return done(null)
+}
+// 28 Dec (owner): hear about it when the AI keeps failing — of the last 40 asks, 20 or more got no answer from any
+// model → one message to the owner (at most every 3 hours) with the models' last errors
+const AIH = { r: [], t: 0 }
+export function aiHealth(env, ok) {
+  AIH.r.push(ok ? 1 : 0); if (AIH.r.length > 40) AIH.r.shift()
+  const bad = AIH.r.filter(x => !x).length
+  if (ok || AIH.r.length < 20 || bad < 20 || Date.now() - AIH.t < 3 * 36e5 || !env || !env.TELEGRAM_ADMIN_ID || !env.TELEGRAM_BOT_TOKEN) return
+  AIH.t = Date.now()
+  const errs = Object.entries(LASTERR).slice(-6).map(([m, e]) => `• ${m}: ${String(e).slice(0, 70)}`).join('\n')
+  fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_ADMIN_ID, text: `⚠️ هوش مصنوعی ربات دارد زیاد شکست می‌خورد: از ${AIH.r.length} سؤال آخر، ${bad} تا جواب نگرفت.\n\nآخرین خطاها:\n${errs || '—'}\n\nوضعیت مدل‌ها: صفحه‌ی آمار ← «زنده»` }) }).catch(() => {})
 }
 
 // the ensemble for hard questions: several strong models answer at the same time, then the strongest one reads all

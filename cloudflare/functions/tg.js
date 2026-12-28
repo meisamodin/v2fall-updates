@@ -1284,6 +1284,10 @@ export async function onRequestPost(ctx) {
       return new Response('ok');
     }
     if (cmd === 'memory' || cmd === 'forget') { if (cmd === 'forget') { await factsForget(env, chat, text.replace(/^\/forget\s*/, '')); await say(env, chat, '🧹 پاک شد.') } else { const f = await factsGet(env, chat); await say(env, chat, f.length ? '🧠 ' + f.map(x => '• ' + factShow(x)).join('\n').slice(0, 3800) : '🧠 هنوز چیزی یادم نمانده.') } return new Response('ok') }
+    // 28 Dec: in private too — /goals on استقلال (or «یادآوری بازی‌های استقلال»): the team's games here, an hour before
+    // each one, the line-ups, the goals and the final score
+    { const gm2 = /^\/goals(?:@\w+)?\s*(.*)$/i.exec(text || '') || /^(?:یادآوری|اعلان|خبر)(?:ی)? بازی(?:‌| )?(?:های|ها)? (.{2,30})$/.exec(text || '')
+      if (gm2) { const { goalsCmd } = await import('../lib/gfoot.js'); await goalsCmd(env, chat, /^\//.test(text) ? gm2[1] : 'on ' + gm2[1], true); return new Response('ok') } }
     if (cmd) { await menu(chat); return new Response('ok'); }
     // a person who asked for support (the menu button or words like «پشتیبانی») reaches the admin as before;
     // everything else is answered by the assistant, with a button to hand it to a human
@@ -1303,6 +1307,7 @@ export async function onRequestPost(ctx) {
         await memAdd(chat, who, text || (m.photo ? '[عکس]' : m.voice ? '[پیام صوتی]' : '[فایل]'), false, env, chat)
         d.origin = new URL(ctx.request.url).origin
         await deliver(env, d, a); await memAdd(chat, '', String(typeof a === 'object' ? a.text : a).replace(/```[\s\S]*?```/g, '[code]'), true, env, 0, who)
+        if (m.voice) try { const { voiceReply } = await import('../lib/gtts.js'); await voiceReply(env, chat, typeof a === 'object' ? a.text : a, m.message_id) } catch (e) {} // talked to → talks back (28 Dec)
         await factsLearn(env, chat).catch(() => {})
       })())
       return new Response('ok')

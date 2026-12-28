@@ -310,6 +310,13 @@ export async function goalsCron(env) {
   const B0 = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date()).then(r => r.map(m => ({ ...m, lg: m.lg || l })))))).flat()
   const ms = B0.filter(m => m.state !== 'pre')
   // 28 Dec: the starting elevens, once, as soon as ESPN has both (about an hour before kick-off)
+  // a chat that follows a TEAM (not a whole league) gets «in an hour» once, with the time (28 Dec)
+  for (const m of B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 65 * 6e4 && new Date(m.t) - Date.now() > 40 * 6e4)) {
+    const tto = [...new Set(Object.keys(subs).filter(t => !t.startsWith('L:') && (same(m.h, t) || same(m.a, t))).flatMap(t => subs[t]))]; if (!tto.length) continue
+    const k = 'goals:rm:' + m.id; if (await fs.get(k)) continue
+    await fs.put(k, '1', { expirationTtl: 2 * 86400 })
+    for (const c of tto) await call(env, 'sendMessage', { chat_id: c, text: `⏰ <b>حدود یک ساعت دیگر</b>\n${esc(nm(m.h))} — ${esc(nm(m.a))}\n🕒 ${when(m.t)}${LN[m.lg] ? '\n🏆 ' + LN[m.lg] : ''}`, parse_mode: 'HTML', disable_web_page_preview: true })
+  }
   for (const m of B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4)) {
     const to = who(m); if (!to.length) continue
     const k = 'goals:lu:' + m.id; if (await fs.get(k)) continue

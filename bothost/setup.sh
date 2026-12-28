@@ -56,6 +56,8 @@ if [ ! -f "$APP/render/node_modules/vazirmatn/fonts/ttf/Vazirmatn-Bold.ttf" ] ||
   mkdir -p "$APP/render" && (cd "$APP/render" && { [ -f package.json ] || echo '{"name":"render","private":true}' > package.json; } && npm i --silent --no-audit --no-fund @resvg/resvg-js@2 vazirmatn >/dev/null 2>&1) || echo "render: install failed (text tables only)"
   chmod -R a+rX "$APP/render" 2>/dev/null || true
 fi
+# voice replies need ffmpeg (OGG/Opus); the bot works without it
+command -v ffmpeg >/dev/null || apt-get install -y -qq ffmpeg >/dev/null 2>&1 || echo "ffmpeg: install failed (no voice replies)"
 cat > /etc/systemd/system/v2fall-bot.service <<UNIT
 [Unit]
 Description=V2Fall Telegram bot

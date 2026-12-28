@@ -19,6 +19,12 @@ try {
   const fd = path.join(RD, 'node_modules/vazirmatn/fonts/ttf'), files = ['Regular', 'SemiBold', 'Bold', 'ExtraBold'].map(w => path.join(fd, `Vazirmatn-${w}.ttf`)).filter(f => fs.existsSync(f))
   if (files.length) globalThis.__svgPng = svg => new Resvg(svg, { font: { fontFiles: files, loadSystemFonts: false, defaultFontFamily: 'Vazirmatn' } }).render().asPng()
 } catch (e) { console.log('render: off (' + String(e && e.message || e).slice(0, 80) + ')') }
+// voice replies (28 Dec): raw speech (16-bit PCM) → an OGG/Opus voice note with ffmpeg, when ffmpeg is installed
+try {
+  const { spawnSync } = await import('node:child_process')
+  if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0)
+    globalThis.__toOgg = (pcm, rate = 24000) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { input: pcm, maxBuffer: 64 << 20, timeout: 30000 }); return r.status === 0 && r.stdout && r.stdout.length ? r.stdout : null }
+} catch (e) {}
 
 const ROOT = process.env.BOT_ROOT || '/opt/v2fall-bot/app/cloudflare'
 const DATA = process.env.BOT_DATA || '/var/lib/v2fall-bot'
@@ -172,5 +178,24 @@ http.createServer(async (req, res) => {
 
 // ---- the timer: what GitHub Actions' bot-cron did every 5 minutes, now every minute from here ----
 const tickKey = crypto.createHash('sha256').update('v2fall-gtick:' + (ENV.TELEGRAM_BOT_TOKEN || '')).digest('hex').slice(0, 32)
+// 28 Dec: the whole database every night (04:15 Tehran) — a compact copy (VACUUM INTO), gzipped, to the owner in
+// Telegram when under 48 MB, and the last 3 kept on the server; a broken disk or a bad deploy loses at most a day
+async function fullBackup() {
+  try {
+    const zlib = await import('node:zlib'), dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, { recursive: true })
+    const day = new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10), tmp = path.join(dir, 'tmp.sqlite'), out = path.join(dir, `bot-${day}.sqlite.gz`)
+    if (fs.existsSync(out)) return
+    try { fs.unlinkSync(tmp) } catch (e) {}
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`)
+    fs.writeFileSync(out, zlib.gzipSync(fs.readFileSync(tmp), { level: 9 })); fs.unlinkSync(tmp)
+    for (const f of fs.readdirSync(dir).filter(f => /^bot-.*\.sqlite\.gz$/.test(f)).sort().slice(0, -3)) fs.unlinkSync(path.join(dir, f))
+    const size = fs.statSync(out).size, T = ENV.TELEGRAM_BOT_TOKEN, A = ENV.TELEGRAM_ADMIN_ID
+    if (T && A && size < 48e6) { const fd = new FormData(); fd.append('chat_id', String(A)); fd.append('disable_notification', 'true')
+      fd.append('caption', `🗄 پشتیبان کامل دیتابیس ربات — ${day} (${(size / 1e6).toFixed(1)} MB)\nسه نسخه‌ی آخر روی خود سرور هم نگه داشته می‌شود.`)
+      fd.append('document', new Blob([fs.readFileSync(out)]), path.basename(out)); await fetch(`https://api.telegram.org/bot${T}/sendDocument`, { method: 'POST', body: fd }) }
+    log('backup', path.basename(out), size)
+  } catch (e) { log('backup failed', e && e.message) }
+}
+if (!process.env.NO_TICK) setInterval(() => { const t = new Date(Date.now() + 3.5 * 36e5); if (t.getUTCHours() === 4 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 25) fullBackup() }, 5 * 60e3)
 if (!process.env.NO_TICK) setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
 process.on('unhandledRejection', e => log('unhandled', e && e.message))
