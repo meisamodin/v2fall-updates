@@ -253,8 +253,8 @@ const TAGS = [[/میوه|سبزی|گوشت|مرغ|تخم[‌ ]?مرغ|برنج|�
 // whole words only: «نان» (bread) was found inside «فرناندز» and a football post got #قیمت_کالا (27 Dec)
 const WORD = new Map(), wordRe = re => { let w = WORD.get(re); if (!w) { w = new RegExp('(?:^|[^\\p{L}\\u200c])(?:' + re.source.replace(/\\s$|(?<=[^\\]) \|/g, '|').replace(/ $/, '') + ')(?=$|[^\\p{L}]|\\u200c?(?:ها|های|ی|ه|ش|ان|اش)(?:$|[^\\p{L}]))', 'u' + (re.flags.includes('i') ? 'i' : '')); WORD.set(re, w) } return w }
 // 28 Dec (owner: «#مسکن» on a football post — «خارج از خانه» = away game): a sports post gets no money/housing tags
-const SPORT_RE = /فوتبال|لیگ برتر|لیگ قهرمانان|جام جهانی|گل ?زن|گلزنی|دقیقه ?\d|بازیکن|سرمربی|ورزش|والیبال|بسکتبال|کشتی|المپیک|تنیس|فوتسال/
-const NON_SPORT = new Set(['مسکن', 'قیمت', 'قیمت_کالا', 'معیشت'])
+const SPORT_RE = /فوتبال|توپ طلا|بالن دور|فیفا|یوفا|رونالدو|مسی|لیگ برتر|لیگ قهرمانان|جام جهانی|گل ?زن|گلزنی|دقیقه ?\d|بازیکن|سرمربی|ورزش|والیبال|بسکتبال|کشتی|المپیک|تنیس|فوتسال/
+const NON_SPORT = new Set(['مسکن', 'قیمت', 'قیمت_کالا', 'معیشت', 'طلا_و_سکه', 'قیمت_دلار', 'بورس', 'ارز_دیجیتال', 'خودرو']) // 29 Dec: «توپ طلا» (Ballon d'Or) got #طلا_و_سکه
 function tagsFor(text) { const t = String(text || ''), out = [], sport = SPORT_RE.test(t); for (const [re, tag] of TAGS) { if (sport && NON_SPORT.has(tag)) continue; if (out.length >= 3) break; if (wordRe(re).test(t) && !out.includes('#' + tag)) out.push('#' + tag) } if (out.includes('#قیمت_کالا')) { const i = out.indexOf('#قیمت'); if (i >= 0) out.splice(i, 1) } if (!out.length) out.push('#خبر_روز'); if (out.length < 3 && !out.includes('#خبر_روز')) out.push('#خبر'); return out.slice(0, 3).join(' ') }
 const cleanBody = (t, c) => { let x = String(t || '').split('\n').filter(l => !/^\s*(⏳ ارسال خودکار نشد|📰 (<b>)?پست پیشنهادی|🖼 |🎬 |🔗 t\.me\/|📰 این پست را)/.test(l)).join('\n'); if (c && c.sign) for (const sl of String(c.sign).split('\n').map(z => z.trim()).filter(Boolean)) x = x.split('\n').filter(l => l.trim() !== sl).join('\n'); x = x.split('\n').filter(l => !/^\s*(#[^\s#]+\s*)+$/.test(l)).join('\n'); return x.replace(/\n{3,}/g, '\n\n').trim() }
 async function publish(env, c, text, ph) {
