@@ -38,7 +38,7 @@ export const PROVIDERS = [
   { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
   // Z.ai: GLM Flash models, free with an account (about 1,000 requests a day)
   { key: 'ZAI_KEY', kind: 'oai', url: 'https://api.z.ai/api/paas/v4/chat/completions', models: ['glm-4.7-flash', 'glm-4.5-flash'] },
-  { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile'] },
+  { key: 'GROQ_KEY', kind: 'oai', url: 'https://api.groq.com/openai/v1/chat/completions', models: ['openai/gpt-oss-120b', 'qwen/qwen3-32b', 'openai/gpt-oss-20b'] },
   { key: 'CEREBRAS_KEY', kind: 'oai', url: 'https://api.cerebras.ai/v1/chat/completions', models: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'] },
   // OpenRouter: one request tries a list of free models in turn on its side (its «models» fallback), three at a time
   { key: 'OPENROUTER_KEY', kind: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', models: [['deepseek/deepseek-chat-v3.1:free', 'qwen/qwen3-235b-a22b:free', 'openai/gpt-oss-120b:free'], ['moonshotai/kimi-k2:free', 'z-ai/glm-4.5-air:free', 'meta-llama/llama-3.3-70b-instruct:free'], ['google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.2-24b-instruct:free', 'openrouter/free']] },
@@ -83,7 +83,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
     parts: [{ text: String(m.content || '') }],
   }))
   if (gemma && contents.length) contents[0].parts[0].text = sys + '\n\n---\n\n' + contents[0].parts[0].text
-  const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(Math.max(o.maxTokens || MAX_TOKENS, (o.maxTokens || MAX_TOKENS) < 2000 && !gemma ? 1024 : 0), gemma ? 8192 : 65536) }, !gemma && (o.maxTokens || MAX_TOKENS) < 2000 ? { thinkingConfig: /gemini-3/.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 } } : {}, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
+  const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(Math.max(o.maxTokens || MAX_TOKENS, (o.maxTokens || MAX_TOKENS) < 2000 && !gemma ? 1024 : 0), gemma ? 8192 : 65536) }, !gemma && (o.maxTokens || MAX_TOKENS) < 2000 ? (/-latest/.test(model) ? {} : { thinkingConfig: /gemini-3/.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 } }) : {}, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + String(model).replace(/#\d+$/, '') + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
@@ -192,6 +192,9 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
   if (ROLES[role]) { const mine = pairs.filter(x => ROLES[role].test(x[0].key)), rest = pairs.filter(x => !ROLES[role].test(x[0].key)); pairs.length = 0; pairs.push(...mine, ...rest) }
+  // 28 Dec: background jobs and the feed (40 asks in 25 minutes) used up the people's Gemini quota — they may use only Flash-Lite
+  // (its own daily quota); Flash and the preview stay for people's questions
+  if (role === 'bg' || role === 'feed') { const keep = pairs.filter(x => !/^GEMINI/.test(x[0].key) || /lite/.test(String(x[1]))); pairs.length = 0; pairs.push(...keep) }
   else { const wi = pairs.findIndex(x => String(x[1]) === WIN.m); if (wi > 0 && scoreOf(WIN.m) >= 0.45) pairs.unshift(pairs.splice(wi, 1)[0]) }
   // every model resting (27 Dec: «cold: 27», the bot answered nothing for hours): a rest is a guess, so then try them all again
   const allCold = pairs.length && pairs.every(([, m]) => cold(String(m)))

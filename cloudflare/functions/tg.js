@@ -1040,7 +1040,7 @@ export async function onRequestPost(ctx) {
           await tg(env, 'sendChatAction', { chat_id: gch, action: 'typing' })
           if (!media && priceAsk(gt)) { await tg(env, 'sendMessage', Object.assign({ chat_id: gch, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, text: await priceCard(gt), reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }, gm.is_topic_message ? { message_thread_id: gm.message_thread_id } : {})); return } // gold, coins, dollar: a direct card
           const a = await groupAnswer(env, { chat: gch, user: gf.id || 0, who, text: gt, replyText: reply ? reply.text || '' : '', media, seller: !!s.seller, casual: ask === 'casual', auto: ask === 'auto', quoted: mentioned && !reply && gm.reply_to_message ? (gm.reply_to_message.text || gm.reply_to_message.caption || '') : '' })
-          if (!a) return
+          if (!a) { if (ask === true) await tg(env, 'sendMessage', { chat_id: gch, text: 'الان سرویس‌های هوش مصنوعی‌ام شلوغ‌اند و جواب نرسید؛ چند دقیقه‌ی دیگر دوباره بپرس 🙏', reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }); return } // 28 Dec: never silence on a direct question
           const d = { chat: gch, toName: who, replyTo: gm.message_id, thread: gm.is_topic_message ? gm.message_thread_id : 0 }
           d.origin = new URL(ctx.request.url).origin
           await deliver(env, d, a)
