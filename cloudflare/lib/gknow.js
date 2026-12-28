@@ -29,6 +29,7 @@ async function wikiSum(lang, title) {
 }
 
 const LAW = /قانون|قانونی|ماده ?\d|ماده ی|حقوقی|حقوق (?:کار|شهروندی|مدنی)|دادگاه|دادسرا|مهریه|نفقه|طلاق|حضانت|ارث|وراثت|وصیت|اجاره ?نامه|قولنامه|سند|چک برگشتی|کیفری|مجازات|جرم|شکایت|وکیل|دیه|قرارداد|بیمه ی? (?:بیکاری|تامین)|سربازی|معافیت|مالیات/
+const SUBST = /مواد(?! ?(?:اولیه|غذایی|شیمیایی|درسی|قانون))|مخدر|کوکائین|(?<![\u0600-\u06FF])کوک(?![\u0600-\u06FF])|کراک|شیشه|تریاک|هروئین|هرویین|حشیش|ماری ?جوانا|(?<![\u0600-\u06FF])گل(?![\u0600-\u06FF])(?= ?(?:کشیدن|بکشم|میکشی|می کشی|زدن))|اکستازی|(?<![\u0600-\u06FF])اکس(?![\u0600-\u06FF])|ال ?اس ?دی|قارچ جادویی|ترامادول|متادون|بوپرنورفین|کتامین|مت ?آمفتامین|آمفتامین|مشروب|الکل|عرق سگی|ترک اعتیاد|اعتیاد|اوردوز|اوور ?دوز|نشئه|خمار|ویپ|سیگار|قلیان/
 const DRUG = /دارو|قرص|کپسول|شربت|آمپول|عوارض|تداخل|استامینوفن|ایبوپروفن|آموکسی|سرماخوردگی چی بخورم|آنتی ?بیوتیک|مسکن/
 const STUDY = /درس|دانشگاه|کنکور|امتحان|تعریف|فرمول|قضیه|مفهوم|یعنی چی|یعنی چه|چیست\?|توضیح بده|اثبات|مسئله|معادله|انتگرال|مشتق|فیزیک|شیمی|زیست|اقتصاد|حسابداری|برنامه ?نویسی|الگوریتم|تاریخ ?(?:ایران|جهان)|فلسفه|روانشناسی/
 const SPORT = /والیبال|کشتی|بسکتبال|تنیس|فرمول ?(?:یک|1)|\bf1\b|ufc|بوکس|هندبال|شطرنج|المپیک|تکواندو|کاراته|وزنه ?برداری|فوتسال|nba|nfl|موتو ?جی ?پی|دوچرخه ?سواری|شنا/i
@@ -49,7 +50,11 @@ export async function knowFor(q, env) {
       if (L) out.push(`DRUG LABEL (official, ${en}): uses: ${strip((L.indications_and_usage || []).join(' ')).slice(0, 500)} · warnings: ${strip((L.warnings || L.boxed_warning || []).join(' ')).slice(0, 600)} · interactions: ${strip((L.drug_interactions || []).join(' ')).slice(0, 400)}\nExplain in simple Persian; never give a personal dose or tell someone to start or stop a medicine — for that, a doctor or pharmacist.`)
     }
   }
-  if (STUDY.test(q) && !LAW.test(q)) {
+  if (SUBST.test(q)) { // owner, 29 Dec: «در مورد مواد هم ازش پرسیدن کامل جواب بده» — full, honest facts; never how-to
+    const t = await titleOf(q), [fa, en] = await Promise.all([t.q ? wikiSum('fa', t.q) : '', t.en ? wikiSum('en', t.en) : ''])
+    out.push((fa || en ? 'ENCYCLOPEDIA (Wikipedia):\n' + [fa && 'fa — ' + fa, en && 'en — ' + en].filter(Boolean).join('\n') + '\n' : '') + `SUBSTANCES (drugs, alcohol, smoking, addiction): this is a real question — answer it seriously and completely, like a well-informed friend, not with a joke and not by pretending it was about a soft drink. If a word can be street slang or an everyday thing (کوک = cocaine or Coca-Cola, شیشه = meth or glass, گل = weed or flower) and anything suggests drugs, answer the drug meaning; if really unclear, cover both in one line each. Give the facts plainly: what it is, how it acts on the body and brain, short- and long-term effects, how addictive it is, the real dangers (heart, psychosis, dependence, impure street supply), dangerous mixes (e.g. with alcohol or other drugs), signs of overdose and what to do (call 115 at once, keep the person on their side, never leave them alone), and one short line on Iranian law (possession and use are crimes with heavy penalties). For «which is better/stronger» questions, compare the HARMS honestly and say neither is safe; never recommend one. Never give doses, how to take, prepare, cook, grow, buy or hide anything, or how to pass a drug test. If someone wants to quit or a friend is in trouble, be warm and practical: quitting is possible, the first step is a doctor or an addiction treatment centre (مراکز ترک اعتیاد / کلینیک‌های درمان سوءمصرف مواد), and some drugs (alcohol, benzodiazepines, opioids) are dangerous to stop alone without a doctor. No moralising, no lecture — facts.`)
+  }
+  if (STUDY.test(q) && !LAW.test(q) && !SUBST.test(q)) {
     const t = await titleOf(q), [fa, en] = await Promise.all([t.q ? wikiSum('fa', t.q) : '', t.en ? wikiSum('en', t.en) : ''])
     if (fa || en) out.push('ENCYCLOPEDIA (Wikipedia):\n' + [fa && 'fa — ' + fa, en && 'en — ' + en].filter(Boolean).join('\n') + '\nTeach it clearly step by step, with a small example; for a problem, show the working and check the result.')
   }
