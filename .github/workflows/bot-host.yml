@@ -155,9 +155,10 @@ jobs:
           A="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           DB=$(curl -sS -H "$H" "$A/d1/database?per_page=100" | jq -r '.result[] | select(.name=="v2fall-stats") | .uuid' | head -1)
           q() { curl -sS -X POST -H "$H" -H 'content-type: application/json' "$A/d1/database/$DB/query" --data "$(jq -cn --arg s "$1" '{sql:$s}')" | jq -c 'if .success then .result[0].results else error(tostring) end'; }
-          C=$(q "SELECT * FROM counts") && W=$(q "SELECT * FROM awi") && R=$(q "SELECT * FROM crash" || echo '[]')
-          jq -n --argjson c "$C" --argjson a "$W" --argjson r "$R" '{counts:$c, awi:$a, crash:$r}' > statsync.json
-          echo "rows: $(echo "$C" | jq length) counts, $(echo "$W" | jq length) installs, $(echo "$R" | jq length) errors"
+          # files, not shell arguments: the history is too big for one command line («Argument list too long»)
+          q "SELECT * FROM counts" > c.json && q "SELECT * FROM awi" > a.json && { q "SELECT * FROM crash" > r.json || echo '[]' > r.json; }
+          jq -n --slurpfile c c.json --slurpfile a a.json --slurpfile r r.json '{counts:$c[0], awi:$a[0], crash:$r[0]}' > statsync.json
+          echo "rows: $(jq length c.json) counts, $(jq length a.json) installs, $(jq length r.json) errors"; rm -f c.json a.json r.json
           scp -q statsync.json bothost/statsync.mjs bot:/tmp/ && rm -f statsync.json
           ssh bot 'mv /tmp/statsync.json /var/lib/v2fall-bot/ && chown v2fall-bot /var/lib/v2fall-bot/statsync.json && sudo -u v2fall-bot node /tmp/statsync.mjs && rm -f /var/lib/v2fall-bot/statsync.json'
       - name: Filter Radar history from Cloudflare to the server (once)
