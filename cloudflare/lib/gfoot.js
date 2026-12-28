@@ -163,6 +163,7 @@ export async function footAnswer(env, chat, reply, w, cap) {
   // 28 Dec (owner): «جدول لیگ فرانسه رو بفرست» in a chat gets the up-to-date table as the full picture, like after a match
   if (w[0] === 'table' && !cap && chat) {
     const rows = await tableRows(w[1]).catch(() => null), when = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+    if (!rows || !rows.length) globalThis.__renderLast = { at: new Date().toISOString(), err: 'no rows ' + w[1] }
     if (rows && rows.length && await sendTablePhoto(env, chat, `📊 <b>جدول ${LN[w[1]] || ''}</b>`, tableSvg('جدول ' + (LN[w[1]] || ''), 'به‌روز تا ' + when, rows.slice(0, 24)), reply)) return { ok: true }
   }
   if (w[0] === 'scorers') {

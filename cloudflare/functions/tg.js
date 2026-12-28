@@ -886,6 +886,8 @@ export async function onRequestPost(ctx) {
       const cmd = cm ? cm[1].toLowerCase() : ''
       if (cmd === 'v2map') { await v2mapCmd((m, b) => tg(env, m, b), gch, cm ? cm[3] || '' : '', gm.message_id); return new Response('ok') } // V2Fall map pictures (gv2map.js)
       const mentioned = /@v2fallbot/i.test(gt)
+      // 28 Dec (owner: tables still came as text): a table or a prediction («وی تو فال جدول لیگ برتر ایران بگو») goes straight to the picture, before any AI path
+      if (!cmd && gt && !gf.is_bot) { const fw0 = footWord(gt); if (fw0 && (fw0[0] === 'table' || fw0[0] === 'pred')) { await footAnswer(env, gch, gm.message_id, fw0); return new Response('ok') } }
       if (gt && !gf.is_bot) ctx.waitUntil(aliasLearn(env, gch, gt, irCity).catch(() => {})) // a group's own names for places (galias.js)
       if (cmd === 'alias' && (String(gf.id) === admin || await gIsAdmin(env, gch, gf.id).catch(() => false))) { await tg(env, 'sendMessage', { chat_id: gch, text: await aliasCmd(env, gch, gt.replace(/^\/\w+(@\w+)?\s*/, ''), irCity), reply_parameters: { message_id: gm.message_id, allow_sending_without_reply: true } }); return new Response('ok') }
       { // group management commands, also as Persian words («بن»، «سکوت ۱۰ دقیقه»، «اخطار»، «قوانین»، «پنل»)
