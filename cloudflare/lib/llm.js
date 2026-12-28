@@ -25,14 +25,14 @@ export const PROVIDERS = [
   { key: 'ANTHROPIC_KEY', kind: 'claude', models: ['claude-sonnet-5-5', 'claude-haiku-5-5'] },
   { key: 'OPENAI_KEY', kind: 'oai', url: 'https://api.openai.com/v1/chat/completions', models: ['gpt-4.1', 'gpt-4o'] },
   { key: 'DEEPSEEK_KEY', kind: 'oai', url: 'https://api.deepseek.com/chat/completions', models: ['deepseek-chat'] },
-  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest'] }, // Gemma 3 27B: a much larger free daily quota on the same key
+  { key: 'GEMINI_KEY', kind: 'gemini', models: ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview'] }, // Gemma 3 27B: a much larger free daily quota on the same key
   // more Google accounts (GEMINI_KEY2 … GEMINI_KEY6): each has its own free daily quota, tried when the first is used up;
   // «#n» keeps each account's rests and errors apart (it is taken off before the request)
-  { key: 'GEMINI_KEY2', kind: 'gemini', models: ['gemini-3-flash-preview#2', 'gemini-flash-latest#2', 'gemini-flash-lite-latest#2'] },
-  { key: 'GEMINI_KEY3', kind: 'gemini', models: ['gemini-3-flash-preview#3', 'gemini-flash-latest#3', 'gemini-flash-lite-latest#3'] },
-  { key: 'GEMINI_KEY4', kind: 'gemini', models: ['gemini-3-flash-preview#4', 'gemini-flash-latest#4', 'gemini-flash-lite-latest#4'] },
-  { key: 'GEMINI_KEY5', kind: 'gemini', models: ['gemini-3-flash-preview#5', 'gemini-flash-latest#5', 'gemini-flash-lite-latest#5'] },
-  { key: 'GEMINI_KEY6', kind: 'gemini', models: ['gemini-3-flash-preview#6', 'gemini-flash-latest#6', 'gemini-flash-lite-latest#6'] },
+  { key: 'GEMINI_KEY2', kind: 'gemini', models: ['gemini-flash-latest#2', 'gemini-flash-lite-latest#2', 'gemini-3-flash-preview#2'] },
+  { key: 'GEMINI_KEY3', kind: 'gemini', models: ['gemini-flash-latest#3', 'gemini-flash-lite-latest#3', 'gemini-3-flash-preview#3'] },
+  { key: 'GEMINI_KEY4', kind: 'gemini', models: ['gemini-flash-latest#4', 'gemini-flash-lite-latest#4', 'gemini-3-flash-preview#4'] },
+  { key: 'GEMINI_KEY5', kind: 'gemini', models: ['gemini-flash-latest#5', 'gemini-flash-lite-latest#5', 'gemini-3-flash-preview#5'] },
+  { key: 'GEMINI_KEY6', kind: 'gemini', models: ['gemini-flash-latest#6', 'gemini-flash-lite-latest#6', 'gemini-3-flash-preview#6'] },
   // reliable free tiers before the ones that often time out or come back empty (27 Dec)
   { key: 'MISTRAL_KEY', kind: 'oai', url: 'https://api.mistral.ai/v1/chat/completions', models: ['mistral-medium-latest', 'mistral-small-latest'] },
   { key: 'GITHUB_MODELS_KEY', kind: 'oai', url: 'https://models.github.ai/inference/chat/completions', models: ['openai/gpt-4.1', 'openai/gpt-4o', 'deepseek/DeepSeek-V3-0324', 'meta/Llama-4-Maverick-17B-128E-Instruct-FP8'] },
@@ -239,7 +239,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
 // model → one message to the owner (at most every 3 hours) with the models' last errors
 const AIH = { r: [], t: 0 }
 // the AI's day, for the owner's morning report (gself.js): questions, answered, which models answered, background jobs
-const AID = { d: '', q: 0, ok: 0, bq: 0, bok: 0, by: {}, prev: null }
+export const AID = { d: '', q: 0, ok: 0, bq: 0, bok: 0, by: {}, prev: null }
 const tday = () => new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10)
 function aiCount(ok, role, by) {
   const d = tday(); if (AID.d !== d) { if (AID.d) AID.prev = { d: AID.d, q: AID.q, ok: AID.ok, bq: AID.bq, bok: AID.bok, by: AID.by }; Object.assign(AID, { d, q: 0, ok: 0, bq: 0, bok: 0, by: {} }) }
