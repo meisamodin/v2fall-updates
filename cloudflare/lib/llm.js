@@ -181,7 +181,9 @@ async function stateLoad() { if (Date.now() - CLOAD < 20e3) return; CLOAD = Date
 async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (t > Date.now()) c[m] = t; await caches.default.put(CK(), new Response(JSON.stringify({ c, w: WIN.m, s: SC }), { headers: { 'Cache-Control': 'max-age=86400' } })) } catch (e) {} }
 // who does what (owner, 27 Dec: «let one AI answer, one do the live results, one the feed, so none is worn out»): each
 // kind of job starts with its own providers and only falls back on the others
-const ROLES = { chat: /^(GEMINI_KEY|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY[2-9]|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY[3-9]|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
+// 28 Dec: people's questions lead with Gemini keys 1–5, the feed with keys 6–9 (its own providers were out of credit and it
+// emptied the people's quota); either falls through to the rest when its own are spent
+const ROLES = { chat: /^(GEMINI_KEY[2-5]?|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(GEMINI_KEY[6-9]|CEREBRAS_KEY|SAMBANOVA_KEY|NVIDIA_KEY|SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY[2-9]|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY[3-9]|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false, role = '' } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)

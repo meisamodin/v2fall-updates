@@ -214,7 +214,9 @@ jobs:
           curl -sS "$B/getMe" | jq -c '{ok, username: .result.username}'
           # the bot may live on its own server (bot-host.yml «switch»): then the webhook stays there
           CUR=$(curl -sS "$B/getWebhookInfo" | jq -r '.result.url // ""')
-          case "$CUR" in ""|https://dl.v2fall.com/tg|https://multiap-files.pages.dev/tg|https://dl.multiapvps.org/tg) ;; *) echo "webhook is on the bot's own server — left as it is"; SKIPWH=1 ;; esac
+          # 28 Dec: a webhook that is set is never moved from here (a publish put it back on dl.v2fall.com and the bot's own server
+          # got no messages for hours); only an empty one is set. Moving it is bot-host.yml's job («switch» / «back»)
+          case "$CUR" in "") ;; *) echo "webhook already set ($CUR) — left as it is"; SKIPWH=1 ;; esac
           [ -n "$SKIPWH" ] || curl -sS -X POST "$B/setWebhook" -d "url=https://$EXTRA_DOMAINS/tg" -d "secret_token=$SEC" -d 'allowed_updates=["message","callback_query","channel_post","pre_checkout_query","inline_query","my_chat_member","chat_member","chat_join_request","business_connection","business_message"]' -d "drop_pending_updates=false" | jq -c '{ok, description}'
           curl -sS "$B/getWebhookInfo" | jq -c '.result | {url, pending_update_count, last_error_message}'
           # menu button opens the mini app; commands in the "/" list

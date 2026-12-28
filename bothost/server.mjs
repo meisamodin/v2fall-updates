@@ -127,6 +127,7 @@ const MW = fs.existsSync(path.join(FN, '_middleware.js')) ? path.join(FN, '_midd
 const pending = new Set()
 async function handle(request) {
   const u0 = new URL(request.url)
+  if (u0.pathname === '/tg' && request.method === 'POST') globalThis.__tgAt = Date.now() // the watchdog: Telegram's messages still reach this server
   // Cloudflare's view of the caller (operator/ASN, country), passed on by the Pages middleware and signed with the bot
   // token — the radar's «?me=1» and its reports need it (28 Dec)
   { const x = request.headers.get('x-cf'), sig = request.headers.get('x-cf-sig')
@@ -204,4 +205,27 @@ async function fullBackup() {
 }
 if (!process.env.NO_TICK) setInterval(() => { const t = new Date(Date.now() + 3.5 * 36e5); if (t.getUTCHours() === 4 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 25) fullBackup() }, 5 * 60e3)
 if (!process.env.NO_TICK) setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
+// ---- the watchdog (28 Dec, after 1.5 hours with no timers and every message answered by Cloudflare's old copy): the owner
+// hears in private when the timers stop, Telegram's messages stop reaching this server, or most people's AI asks fail.
+// One note per kind per 2 hours, and one when it is fine again.
+const WATCH = { up: Date.now(), sent: {}, bad: {} }; globalThis.__tgAt = globalThis.__tgAt || Date.now()
+async function ownerNote(text) { const T = ENV.TELEGRAM_BOT_TOKEN, A = ENV.TELEGRAM_ADMIN_ID; if (!T || !A) return
+  try { await realFetch(`https://api.telegram.org/bot${T}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: A, text }), signal: AbortSignal.timeout(10000) }) } catch (e) {} }
+async function watchdog() {
+  if (Date.now() - WATCH.up < 15 * 60e3) return // just started
+  const h = new Date(Date.now() + 3.5 * 36e5).getUTCHours(), day = h >= 8
+  const tk = globalThis.__tick, tickAt = tk && tk.at ? Date.parse(tk.at) : 0
+  let llm = {}; try { llm = await import(pathToFileURL(path.join(ROOT, 'lib/llm.js')).href) } catch (e) {}
+  const A = llm.AID || {}
+  const checks = {
+    tick: [!tickAt || Date.now() - tickAt > 10 * 60e3 || (tk && tk.run === false), '⏱ کارهای زمان‌دار ربات (فید، گل‌ها، هوا) بیش از ۱۰ دقیقه است اجرا نشده‌اند' + (tk && tk.run === false ? ' — سرور فکر می‌کند جای دیگری اجرا می‌شوند (وب‌هوک: ' + tk.hook + ')' : '')],
+    tg: [day && Date.now() - globalThis.__tgAt > 40 * 60e3, '📭 ۴۰ دقیقه است هیچ پیامی از تلگرام به سرور ربات نرسیده — احتمالاً وب‌هوک جای دیگری است یا کلادفلر پیام‌ها را نمی‌فرستد'],
+    ai: [(A.q || 0) >= 6 && (A.ok || 0) / A.q < 0.4, `🤖 هوش مصنوعی امروز فقط به ${A.ok || 0} از ${A.q || 0} سؤال مردم جواب داده — بیشتر سرویس‌ها محدود یا بی‌اعتبارند`]
+  }
+  for (const [k, [bad, msg]] of Object.entries(checks)) {
+    if (bad && Date.now() - (WATCH.sent[k] || 0) > 2 * 3600e3) { WATCH.sent[k] = Date.now(); WATCH.bad[k] = 1; await ownerNote('⚠️ هشدار ربات\n\n' + msg); log('watchdog', k) }
+    else if (!bad && WATCH.bad[k]) { WATCH.bad[k] = 0; await ownerNote('✅ ربات: ' + { tick: 'کارهای زمان‌دار دوباره اجرا می‌شوند', tg: 'پیام‌های تلگرام دوباره به سرور می‌رسند', ai: 'هوش مصنوعی دوباره جواب می‌دهد' }[k]) }
+  }
+}
+if (!process.env.NO_TICK) setInterval(() => { watchdog().catch(() => {}) }, 5 * 60e3)
 process.on('unhandledRejection', e => log('unhandled', e && e.message))
