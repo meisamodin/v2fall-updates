@@ -83,7 +83,7 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
     parts: [{ text: String(m.content || '') }],
   }))
   if (gemma && contents.length) contents[0].parts[0].text = sys + '\n\n---\n\n' + contents[0].parts[0].text
-  const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(o.maxTokens || MAX_TOKENS, gemma ? 8192 : 65536) }, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
+  const body = Object.assign(gemma ? {} : { systemInstruction: { parts: [{ text: sys }] } }, { contents, generationConfig: Object.assign({ temperature: 0.3, maxOutputTokens: Math.min(Math.max(o.maxTokens || MAX_TOKENS, (o.maxTokens || MAX_TOKENS) < 2000 && !gemma ? 1024 : 0), gemma ? 8192 : 65536) }, !gemma && (o.maxTokens || MAX_TOKENS) < 2000 ? { thinkingConfig: /gemini-3/.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 } } : {}, o.json && !gemma ? { responseMimeType: 'application/json' } : {}) })
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + String(model).replace(/#\d+$/, '') + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
@@ -158,7 +158,8 @@ export function cleanHistory(h) {
 // try every model until one answers within the time budget → { answer, by } or null. `json` asks the providers that
 // support it for a JSON-only answer (V2Fall AI's plans); the others are asked by the prompt alone.
 export const COOL = new Map()
-export const LASTERR = {} // the last reason each model failed (the feed's run note shows it)
+// the last reason each model failed (the feed's run note shows it); a new error moves to the end, so «the last errors» are the last ones
+export const LASTERR = new Proxy({}, { set(t, k, v) { delete t[k]; t[k] = v; return true } })
 const cold = m => (COOL.get(m) || 0) > Date.now()
 // cool-downs and the last model that answered are shared by every request on this server (edge cache), so a model
 // over its limit is skipped everywhere at once instead of each new request trying it again, and the one that works
@@ -186,7 +187,7 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
   const left = () => Math.max(3000, Math.min(30000, until - Date.now()))
   const leftP = () => Math.max(3000, Math.min(step, until - Date.now())) // `step`: the most one model may take (the feed passes a short one, so a stuck model leaves time for the next) // a free-tier model that is busy or over its limit must not eat the whole wait
   await stateLoad()
-  const c0 = JSON.stringify([...COOL]), done = r => { if (r && r.answer) aiHealth(env, true); const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
+  const c0 = JSON.stringify([...COOL]), done = r => { if (r && r.answer) aiHealth(env, true, role); const ch = true; if (r && r.by) { const w = r._m || ''; if (w && w !== WIN.m) { WIN.m = w; return stateSave().then(() => r) } } return ch ? stateSave().then(() => r) : r }
   const pairs = []; for (const p of PROVIDERS) if (env[p.key]) for (const m of p.models) pairs.push([p, m])
   // best record first (keeps the providers' own order among equals); the last winner leads unless its record fell
   pairs.forEach((x, i) => x.i = i); pairs.sort((a, b) => (scoreOf(String(b[1])) - scoreOf(String(a[1]))) || a.i - b.i)
@@ -231,13 +232,14 @@ export async function runChain(env, sys, messages, { budget = 75000, json = fals
       try { const a = await callOAI(p.url, env[p.key] || 'anonymous', m, withSys, AbortSignal.timeout(leftP()), { maxTokens, whole }); if (a) return done({ answer: a, by: m }) } catch (e) {}
     }
   }
-  aiHealth(env, false)
+  aiHealth(env, false, role)
   return done(null)
 }
 // 28 Dec (owner): hear about it when the AI keeps failing — of the last 40 asks, 20 or more got no answer from any
 // model → one message to the owner (at most every 3 hours) with the models' last errors
 const AIH = { r: [], t: 0 }
-export function aiHealth(env, ok) {
+export function aiHealth(env, ok, role) {
+  if (role === 'bg' || role === 'feed') return // background jobs with a short wait (fact checks, repeats, notes) are not people's questions
   AIH.r.push(ok ? 1 : 0); if (AIH.r.length > 40) AIH.r.shift()
   const bad = AIH.r.filter(x => !x).length
   if (ok || AIH.r.length < 20 || bad < 20 || Date.now() - AIH.t < 3 * 36e5 || !env || !env.TELEGRAM_ADMIN_ID || !env.TELEGRAM_BOT_TOKEN) return
