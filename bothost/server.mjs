@@ -157,6 +157,9 @@ const SELF_HOSTS = new Set(['dl.v2fall.com', 'multiap-files.pages.dev', 'dl.mult
 const SELF_PATHS = /^\/(tg|gtick)(\/|$)/
 let HUSH = { at: 0, set: new Set() }
 const hushed = () => { if (Date.now() - HUSH.at > 15000) { HUSH.at = Date.now(); try { const r = prep('SELECT v FROM _kv WHERE k = ?').get('hush:chats'); const ids = r ? Object.keys(JSON.parse(String(r.v))) : []; HUSH.set = new Set(ids) } catch (e) {} } return HUSH.set }
+// 28 Dec: Node's AbortSignal.timeout takes only whole numbers (Cloudflare took 14597.000000000002); a time budget worked
+// out with a fraction crashed a whole answer (the bot said nothing to «انتگرال یعنی چی؟»). Every timeout is rounded here.
+{ const T = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => T(Math.max(1, Math.round(+ms || 1))) }
 const realFetch = globalThis.fetch
 globalThis.fetch = async (input, init) => {
   const req = input instanceof Request ? input : null, url = new URL(req ? req.url : String(input))
