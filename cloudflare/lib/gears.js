@@ -21,6 +21,8 @@ async function db(env) { const d = env.STATS; if (!d || !d.prepare) return null;
 // every group text goes through here (regex only: no AI, no subrequest unless it matches)
 export async function earsHear(env, chat, title, text) {
   const t = String(text || ''); if (t.length < 12 || t.length > 1500 || /^\//.test(t)) return
+  // 28 Dec: the channel's own news posts (signed «@odin_club / @Arvanpingbot», hashtags) are not people talking about our apps
+  if (/@odin_club|@v2fall\b|📺 یوتیوب|⬇️ دانلود رایگان/i.test(t) || (t.match(/#[\p{L}_]+/gu) || []).length >= 2) return
   const app = (APPS.find(([, re]) => re.test(t)) || [])[0]; if (!app) return
   const kind = BUG.test(t) ? 'bug' : IDEA.test(t) ? 'idea' : ''; if (!kind) return
   if ((await FS(env).get('lean')) === new Date().toISOString().slice(0, 10)) return

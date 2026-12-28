@@ -854,7 +854,7 @@ export async function onRequestPost(ctx) {
         const rf = gm.reply_to_message && gm.reply_to_message.from, rn = rf ? (rf.is_bot ? 'V2Fall bot' : [rf.first_name, rf.last_name].filter(Boolean).join(' ') || rf.username || '') : ''
         const mt = gt || (gm.photo ? '[عکس]' : gm.voice ? '[پیام صوتی]' : gm.sticker ? '[استیکر ' + (gm.sticker.emoji || '') + ']' : '[فایل ' + ((gm.document && gm.document.file_name) || '') + ']')
         ctx.waitUntil(Promise.all([memAdd(gch, who, mt, false, env, gf.id, rn), gt ? personNote(env, gf.id, gt) : null]).then(() => factsLearn(env, gch)).catch(() => {}))
-        if (gt) ctx.waitUntil(earsHear(env, gch, gm.chat.title, gt).catch(() => {})) // problems and ideas about our apps (gears.js)
+        if (gt && !gm.sender_chat && !gm.forward_origin && !gm.forward_from_chat && !gf.is_bot) ctx.waitUntil(earsHear(env, gch, gm.chat.title, gt).catch(() => {})) // problems and ideas about our apps (gears.js)
       }
       // the morning brief: on the first message after 9:00 Tehran
       const day = dailyDue(s)
