@@ -2,7 +2,7 @@
 // Telegram's signed initData. Only an admin of the group sees or changes it; the switches are exactly the /panel ones
 // (ghelp.js ghApply), so the chat panel and this page always agree. Runs on the bot's server (the middleware forwards /gp).
 import { ghGet, ghApply, panel } from '../../lib/ghelp.js'
-import { isAdmin } from '../../lib/groupbot.js'
+import { isAdmin, grpList } from '../../lib/groupbot.js'
 
 const J = (o, s = 200) => Response.json(o, { status: s })
 const enc = new TextEncoder()
@@ -26,8 +26,16 @@ export async function onRequestPost({ request, env, params }) {
   const u = await userOf(j.initData, env.TELEGRAM_BOT_TOKEN); if (!u || !u.id) return J({ error: 'auth' }, 403)
   if (limited('gp:' + u.id, 120, 600)) return J({ error: 'too many' }, 429)
   if (params.action === 'groups') {
+    // every group the bot is in (not only those where this admin once used a command): Telegram is asked who is admin
     let l = []; try { l = JSON.parse(await env.CODES.get('adg:' + u.id) || '[]') } catch (e) {}
-    const out = []; for (const [chat, title] of l.slice(0, 20)) if (await isAdmin(env, chat, u.id).catch(() => false)) out.push({ id: chat, t: title || String(chat) })
+    const C = new Map(l.map(([c, t]) => [String(c), t]))
+    try { for (const g of await grpList(env)) if (!g.gone && /^-\d+$/.test(String(g.id)) && !C.has(String(g.id))) C.set(String(g.id), g.t || '') } catch (e) {}
+    const all = [...C.entries()].slice(0, 120), out = []
+    for (let i = 0; i < all.length; i += 12) {
+      const part = await Promise.all(all.slice(i, i + 12).map(async ([c, t]) => (await isAdmin(env, +c, u.id).catch(() => false)) ? { id: +c, t: t || c } : null))
+      out.push(...part.filter(Boolean))
+    }
+    if (out.length) { try { await env.CODES.put('adg:' + u.id, JSON.stringify(out.slice(0, 30).map(g => [g.id, g.t]))) } catch (e) {} }
     return J({ ok: true, groups: out })
   }
   const chat = +j.chat; if (!chat || !(await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)
