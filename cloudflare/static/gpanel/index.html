@@ -70,6 +70,7 @@ ${ok(!h.aiQ || h.aiOk / h.aiQ >= 0.5, 'هوش مصنوعی امروز: ' + h.aiO
 ${top ? '🏆 پرکارترین مدل‌ها: ' + top : ''}
 ${ok(h.render, 'ساخت عکس جدول فعال', 'ساخت عکس خاموش')}
 ⏱ ربات ${Math.round(h.up / 60)} دقیقه است روشن است</div>
+${(o.slow || []).length ? `<div class="txt"><b>🐢 جواب‌های کند (بیش از ۲ ثانیه)</b>\n${o.slow.map(x => ago(x.at) + ' · ' + (x.ms / 1000).toFixed(1) + ' ثانیه · ' + esc(x.w || x.p)).join('\n')}</div>` : `<div class="txt">⚡ از آخرین روشن شدن، هیچ جوابی بیش از ۲ ثانیه طول نکشیده</div>`}
 <div class="txt"><b>📰 فید کانال</b>
 ${f.on ? '✅ روشن' : '⬜️ خاموش'} · ${f.mode === 'auto' ? '⚡ خودکار' : '👀 با تأیید تو'} · ${f.src} منبع · مقصد ${esc(f.to || '—')}</div>
 <div class="row"><button class="b ${f.on ? 'danger' : 'success'}" data-op="${f.on ? 'feed:off' : 'feed:on'}">${f.on ? '⏸ خاموش کردن فید' : '▶️ روشن کردن فید'}</button><button class="b" data-op="${f.mode === 'auto' ? 'feed:review' : 'feed:auto'}">${f.mode === 'auto' ? '👀 حالت با تأیید' : '⚡ حالت خودکار'}</button></div>

@@ -55,7 +55,7 @@ export async function onRequestPost({ request, env, params }) {
     return J({ ok: true,
       health: { up: Math.round(process.uptime ? process.uptime() : 0), tickAt: tk.at || '', tickRun: tk.run !== false, hook: tk.hook || '', tgAt: globalThis.__tgAt ? new Date(globalThis.__tgAt).toISOString() : '', aiQ: A.q || 0, aiOk: A.ok || 0, bgQ: A.bq || 0, bgOk: A.bok || 0, by: A.by || {}, keys: keys.length, gemini: keys.filter(k => /^GEMINI/.test(k)).length, render: typeof globalThis.__svgPng === 'function' },
       feed: { on: !!c.on, mode: c.mode, to: c.to || '', src: (c.src || []).length, rate: c.rate || 0 },
-      groups: gs })
+      slow: (globalThis.__slow || []).slice(0, 10), groups: gs })
   }
   const chat = +j.chat; if (!chat || !(owner || await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)
   if (params.action === 'view') return J({ ok: true, ...view(await ghGet(env, chat), j.page) })

@@ -176,7 +176,10 @@ http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c)
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost'
     const r = new Request('https://' + host + req.url, { method: req.method, headers: Object.entries(req.headers).filter(([k]) => !/^(connection|transfer-encoding|keep-alive|upgrade)$/i.test(k)).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : v]), body: /GET|HEAD/.test(req.method) ? undefined : Buffer.concat(chunks), duplex: 'half' })
-    const out = await handle(r)
+    const t0 = Date.now(), out = await handle(r)
+    // 28 Dec: slow answers (over 2 s) are remembered for the owner's section of the web panel
+    { const ms = Date.now() - t0; if (ms > 2000 && /^\/(tg|gp\/)/.test(req.url)) { const L = globalThis.__slow = globalThis.__slow || []; let w = ''; try { const u = JSON.parse(Buffer.concat(chunks).toString()); const m = u.message || u.edited_message || {}; w = u.callback_query ? 'دکمه ' + String(u.callback_query.data || '').split(':').slice(0, 2).join(':') : u.inline_query ? 'اینلاین' : String(m.text || m.caption || (m.photo ? '[عکس]' : m.voice ? '[ویس]' : '')).split(/\s+/)[0].slice(0, 14) } catch (e) {}
+      L.unshift({ at: new Date().toISOString(), ms, p: req.url.slice(0, 20), w }); L.length = Math.min(L.length, 20) } }
     const body = out.body ? Buffer.from(await out.arrayBuffer()) : null
     res.writeHead(out.status, Object.fromEntries([...out.headers].filter(([k]) => !/^content-(length|encoding)$/i.test(k))))
     res.end(body)

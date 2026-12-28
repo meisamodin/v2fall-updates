@@ -4,6 +4,7 @@
 //  - locks (links, forwards, photos/videos, stickers, GIFs, voice, files, bots), anti-flood, night mode, clean join/leave
 //  - filters (a word → an answer), notes (#name), @admin reports, /id /info /admins
 // Settings per group in KV gh:<chat>; notes in ghn:<chat>; warnings in ghw:<chat>:<uid>.
+import { enPanel } from './gi18n.js'
 import { isAdmin, groupAdmins } from './groupbot.js'
 import { later } from './games.js'
 import { checkLink, SCAM, urlsOf } from './glink.js'
@@ -369,7 +370,7 @@ export async function ghLeft(ctx, m) {
 }
 
 // ---- commands ----
-export const GH_CMDS = ['topiclock', 'ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'warns', 'resetwarns', 'del', 'purge', 'pin', 'unpin', 'lock', 'unlock', 'locks', 'rules', 'setrules', 'setwelcome', 'welcome', 'captcha', 'filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear', 'antiflood', 'night', 'cleanservice', 'id', 'info', 'admins', 'ghelp', 'manage', 'panel', 'setwarn', 'badwords', 'addbad', 'delbad', 'badlist', 'badfile', 'guard', 'approve', 'unapprove', 'approved', 'setlog', 'setgoodbye']
+export const GH_CMDS = ['lang', 'topiclock', 'ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'warns', 'resetwarns', 'del', 'purge', 'pin', 'unpin', 'lock', 'unlock', 'locks', 'rules', 'setrules', 'setwelcome', 'welcome', 'captcha', 'filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear', 'antiflood', 'night', 'cleanservice', 'id', 'info', 'admins', 'ghelp', 'manage', 'panel', 'setwarn', 'badwords', 'addbad', 'delbad', 'badlist', 'badfile', 'guard', 'approve', 'unapprove', 'approved', 'setlog', 'setgoodbye']
 const FA_CMD = { 'معاف': 'approve', 'لغو معاف': 'unapprove', 'بن': 'ban', 'مسدود': 'ban', 'آنبن': 'unban', 'رفع بن': 'unban', 'اخراج': 'kick', 'کیک': 'kick', 'سکوت': 'mute', 'میوت': 'mute', 'آزاد': 'unmute', 'رفع سکوت': 'unmute', 'اخطار': 'warn', 'حذف اخطار': 'unwarn', 'اخطارها': 'warns', 'پاک': 'del', 'حذف': 'del', 'پین': 'pin', 'سنجاق': 'pin', 'آیدی': 'id', 'ایدی': 'id', 'اطلاعات': 'info', 'قوانین': 'rules', 'ادمین‌ها': 'admins', 'ادمین ها': 'admins', 'پنل': 'panel', 'مدیریت': 'panel' }
 // a Persian word as a command: «بن ۲ روز»، «سکوت ۱۰ دقیقه»، «اخطار دلیل»
 export function faCmd(text) {
@@ -427,7 +428,9 @@ const PAGE_OF = { cap: 'sec', newbie: 'sec', raid: 'sec', cas: 'sec', scam: 'sec
   wel: 'grp', night: 'grp', clean: 'grp', unpinch: 'grp', wrap: 'grp', daypic: 'grp', endcard: 'sport', foot: 'sport', poll: 'sport', precard: 'sport', livecard: 'sport', sports: 'sport',
   quake: 'wx', morning: 'wx', wxalert: 'wx' }
 export const panelPage = p => p[1] === 'pg' ? p[2] : p[1] === 'l' ? 'lock' : (p[1] === 'w' || p[1] === 'wa') ? 'warn' : p[1] === 't' ? PAGE_OF[p[2]] || 'home' : 'home'
-export function panel(s, pre = 'gh:', page = 'home') {
+// 28 Dec: a group that chose English (/lang en) sees the panel in English (gi18n.js)
+export function panel(s, pre = 'gh:', page = 'home') { const v = panelFa(s, pre, page); return s.lang === 'en' ? enPanel(v) : v }
+function panelFa(s, pre = 'gh:', page = 'home') {
   const on = v => v ? '✅' : '⬜️', ck = s.checks || {}
   // every switch once: [key, on?, label]; the pages pick from here
   const T = { cap: [s.cap.on, '🧩 کپچا'], newbie: [s.guard.newbie, '🤖 ضد ربات تبلیغ'], raid: [s.guard.raid, '🚨 ضد هجوم'], cas: [s.guard.cas, '🧾 ضد اسپمر (CAS)'],
@@ -609,6 +612,7 @@ export async function ghCmd(ctx, m, cmd, arg) {
       // 28 Dec: «/setlog @channel» or «/setlog -100…»: the log goes to a channel or the admins' own group (the bot must be able to post there)
       if (to && !off) { const r = await say(env, to[1], `📋 از این به بعد گزارش کارهای مدیریتی «${esc(m.chat.title || 'گروه')}» اینجا ثبت می‌شود: بن، سکوت، اخراج، اخطار و پاک کردن، با دلیل و نام مدیر.`); if (!r || !r.ok) { await say(env, chat, '❗️ نتوانستم آنجا پیام بفرستم. ربات را در آن کانال یا گروه ادمین کن (با اجازه‌ی ارسال پیام) و دوباره بزن.'); return true } s.log = r.result && r.result.chat ? r.result.chat.id : to[1]; await ghSave(env, chat, s); await sayTmp(ctx, chat, '📋 گزارش کارهای مدیریتی به ' + esc(to[1]) + ' می‌رود.', 15000); return true }
       if (!off) { const r = await say(env, u.id, `📋 گزارش کارهای مدیریتی «${esc(m.chat.title || 'گروه')}» از این به بعد اینجا می‌آید.`); if (!r || !r.ok) { await say(env, chat, 'اول یک بار ربات را در پی‌وی استارت کن.'); return true } } s.log = off ? 0 : u.id; await ghSave(env, chat, s); await sayTmp(ctx, chat, off ? '📋 گزارش خاموش شد.' : '📋 گزارش کارهای مدیریتی به پی‌وی‌ات می‌آید.', 15000); return true }
+    case 'lang': { const l = /^(en|english|انگلیسی)$/i.test(String(arg).trim()) ? 'en' : /^(fa|persian|فارسی)$/i.test(String(arg).trim()) ? 'fa' : ''; if (!l) { await say(env, chat, '🌐 /lang en — English · /lang fa — فارسی'); return true } s.lang = l === 'en' ? 'en' : ''; await ghSave(env, chat, s); await say(env, chat, l === 'en' ? '🌐 This group now uses English for the panel and setup. /panel' : '🌐 زبان پنل این گروه فارسی شد. /panel'); return true }
     case 'topiclock': { // 28 Dec: inside a topic — only admins may write in it (again to open it)
       const th = m.is_topic_message ? m.message_thread_id : 0; if (!th) { await say(env, chat, 'این دستور را داخل همان تاپیکی بزن که می‌خواهی فقط ادمین‌ها در آن بنویسند.'); return true }
       const L = new Set(s.tro || []), on = !L.has(th); on ? L.add(th) : L.delete(th); s.tro = [...L]; await ghSave(env, chat, s)
