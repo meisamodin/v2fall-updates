@@ -722,3 +722,12 @@ export async function netSummary(db, a) {
   for (const x of r.results || []) { if (x.f === 'intl') n = x.n; if (x.n >= 3) f[x.f] = [x.n, x.ok]; }
   return { a, n, f, at: Date.now() };
 }
+
+// 28 Dec: the last 24 hours of one operator, hour by hour (Tehran hours), for the radar picture in the bot
+export async function hourly(db, a) {
+  const now = Math.floor(Date.now() / 3600000)
+  const r = await db.prepare('SELECT h, SUM(n) AS n, SUM(ok) AS ok FROM radar WHERE a = ? AND h > ? GROUP BY h').bind(a, now - 24).all()
+  const m = new Map((r.results || []).map(x => [x.h, x])), out = []
+  for (let h = now - 23; h <= now; h++) { const x = m.get(h) || {}; out.push({ hr: (Math.floor(h % 24 + 3.5) + 24) % 24, n: +x.n || 0, ok: +x.ok || 0 }) }
+  return out
+}

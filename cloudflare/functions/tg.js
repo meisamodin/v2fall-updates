@@ -345,6 +345,9 @@ async function radarOp(env, chat, a, lang) {
     await say(env, chat, en ? '📶 Which operator?' : '📶 کدام اپراتور؟', [...rows, [['📡', 'رادار', 'radar']], ...BACK], lang); return;
   }
   const text = env.STATS ? await botOpText(env.STATS, a, en) : (en ? '📡 Filter Radar is not available right now.' : '📡 رادار فیلترینگ الان در دسترس نیست.');
+  // 28 Dec: the day as a picture first (24 hourly bars), on the bot's own server where pictures can be drawn
+  if (env.STATS && !en) try { const { hourly } = await import('../lib/radar.js'), { radarSvg, sendTablePhoto } = await import('../lib/gtable.js'), H = await hourly(env.STATS, +a)
+    if (H.reduce((s, b) => s + b.n, 0) >= 10) await sendTablePhoto(env, chat, `📡 رادار ${nm(a)} — ۲۴ ساعت گذشته`, radarSvg('رادار ' + nm(a), 'ساعت به ساعت در شبانه‌روز گذشته (وقت تهران)', H)) } catch (e) {}
   await say(env, chat, text, [[['🔄', 'تازه کردن', 'rd:' + a], ['📶', 'اپراتور دیگر', 'rd']], [['📡', 'رادار', 'radar']], ...BACK], lang);
 }
 // «هشدار اختلال اپراتور من»: the user picks an operator; when the radar sees a drop (or the recovery) on it, the bot

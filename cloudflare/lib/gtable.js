@@ -63,3 +63,27 @@ export async function sendTablePhoto(env, chat, caption, svg, reply) {
     return !!j.ok
   } catch (e) { return false }
 }
+
+// 28 Dec: the radar of one operator as a picture — 24 hourly bars of connection success (colour by how good), with
+// the number of tests under them, the same dark style and watermark as the tables
+export function radarSvg(title, sub, bars) {
+  const W = 1080, H = 760, x0 = 60, x1 = W - 60, y0 = 190, y1 = 600, bw = (x1 - x0) / Math.max(1, bars.length)
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Vazirmatn">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1222"/><stop offset="1" stop-color="#111a30"/></linearGradient></defs>
+<rect width="${W}" height="${H}" fill="url(#bg)"/>${wmark(W, H)}
+<text x="${W - 60}" y="92" text-anchor="end" direction="rtl" font-size="46" font-weight="800" fill="#f8fafc">${esc(title)}</text>
+<text x="${W - 60}" y="140" text-anchor="end" direction="rtl" font-size="26" fill="#94a3b8">${esc(sub)}</text>`
+  for (const p of [0, 25, 50, 75, 100]) { const y = y1 - (y1 - y0) * p / 100; o += `<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="#ffffff" stroke-opacity=".08"/><text x="${x0 - 8}" y="${y + 8}" text-anchor="end" font-size="20" fill="#64748b">${fa(p)}</text>` }
+  bars.forEach((b, i) => {
+    const x = x0 + i * bw + bw * .14, w = bw * .72
+    if (!b.n) { o += `<rect x="${x}" y="${y1 - 4}" width="${w}" height="4" rx="2" fill="#334155"/>`; return }
+    const p = Math.round(100 * b.ok / b.n), h = Math.max(4, (y1 - y0) * p / 100), c = p >= 70 ? '#22c55e' : p >= 40 ? '#f59e0b' : '#ef4444'
+    o += `<rect x="${x}" y="${y1 - h}" width="${w}" height="${h}" rx="6" fill="${c}" fill-opacity=".9"/>`
+    if (i % 3 === 0) o += `<text x="${x + w / 2}" y="${y1 + 36}" text-anchor="middle" font-size="22" fill="#94a3b8">${fa(b.hr)}</text>`
+  })
+  const all = bars.reduce((s, b) => s + b.n, 0), ok = bars.reduce((s, b) => s + b.ok, 0)
+  o += `<text x="${W - 60}" y="${y1 + 92}" text-anchor="end" direction="rtl" font-size="28" font-weight="700" fill="#e2e8f0">موفقیت اتصال در ۲۴ ساعت: ${fa(all ? Math.round(100 * ok / all) : 0)}٪ از ${fa(all)} اتصال</text>
+<g font-size="22" fill="#94a3b8"><rect x="60" y="${y1 + 70}" width="18" height="18" rx="4" fill="#22c55e"/><text x="86" y="${y1 + 86}">خوب</text><rect x="170" y="${y1 + 70}" width="18" height="18" rx="4" fill="#f59e0b"/><text x="196" y="${y1 + 86}">متوسط</text><rect x="320" y="${y1 + 70}" width="18" height="18" rx="4" fill="#ef4444"/><text x="346" y="${y1 + 86}">بد</text></g>
+<g font-size="26" font-weight="700" fill="#94a3b8"><text x="${W / 2 + 150}" y="${H - 30}" text-anchor="end" direction="rtl">ساخته شده توسط</text><text x="${W / 2 - 60}" y="${H - 30}" text-anchor="end" fill="#e2e8f0">V2Fall</text></g></svg>`
+  return o
+}

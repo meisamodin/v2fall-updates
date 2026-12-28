@@ -400,7 +400,14 @@ ${mem.length ? '\nTHE RECENT TALK, oldest first («[time] Name #id → whom: tex
     pages: !!web && !about && !deep && !wx ? qn : '', img: IMG_Q.test(qn) ? qn : '', chart: mk && mk.chart || WXCH.get(String(qn || '').replace(/(^|\s)اب(?=\s*و\s*هوا)/g, '$1آب').replace(/\u200c/g, ' ')) || '' }
   // the answer goes out now (within the ~30 s a webhook gets); for studies and code a second pass checks it with a
   // real calculator afterwards and corrects the message if it finds a mistake (the job chain)
+  // 28 Dec: the same plain question in the same chat within 15 minutes gets the answer already made (fewer AI calls when
+  // several people ask at once); never for replies, pictures, files, quotes, personal or «here/now/this group» questions
+  const ckOk = !replyText && !media && !quoted && !auto && String(qn || '').length >= 6 && String(qn).length <= 200 && !/(^|\s)(من|منو|مرا|ما|خودم|اینجا|این گروه|تو گروه|الان|همین الان|امروز من)(\s|$)/.test(qn)
+  let ck = ''
+  if (ckOk) try { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(chat + '|' + String(qn).replace(/[\s\u200c؟?!.،,]+/g, ' ').trim().toLowerCase())); ck = 'ac:' + [...new Uint8Array(h)].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('')
+    const hit = await env.CODES.get(ck); if (hit) { const c = JSON.parse(hit); if (c && c.text) return { ...c, cached: true } } } catch (e) {}
   const a = await runJob(env, job, t0)
+  if (ck && a && a.text && !job.verify && String(a.text).length > 20) env.CODES.put(ck, JSON.stringify({ ...a, check: undefined }), { expirationTtl: 900 }).catch(() => {})
   if (useJobs && job.verify && !job.verified && job.draft) a.check = { sys: job.sys, msgs: job.msgs.slice(-1), draft: job.draft, math: job.math, maxTokens: job.maxTokens }
   return a
 }
