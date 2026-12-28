@@ -66,7 +66,7 @@ export const PROVIDERS = [
 // free models that need no key at all (shared, rate-limited): the last resort, and one voice in the ensemble
 export const KEYLESS = [
   { url: 'https://text.pollinations.ai/openai', key: 'POLLINATIONS_KEY', models: ['openai-large', 'openai', 'deepseek', 'mistral'] },
-  { url: 'https://api.llm7.io/v1/chat/completions', key: 'LLM7_KEY', models: ['gpt-4.1-2025-04-14', 'deepseek-v3-0324', 'mistral-medium-2505'] },
+  { url: 'https://api.llm7.io/v1/chat/completions', key: 'LLM7_KEY', models: ['deepseek-v4.1-flash', 'gpt-oss:120b', 'kimi-k2.6'] } // 28 Dec: the old names answered http 400 (LLM7's list on the day),
 ]
 export const MAX_TOKENS = 2400
 
