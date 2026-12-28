@@ -263,6 +263,9 @@ async function publish(env, c, text, ph) {
   // with no words goes out without tags
   const words = text.replace(/[^\p{L}\p{N}]/gu, '').length, hasMedia = Array.isArray(ph) ? ph.length > 0 : !!ph
   if (words < 12 && !hasMedia) return { ok: false, empty: true }
+  // 28 Dec (owner: «قیمت انواع سیمان… کاهش یافت» with only a title picture): a price post with no price in its text says nothing —
+  // the list was inside the source's video or picture; it is left out (a post that names a figure still goes)
+  { const body = text.replace(/#\S+/g, '').replace(/@\w+/g, ''); if (/قیمت|نرخ/.test(body) && !/[\d۰-۹٠-٩]{2,}|[\d۰-۹٠-٩][.,٫/][\d۰-۹٠-٩]/.test(body.replace(/\b(?:۱۴۰\d|140\d)\b|[\d۰-۹]{1,2}\s*(?:دی|بهمن|اسفند|فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر)/g, ''))) return { ok: false, empty: true } }
   // last guard: the same text never goes out twice in 6 hours, whichever run or button sends it (atomic in D1)
   try { const d = env.STATS; if (d && d.prepare) { await FS(env).get('feed:lock'); const n = text.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 160), now = Date.now()
     const r = await d.prepare("INSERT INTO feedkv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, exp = excluded.exp WHERE feedkv.exp < ?4").bind('pub:' + n, String(now), now + 6 * 3600e3, now).run()
