@@ -232,6 +232,13 @@ const TPL = {
   friends: ['🎉 گروه دوستانه', s => { Object.assign(s.bad, { on: true, act: 'del' }); Object.assign(s.guard, { cas: true, raid: true }); Object.assign(s.pro, { lvl: true, karma: true, react: true, bday: true, anon: true, vk: true }) }],
   strict: ['🛡 سخت‌گیر', s => { Object.assign(s.cap, { on: true }); Object.assign(s.locks, { link: true, fwd: true, mention: true }); Object.assign(s.flood, { on: true, n: 5, s: 8, act: 'mute' }); Object.assign(s.bad, { on: true, act: 'warn' }); Object.assign(s.guard, { cas: true, newbie: true, raid: true, scam: true }); Object.assign(s.pro, { ai: true, imp: true, net: true }) }],
 }
+// 28 Dec: the setup wizard (gwizard.js) applies a template from a button; the old settings are kept for «/template undo»
+export async function applyTemplate(env, chat, k) {
+  if (!TPL[k]) return ''
+  const s = await ghGet(env, chat), bk = 'ghbak:' + chat
+  if (!(await env.CODES.get(bk))) await env.CODES.put(bk, JSON.stringify(s), { expirationTtl: 60 * 86400 })
+  TPL[k][1](s); await ghSave(env, chat, s); return TPL[k][0]
+}
 async function template(ctx, m, arg, holiday) {
   const { env } = ctx, chat = m.chat.id
   const k = holiday ? (/(off|خاموش|تمام)/.test(arg) ? 'undo' : 'strict') : ({ 'فروش': 'sale', 'درسی': 'study', 'دوستانه': 'friends', 'سختگیر': 'strict', 'سخت‌گیر': 'strict', 'undo': 'undo', 'برگرد': 'undo' }[arg] || arg)

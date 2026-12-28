@@ -40,7 +40,7 @@ export async function ghGet(env, chat) {
   return Object.assign({}, DEF, s, { locks: Object.assign({}, s.locks), flood: Object.assign({}, DEF.flood, s.flood), warn: Object.assign({}, DEF.warn, s.warn), cap: Object.assign({}, DEF.cap, s.cap), welcome: Object.assign({}, DEF.welcome, s.welcome), night: Object.assign({}, DEF.night, s.night), filters: Object.assign({}, s.filters), bad: Object.assign({}, DEF.bad, s.bad), guard: Object.assign({}, DEF.guard, s.guard), ok: (s.ok || []).slice(0, 300), pro: Object.assign({}, s.pro) })
 }
 export const ghSave = (env, chat, s) => env.CODES.put('gh:' + chat, JSON.stringify(s))
-const anyOn = s => Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie || s.guard.scam
+const anyOn = s => (s.tro || []).length > 0 || Object.values(s.locks).some(Boolean) || s.flood.on || s.night.on || Object.keys(s.filters).length || s.bad.on || s.guard.newbie || s.guard.scam
 
 const LOCKS = { link: '🔗 لینک', fwd: '↪️ فوروارد', mention: '📣 آیدی و منشن کانال', media: '🖼 عکس و فیلم', sticker: '🎭 استیکر', gif: '🎞 گیف', voice: '🎤 ویس', doc: '📄 فایل', finglish: '🔤 فینگلیش', foreign: '🈲 خط‌های خارجی (چینی، روسی…)', other: '📊 نظرسنجی، مخاطب، مکان', bots: '🤖 افزودن ربات', channel: '📢 پیام به اسم کانال', story: '📖 استوری' }
 // /linkallow: when links are locked, these sites still go through (every link in the message must be one of them)
@@ -205,6 +205,8 @@ export async function ghMessage(ctx, m) {
   if (!anyOn(s)) return false
   const adm = u.id === ANON || (m.sender_chat && m.sender_chat.id === chat) || s.ok.includes(u.id) || await isAdmin(env, chat, u.id)
   if (!adm) {
+    // 28 Dec: a read-only topic («/topiclock» inside it): only admins write there
+    if (m.is_topic_message && m.message_thread_id && (s.tro || []).includes(m.message_thread_id)) { await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id }); return true }
     if (s.guard.scam && txt && /(https?:\/\/|www\.|\.[a-z]{2,}\/|\.apk\b)/i.test(txt)) { // scam guard (/guard on scam): phishing links and the known Iranian scam texts
       const pats = SCAM.filter(([re]) => re.test(txt)).map(x => x[1]), urls = urlsOf(txt).slice(0, 3)
       let red = false, why = []; for (const x of urls) { const r = await checkLink(x).catch(() => null); if (r && r.flags.some(f => f[0] === '🔴')) { red = true; why.push(...r.flags.filter(f => f[0] === '🔴').map(f => f[1].replace(/<[^>]+>/g, ''))) } }
@@ -367,7 +369,7 @@ export async function ghLeft(ctx, m) {
 }
 
 // ---- commands ----
-export const GH_CMDS = ['ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'warns', 'resetwarns', 'del', 'purge', 'pin', 'unpin', 'lock', 'unlock', 'locks', 'rules', 'setrules', 'setwelcome', 'welcome', 'captcha', 'filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear', 'antiflood', 'night', 'cleanservice', 'id', 'info', 'admins', 'ghelp', 'manage', 'panel', 'setwarn', 'badwords', 'addbad', 'delbad', 'badlist', 'badfile', 'guard', 'approve', 'unapprove', 'approved', 'setlog', 'setgoodbye']
+export const GH_CMDS = ['topiclock', 'ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'warns', 'resetwarns', 'del', 'purge', 'pin', 'unpin', 'lock', 'unlock', 'locks', 'rules', 'setrules', 'setwelcome', 'welcome', 'captcha', 'filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear', 'antiflood', 'night', 'cleanservice', 'id', 'info', 'admins', 'ghelp', 'manage', 'panel', 'setwarn', 'badwords', 'addbad', 'delbad', 'badlist', 'badfile', 'guard', 'approve', 'unapprove', 'approved', 'setlog', 'setgoodbye']
 const FA_CMD = { 'معاف': 'approve', 'لغو معاف': 'unapprove', 'بن': 'ban', 'مسدود': 'ban', 'آنبن': 'unban', 'رفع بن': 'unban', 'اخراج': 'kick', 'کیک': 'kick', 'سکوت': 'mute', 'میوت': 'mute', 'آزاد': 'unmute', 'رفع سکوت': 'unmute', 'اخطار': 'warn', 'حذف اخطار': 'unwarn', 'اخطارها': 'warns', 'پاک': 'del', 'حذف': 'del', 'پین': 'pin', 'سنجاق': 'pin', 'آیدی': 'id', 'ایدی': 'id', 'اطلاعات': 'info', 'قوانین': 'rules', 'ادمین‌ها': 'admins', 'ادمین ها': 'admins', 'پنل': 'panel', 'مدیریت': 'panel' }
 // a Persian word as a command: «بن ۲ روز»، «سکوت ۱۰ دقیقه»، «اخطار دلیل»
 export function faCmd(text) {
@@ -409,7 +411,8 @@ const HELP = `🛡 <b>مدیریت گروه با V2Fall</b> (همه‌چیز خ�
 /addbad کلمه‌ها   /delbad کلمه   /badlist — یا یک فایل txt با کپشن /badfile
 /guard on|off [cas] [newbie] [raid] [scam] — scam: پاک کردن لینک‌های فیشینگ و پیام‌های کلاهبرداری رایج · CAS: بن خودکار اسپمرهای شناخته‌شده · newbie: تازه‌واردی که اول کار لینک و تبلیغ بدهد یا اسمش تبلیغ باشد · raid: هجوم بیش از ۱۰ نفر در دقیقه → کپچا خودکار
 /approve — «معاف» (ریپلای): قفل‌ها و فیلترها رویش اثر ندارد   /unapprove   /approved
-/setlog — گزارش کارهای مدیریتی در پی‌وی تو   /setgoodbye متن
+/setlog — گزارش کارهای مدیریتی در پی‌وی تو (یا <code>/setlog @کانال</code> برای یک کانال یا گروه ادمین‌ها)   /setgoodbye متن
+/topiclock — داخل یک تاپیک: فقط ادمین‌ها در آن بنویسند
 
 <b>فیلتر و یادداشت</b>
 /filter کلمه جواب (یا روی پیام/عکس ریپلای کن)   /stop کلمه   /filters
@@ -601,7 +604,14 @@ export async function ghCmd(ctx, m, cmd, arg) {
       await ghSave(env, chat, s); await say(env, chat, cmd === 'approve' ? `✅ ${link(tu)} معاف شد: قفل‌ها، ضد فلود و فیلتر فحش رویش اثر ندارد.` : `↩️ ${link(tu)} دیگر معاف نیست.`); return true
     }
     case 'approved': { await say(env, chat, s.ok.length ? '✅ معاف‌ها: ' + s.ok.map(x => `<a href="tg://user?id=${x}">${x}</a>`).join('، ') : 'کسی معاف نیست. (روی پیام کسی ریپلای کن: /approve)'); return true }
-    case 'setlog': { const off = /\b(off|خاموش)\b/.test(String(arg)); if (!off) { const r = await say(env, u.id, `📋 گزارش کارهای مدیریتی «${esc(m.chat.title || 'گروه')}» از این به بعد اینجا می‌آید.`); if (!r || !r.ok) { await say(env, chat, 'اول یک بار ربات را در پی‌وی استارت کن.'); return true } } s.log = off ? 0 : u.id; await ghSave(env, chat, s); await sayTmp(ctx, chat, off ? '📋 گزارش خاموش شد.' : '📋 گزارش کارهای مدیریتی به پی‌وی‌ات می‌آید.', 15000); return true }
+    case 'setlog': { const off = /\b(off|خاموش)\b/.test(String(arg)); const to = String(arg || '').trim().match(/^(@[A-Za-z]\w{4,}|-100\d{6,})$/)
+      // 28 Dec: «/setlog @channel» or «/setlog -100…»: the log goes to a channel or the admins' own group (the bot must be able to post there)
+      if (to && !off) { const r = await say(env, to[1], `📋 از این به بعد گزارش کارهای مدیریتی «${esc(m.chat.title || 'گروه')}» اینجا ثبت می‌شود: بن، سکوت، اخراج، اخطار و پاک کردن، با دلیل و نام مدیر.`); if (!r || !r.ok) { await say(env, chat, '❗️ نتوانستم آنجا پیام بفرستم. ربات را در آن کانال یا گروه ادمین کن (با اجازه‌ی ارسال پیام) و دوباره بزن.'); return true } s.log = r.result && r.result.chat ? r.result.chat.id : to[1]; await ghSave(env, chat, s); await sayTmp(ctx, chat, '📋 گزارش کارهای مدیریتی به ' + esc(to[1]) + ' می‌رود.', 15000); return true }
+      if (!off) { const r = await say(env, u.id, `📋 گزارش کارهای مدیریتی «${esc(m.chat.title || 'گروه')}» از این به بعد اینجا می‌آید.`); if (!r || !r.ok) { await say(env, chat, 'اول یک بار ربات را در پی‌وی استارت کن.'); return true } } s.log = off ? 0 : u.id; await ghSave(env, chat, s); await sayTmp(ctx, chat, off ? '📋 گزارش خاموش شد.' : '📋 گزارش کارهای مدیریتی به پی‌وی‌ات می‌آید.', 15000); return true }
+    case 'topiclock': { // 28 Dec: inside a topic — only admins may write in it (again to open it)
+      const th = m.is_topic_message ? m.message_thread_id : 0; if (!th) { await say(env, chat, 'این دستور را داخل همان تاپیکی بزن که می‌خواهی فقط ادمین‌ها در آن بنویسند.'); return true }
+      const L = new Set(s.tro || []), on = !L.has(th); on ? L.add(th) : L.delete(th); s.tro = [...L]; await ghSave(env, chat, s)
+      await call(env, 'sendMessage', { chat_id: chat, message_thread_id: th, text: on ? '🔒 این تاپیک فقط برای ادمین‌هاست؛ پیام بقیه پاک می‌شود. (دوباره /topiclock برای باز کردن)' : '🔓 این تاپیک دوباره برای همه باز است.' }); return true }
     case 'setgoodbye': { s.bye = String(arg || '').slice(0, 1000); await ghSave(env, chat, s); await say(env, chat, s.bye ? '👋 پیام خداحافظی ثبت شد (با {name} و {group}).' : '👋 پیام خداحافظی خاموش شد.'); return true }
     case 'clear': { const k = String(arg).trim().toLowerCase().replace(/^#/, ''), n = await notesGet(env, chat); if (n[k]) { delete n[k]; await env.CODES.put('ghn:' + chat, JSON.stringify(n)); await say(env, chat, `🗑 #${esc(k)} پاک شد.`) } else await say(env, chat, 'این یادداشت نیست.'); return true }
   }

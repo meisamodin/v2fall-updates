@@ -14,6 +14,7 @@ import { rlOver } from '../lib/rl.js';
 import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
+import { wizardAsk, wizardCb } from '../lib/gwizard.js';
 import { muteWord, muteDo, isMuted, noteUse, muteCb } from '../lib/gumute.js';
 import { aliasLearn, aliasCmd } from '../lib/galias.js';
 import { irCity, weatherFor, pricesFor } from '../lib/groupbot.js';
@@ -538,6 +539,7 @@ export async function onRequestPost(ctx) {
       const c = u.callback_query, gch = c.message.chat.id, d = c.data || ''
       if (await helpCb(env, c)) return new Response('ok') // the guide (helpcenter.js)
       if (await modCb(gctx, c)) return new Response('ok') // newcomer checks (gmod.js)
+      if (await wizardCb(gctx, c)) return new Response('ok') // the setup wizard (gwizard.js)
       if (await ghCb(gctx, c)) return new Response('ok') // group management (ghelp.js)
       if (await proCb(gctx, c)) return new Response('ok') // pro tools (gpro.js)
       if (await extraCb(gctx, c)) return new Response('ok') // small group games (gextra.js)
@@ -695,6 +697,7 @@ export async function onRequestPost(ctx) {
         if (st === 'member' || st === 'administrator') {
           const was = await grpGet(env, ch.id)
           await grpSet(env, ch.id, { t: ch.title || '', u: ch.username || '', role: st, by: byName, n, at: Math.floor(Date.now() / 1000), gone: 0 })
+          if (!was.since || was.gone) ctx.waitUntil(wizardAsk(env, ch.id, ch.title).catch(() => {})) // 28 Dec: the setup wizard (gwizard.js)
           if (admin && (!was.since || was.gone)) await say(env, admin, `➕ ربات به گروه «${ch.title || ch.id}» اضافه شد${ch.username ? ' (@' + ch.username + ')' : ''}\n👥 ${n.toLocaleString('fa-IR')} عضو · توسط ${byName || 'ناشناس'}${st === 'administrator' ? ' · ادمین است' : ''}\nهمه‌ی گروه‌ها: /groups`)
           else if (was.role !== st) await grpSet(env, ch.id, { role: st })
         } else if (st === 'left' || st === 'kicked') {
