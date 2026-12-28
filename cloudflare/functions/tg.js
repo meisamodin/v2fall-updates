@@ -214,7 +214,9 @@ async function say(env, chat, text, rows, lang) {
 // outside code, split into several messages when long; buttons on the last one
 async function sendAnswer(env, chatId, t, o = {}) {
   if (!t) return null
-  const text = typeof t === 'object' ? t.text : t, rows = o.rows || (typeof t === 'object' ? t.rows : null)
+  let text = typeof t === 'object' ? t.text : t; const rows = o.rows || (typeof t === 'object' ? t.rows : null)
+  // 28 Dec: a model sometimes leaves page tags in its answer («<div />» at the end); they never reach the chat
+  text = String(text || '').replace(/<\/?(?:div|span|p|section|article|br|font|center|html|body|hr)\b[^>]*\/?>/gi, '').replace(/[ \t]+$/gm, '').trim()
   const md = typeof t === 'object' && t.md, map = await emo(env.CODES)
   const pieces = md ? mdChunks(text) : [String(text).slice(0, 3900)]
   let r = null
