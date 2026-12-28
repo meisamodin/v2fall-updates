@@ -53,6 +53,9 @@ jobs:
           S_GEMINI_KEY7: ${{ secrets.GEMINI_KEY7 }}
           S_GEMINI_KEY8: ${{ secrets.GEMINI_KEY8 }}
           S_GEMINI_KEY9: ${{ secrets.GEMINI_KEY9 }}
+          S_GEMINI_KEY10: ${{ secrets.GEMINI_KEY10 }}
+          S_GEMINI_KEY11: ${{ secrets.GEMINI_KEY11 }}
+          S_GEMINI_KEY12: ${{ secrets.GEMINI_KEY12 }}
           S_GROQ_KEY: ${{ secrets.GROQ_KEY }}
           S_CEREBRAS_KEY: ${{ secrets.CEREBRAS_KEY }}
           S_OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
