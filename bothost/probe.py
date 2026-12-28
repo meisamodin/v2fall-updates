@@ -13,13 +13,13 @@ for u in sys.argv[1:]:
             pad = '  ' * d
             if isinstance(v, dict):
                 print(f'{pad}{k}{{}} keys:', list(v)[:30])
-                if d < 4:
+                if d < 7:
                     for kk, vv in list(v.items())[:30]:
                         if isinstance(vv, (dict, list)): shape(vv, d + 1, kk + ' ')
-                        elif d < 4: print(f'{pad}  {kk} = {str(vv)[:80]}')
+                        elif d < 7: print(f'{pad}  {kk} = {str(vv)[:80]}')
             elif isinstance(v, list):
                 print(f'{pad}{k}[{len(v)}]')
-                if v and d < 4: shape(v[0], d + 1, '0 ')
+                if v and d < 7: shape(v[0], d + 1, '0 ')
         try: shape(json.loads(b))
         except Exception as e: print('json?', e)
         continue
