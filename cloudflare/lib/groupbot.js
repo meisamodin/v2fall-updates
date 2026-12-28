@@ -370,7 +370,7 @@ ${file ? '\nTHE FILE THEY SENT (' + (media.name || 'file') + ', secrets removed)
 ${seen ? '\nTHE PICTURE THEY SENT SHOWS (if it holds a question or a problem, answer or solve it fully):\n' + seen.slice(0, 6000) : ''}
 ${media && media.kind === 'image' && !seen ? '\nTHEY SENT A PICTURE BUT IT COULD NOT BE READ RIGHT NOW: say so in one line and ask them to send it again or type the question; do not guess what it shows.' : ''}
 ${memBlock(facts, know, olderMsgs, user, who)}
-${ownerRule(env, user)}${+chat < 0 && await n10On(env, chat, 'banter').catch(() => false) ? BANTER : ''}
+${ownerRule(env, user)}${TONE}${+chat < 0 && await n10On(env, chat, 'banter').catch(() => false) ? BANTER : ''}
 ${personText(person) ? '\nWHAT WE KNOW ABOUT THIS PERSON (they said it before): ' + personText(person) : ''}
 ${faq.length ? '\nTHE GROUP ADMINS ANSWERED SIMILAR QUESTIONS LIKE THIS (prefer these answers when they fit):\n' + faq.map(x => 'Q: ' + x.q + '\nA (' + x.by + '): ' + x.a).join('\n\n') : ''}
 ${web ? '\nWEB RESULTS:\n' + web.slice(0, 4000) : ''}
@@ -462,6 +462,8 @@ export const RESPECTED = [{ id: 393387900, u: '@The_ato' }]
 // 28 Dec (owner: «خودمونی حرف بزنه و اگه کسی گفت به بقیه فحش بده، در حد ساده بده»): a group's «😜 کل‌کل» mode, off by default.
 // Casual street Persian and playful roasts on request — light slang only, never real swear words or anything about family,
 // ethnicity, religion, looks or sex; never the owner or the people respected like him; stop when the target is not enjoying it.
+// 28 Dec (owner: «بر اساس گفتگو حالتشو عوض کنه؛ یکی فحش میده با تیکه جواب بده، یکی محترمانه حرف میزنه درست جواب بده»)
+const TONE = '\nMATCH THE PERSON\'S TONE: polite and respectful with someone who is polite; casual and friendly with someone casual; when someone insults or mocks YOU, answer with a short, witty comeback (تیکه) in casual Persian — sharp but never real swear words, nothing about family, ethnicity, religion, body or looks — no lecture and no apology; then help if there was a real question. Never take this tone with the bot\'s creator or the people respected like him.'
 const BANTER = '\nBANTER MODE (the group turned it on): talk casual, everyday street Persian (خودمونی، کوچه‌بازاری ولی بامزه), with jokes and teasing. When someone asks you to roast or «diss» a member, do it with a witty, playful jab and light slang (like «خنگول»، «کله‌پوک»، «دیوونه»، «بی‌مزه»، «اسکل‌بازی») — never real swear words or obscenities, nothing sexual, nothing about anyone\'s family, mother, ethnicity, religion, city, body or looks, and never about the bot\'s creator or the people respected like him. Keep it short and funny; if the target seems hurt or says stop, apologise warmly and stop.'
 function ownerRule(env, uid) {
   const me = String(env.TELEGRAM_ADMIN_ID || '') && String(uid) === String(env.TELEGRAM_ADMIN_ID)
