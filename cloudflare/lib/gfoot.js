@@ -130,6 +130,11 @@ export function footWord(t) {
   t = t.replace(/^(?:لطفا|لطفاً|بی ?زحمت)\s+/, '').replace(/^جدول ?ی /, 'جدول ').replace(/^جدول (?:رده ?بندی|لیگ ?های?) (?=\S)/, 'جدول ')
   if (/^(نتایج|نتیجه ی|نتیجه‌ی|نتیجه)? ?(بازی ?(های|ها) )?(فوتبال )?(امروز|زنده)[؟?]*$|^نتایج امروز$|^بازی ?های امروز$|^فوتبال امروز$|^نتایج زنده$/.test(t)) return ['today', '']
   if (/^(?:[^\n]{0,15}از )?(?:اخبار |خبرای |خبرهای )?نقل ?(?:و ?)?انتقالات?(?: فوتبال)?(?: لیگ)?(?: برتر)?(?: ایران)?(?: در)? ?(?:چه خبره?|چه حاله|چی شد|چه خبر داری)?[؟?!]*$/.test(t) && /نقل/.test(t) && t.length > 8) return ['transfer', '']
+  // 28 Dec: «آقای گل لالیگا», «بهترین پاسور لیگ برتر انگلیس», «گلزنان برتر سری آ» — the players' list from ESPN, never the AI
+  if (/آقای گل|(?:بهترین|برترین) (?:گل ?زن|گلزن)|گلزن(?:ان|های) (?:برتر|لیگ)|بیشترین گل (?:بازیکن|زده‌ی بازیکن)|(?:بهترین|برترین) پاسور|بیشترین پاس گل|پاس ?گل(?:های)? برتر|آقای پاس/.test(t)) {
+    const l = leagueIn(t); if (l) return ['scorers', l, /پاس/.test(t) ? 'assists' : 'goals'] }
+  // «ترکیب پرسپولیس», «ترکیب رئال مادرید امشب»
+  { const lm = /^ترکیب(?: (?:تیم|احتمالی|اصلی))?(?: ی)? (.{2,30}?)(?: (?:امروز|امشب|چیه|چیست|چطوره))?[؟?]*$/.exec(t); if (lm) { const tm = TEAMS.find(x => x[3].test(lm[1])); if (tm) return ['lineup', tm[1]] } }
   // 28 Dec (owner): «بیشترین گل زده لیگ اسپانیا», «بهترین خط حمله امارات», «بدترین خط دفاع سری آ» — straight from the table
   { const k = /(?:بیشترین|بیش ?ترین) گل ?(?:های )?زده|(?:بهترین|قوی ?ترین|برترین) خط ?حمله|گل ?زن ?ترین تیم|پر ?گل ?ترین تیم/.test(t) ? 'gf_max'
       : /(?:کمترین|کم ?ترین) گل ?(?:های )?زده|(?:بدترین|ضعیف ?ترین) خط ?حمله/.test(t) ? 'gf_min'
@@ -153,6 +158,21 @@ export async function footAnswer(env, chat, reply, w, cap) {
   if (w[0] === 'table' && !cap && chat) {
     const rows = await tableRows(w[1]).catch(() => null), when = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
     if (rows && rows.length && await sendTablePhoto(env, chat, `📊 <b>جدول ${LN[w[1]] || ''}</b>`, tableSvg('جدول ' + (LN[w[1]] || ''), 'به‌روز تا ' + when, rows.slice(0, 24)), reply)) return { ok: true }
+  }
+  if (w[0] === 'scorers') {
+    const L = await scorers(w[1], w[2]).catch(() => [])
+    if (!L.length) return send(w[1] === 'irn.1' ? 'فهرست گلزنان لیگ ایران را منبع دقیقی ندارم که بی‌اشتباه بگویم.' : 'فهرست گلزنان این لیگ الان در دسترس نیست؛ کمی بعد دوباره بپرس.')
+    const what = w[2] === 'assists' ? 'پاس گل' : 'گل'
+    return send(`${w[2] === 'assists' ? '🅰️ بهترین پاسورهای' : '👟 گلزنان برتر'} ${LN[w[1]] || ''}\n\n` + L.map((x, i) => `${fa(i + 1)}. ${esc(x.n)}${x.team ? ' (' + esc(nm(x.team)) + ')' : ''} — <b>${fa(x.v)}</b> ${what}`).join('\n'))
+  }
+  if (w[0] === 'lineup') {
+    const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), from = new Date(now - 4 * 36e5), to = new Date(+now + 30 * 36e5)
+    const ms = (await Promise.all([tm[2], 'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'afc.champions'].filter(l => l !== 'irn.1').map(l => board(l, from, to).catch(() => [])))).flat().filter(m => same(m.h, w[1]) || same(m.a, w[1])).sort((a, b) => new Date(a.t) - new Date(b.t))
+    const m = ms.find(x => x.state === 'in') || ms.find(x => x.state === 'pre') || ms[ms.length - 1]
+    if (!m) return send(tm[2] === 'irn.1' ? 'ترکیب بازی‌های لیگ ایران را منبعی ندارم که دقیق بگویم.' : `امروز و فردا بازی‌ای برای ${esc(tm[0])} پیدا نکردم.`)
+    const T = await lineups(m.lg || tm[2], m.id).catch(() => null)
+    if (!T) return send(`📋 ترکیب ${esc(nm(m.h))} و ${esc(nm(m.a))} هنوز اعلام نشده؛ معمولاً حدود یک ساعت قبل از بازی (${when(m.t)}) می‌آید.`)
+    return send(luText(T, m))
   }
   if (w[0] === 'lstat') { // exact numbers from the standings, no AI (28 Dec)
     const rows = await tableRows(w[1]).catch(() => null), k = w[2], key = k.slice(0, 2), asc = k.endsWith('min')
@@ -209,6 +229,23 @@ export async function footToggle(env, chat) {
 }
 // every minute: the scoreboards of what groups follow, and what happened since the last look
 // the match's extras and numbers (ESPN's match summary): woodwork, missed or saved penalties, VAR; corners, offsides…
+// both teams' starting eleven and formation (ESPN publishes them about an hour before kick-off); null until both are there
+async function lineups(lg, id) {
+  const j = await jget(API + lg + '/summary?event=' + id, 120); if (!j || !Array.isArray(j.rosters)) return null
+  const T = j.rosters.map(r => ({ side: r.homeAway, team: r.team && r.team.displayName, form: r.formation || '', xi: (r.roster || []).filter(p => p.starter).map(p => ({ n: p.athlete && (p.athlete.displayName || p.athlete.shortName) || '', no: p.jersey || '', pos: p.position && (p.position.abbreviation || p.position.name) || '', fp: +p.formationPlace || 0 })) }))
+  return T.length === 2 && T.every(x => x.xi.length >= 11) ? T : null
+}
+const POSO = { G: 0, GK: 0, D: 1, CD: 1, LB: 1, RB: 1, 'CD-L': 1, 'CD-R': 1, DM: 2, M: 2, CM: 2, LM: 2, RM: 2, AM: 3, 'AM-L': 3, 'AM-R': 3, F: 4, CF: 4, LF: 4, RF: 4, ST: 4 }
+const luText = (T, m) => `📋 <b>ترکیب اصلی</b>${m && LN[m.lg] ? ' — ' + LN[m.lg] : ''}\n` + T.map(x => `\n<b>${esc(nm(x.team))}</b>${x.form ? ' (\u2066' + fa(x.form) + '\u2069)' : ''}\n` + x.xi.slice().sort((a, b) => (a.fp && b.fp) ? a.fp - b.fp : (POSO[a.pos] ?? 2.5) - (POSO[b.pos] ?? 2.5)).map(p => `${p.no ? fa(p.no) + '. ' : '• '}${esc(p.n)}${p.pos === 'G' || p.pos === 'GK' ? ' 🧤' : ''}`).join('\n')).join('\n')
+// a league's top scorers / assist makers, straight from ESPN (two places it keeps them)
+async function scorers(lg, kind) {
+  const pick = arr => (arr || []).map(x => ({ n: x.athlete && (x.athlete.displayName || x.athlete.shortName), team: x.athlete && x.athlete.team && x.athlete.team.displayName || x.team && x.team.displayName || '', v: +(x.value ?? x.displayValue) })).filter(x => x.n && !isNaN(x.v))
+  const j = await jget('https://site.api.espn.com/apis/site/v2/sports/soccer/' + lg + '/statistics', 1800)
+  const cats = j && (j.stats || (j.leaders && j.leaders.categories) || j.categories || [])
+  const want = kind === 'assists' ? /assist/i : /goal/i
+  const c = Array.isArray(cats) ? cats.find(x => want.test(String(x.name || x.displayName || x.abbreviation || ''))) : null
+  return c ? pick(c.leaders).slice(0, 10) : []
+}
 async function summary(lg, id) {
   const j = await jget(API + lg + '/summary?event=' + id, 45); if (!j) return null
   const ke = (j.keyEvents || []).map(e => ({ id: e.id, t: String(e.type && (e.type.text || e.type.type) || ''), tx: String(e.text || e.shortText || ''), min: e.clock && e.clock.displayValue || '', team: e.team && e.team.displayName || '', who: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[0] || '', who2: (e.participants || []).map(p => p.athlete && p.athlete.displayName).filter(Boolean)[1] || '' }))
@@ -270,7 +307,16 @@ export async function goalsCron(env) {
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
   const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
   const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
-  const ms = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date())))).flat().filter(m => m.state !== 'pre')
+  const B0 = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date()).then(r => r.map(m => ({ ...m, lg: m.lg || l })))))).flat()
+  const ms = B0.filter(m => m.state !== 'pre')
+  // 28 Dec: the starting elevens, once, as soon as ESPN has both (about an hour before kick-off)
+  for (const m of B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4)) {
+    const to = who(m); if (!to.length) continue
+    const k = 'goals:lu:' + m.id; if (await fs.get(k)) continue
+    const T = await lineups(m.lg, m.id).catch(() => null); if (!T) continue
+    await fs.put(k, '1', { expirationTtl: 2 * 86400 })
+    for (const c of to) await call(env, 'sendMessage', { chat_id: c, text: luText(T, m) + `\n\n🕒 شروع بازی ${when(m.t)}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
+  }
   if (lgs.includes('irn.1')) ms.push(...await iranLive(env).catch(() => []))
   const tblQ = []
   const seenId = new Set(), mn = x => fa(String(x || '').replace(/'/g, '').replace(/^(\d+)\+(\d+)$/, '$1+$2'))
