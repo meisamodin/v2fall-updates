@@ -20,6 +20,14 @@ export async function onRequestPost({ request, env }) {
 }
 export async function onRequestGet({ request, env }) {
   const d = await db(env); if (!d) return new Response('off', { status: 503, headers: CORS })
+  const u0 = new URL(request.url)
+  // 28 Dec: «?all=1» — every place with reports in the last 2 hours (the app's map layer): the place (~5 km), what most
+  // people there said, and how many reports; nothing else
+  if (u0.searchParams.get('all')) {
+    const rows = (await d.prepare('SELECT la, lo, cat, COUNT(*) AS n, MAX(t) AS t FROM awrep WHERE t > ?1 GROUP BY la, lo, cat ORDER BY n DESC LIMIT 2000').bind(Date.now() - 2 * 3600e3).all()).results || []
+    const P = new Map(); for (const x of rows) { const k = x.la + ',' + x.lo, c = P.get(k); if (!c) P.set(k, { la: x.la, lo: x.lo, cat: x.cat, n: x.n, all: x.n, t: x.t }); else { c.all += x.n; c.t = Math.max(c.t, x.t) } }
+    return Response.json({ at: Date.now(), pts: [...P.values()].slice(0, 600) }, { headers: { ...CORS, 'Cache-Control': 'public, max-age=120' } })
+  }
   const u = new URL(request.url), la = +u.searchParams.get('lat'), lo = +u.searchParams.get('lon')
   if (!isFinite(la) || !isFinite(lo)) return new Response('bad', { status: 400, headers: CORS })
   const r = 0.3 // about 30 km
