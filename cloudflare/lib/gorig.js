@@ -52,7 +52,7 @@ export async function origCron(env) {
     try {
       const { endSvg } = await import('./gcards.js'), ev = m.evs || []
       const svg = endSvg({ lg: F.LN[m.lg] || '', h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, goals: ev.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: ev.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) })
-      if (await sendTablePhoto(env, c.to, `🏁 <b>${esc(F.nm(m.h))} ${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)} ${esc(F.nm(m.a))}</b>\n\n${TAG[m.lg] || ''} #نتیجه${sign}`, svg).catch(() => false)) await bump('end')
+      if (await sendTablePhoto(env, c.to, `🏁 <b>${esc(F.nm(m.h))} ${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)} ${esc(F.nm(m.a))}</b>\n\n${TAG[m.lg] || ''} #نتیجه${sign}`, svg).catch(() => false)) await bump('end')
     } catch (e) {}
   }
 
@@ -92,7 +92,7 @@ export async function origLive(env, m, kind, statsText, F) {
   const svg = endSvg({ title: kind === 'half' ? 'پایان نیمه‌ی اول' : 'پایان بازی', lg: F.LN[m.lg] || '', h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, goals: ev.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: ev.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) })
   const gl = ev.filter(e => e.goal && e.by).map(e => `⚽ ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}${e.pen ? ' (پنالتی)' : e.own ? ' (به خودی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}`).join('\n')
   const cards = ev.filter(e => (e.yellow || e.red) && e.by).map(e => `${e.red ? '🟥' : '🟨'} ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}`).join('\n')
-  const cap = `${kind === 'half' ? '⏸ <b>پایان نیمه‌ی اول</b>' : '🏁 <b>پایان بازی</b>'}\n${esc(F.nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(F.nm(m.a))}${F.LN[m.lg] ? '\n🏆 ' + F.LN[m.lg] : ''}${gl ? '\n\n' + gl : ''}${cards ? '\n' + cards : ''}${statsText || ''}\n\n${TAG[m.lg] || ''} ${kind === 'half' ? '#نیمه_اول' : '#نتیجه'} #فوتبال${sign}`
+  const cap = `${kind === 'half' ? '⏸ <b>پایان نیمه‌ی اول</b>' : '🏁 <b>پایان بازی</b>'}\n${esc(F.nm(m.h))} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${esc(F.nm(m.a))}${F.LN[m.lg] ? '\n🏆 ' + F.LN[m.lg] : ''}${gl ? '\n\n' + gl : ''}${cards ? '\n' + cards : ''}${statsText || ''}\n\n${TAG[m.lg] || ''} ${kind === 'half' ? '#نیمه_اول' : '#نتیجه'} #فوتبال${sign}`
   return await sendTablePhoto(env, c.to, cap.slice(0, 1024), svg).catch(() => false)
 }
 

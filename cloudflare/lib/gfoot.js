@@ -57,7 +57,7 @@ function ev(e) {
     return { k: (d.scoringPlay ? 'g' : d.redCard ? 'r' : 'y') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, yellow: !!d.yellowCard && !d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, as, home: d.team && h.team && d.team.id === h.team.id } })
   return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hl: h.team && h.team.logo || '', al: a.team && a.team.logo || '', hs: h.score, as: a.score, state: st.state, done: st.completed, half: /HALFTIME/i.test(st.name || '') || /^(HT|Halftime)$/i.test(st.shortDetail || st.description || ''), clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
 }
-const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${nm(m.a)}`
+const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${nm(m.a)}`
 
 // facts for the AI and for direct answers
 export async function footballFor(q) {
@@ -264,12 +264,27 @@ async function lineups(lg, id) {
 // 29 Dec: the Iranian site's starting elevens (shown on the match page from about an hour before kick-off until the end):
 // 22 player rows, the home side's eleven first; number, name and position of each
 function iranLineup(b, m) {
+  // 29 Dec: on the line-ups page each side's players come in player-row links, the side's coach (manager-row) after
+  // them — so the rows before the first coach are the home side, those up to the second coach the away side
   if (!b) return null
-  const rows = b.split('player-row').slice(1).map(r => ({ no: strip((/shirt-(?:no|number)[^>]*>\s*([^<]*)</.exec(r) || [])[1] || ''), n: strip((/player-name[^>]*>\s*([^<]*)</.exec(r) || [])[1] || ''), pos: strip((/player-position[^>]*>\s*([^<]*)</.exec(r) || [])[1] || '') })).filter(x => x.n)
-  if (rows.length < 22) return null
-  const P = p => /دروازه/.test(p) ? 'G' : /مدافع|دفاع/.test(p) ? 'D' : /هافبک|میانی/.test(p) ? 'M' : /مهاجم|حمله/.test(p) ? 'F' : p
-  const xi = a => a.map(x => ({ n: x.n, no: x.no, pos: P(x.pos) }))
-  return [{ side: 'home', team: m.h, form: '', xi: xi(rows.slice(0, 11)) }, { side: 'away', team: m.a, form: '', xi: xi(rows.slice(11, 22)) }]
+  const parts = b.split(/(?=<a [^>]*class="[^"]*player-row)/).slice(1), sides = [[], []]; let k = 0
+  for (const r0 of parts) {
+    const r = r0.slice(0, 2500)
+    if (/manager-row/.test(r.slice(0, 300))) { k++; if (k > 1) break; continue }
+    const n = strip((/player-name[^>]*>([\s\S]*?)<\/span>/.exec(r) || [])[1] || ''); if (!n) continue
+    sides[k].push({ n, no: strip((/shirt-(?:no|number)[^>]*>([^<]*)</.exec(r) || [])[1] || ''), pos: strip((/player-position[^>]*>([^<]*)</.exec(r) || [])[1] || ''), rt: parseFloat(strip((/rating[^>]*>([^<]*)</.exec(r) || [])[1] || '')) || null })
+  }
+  if (sides[0].length < 9 || sides[1].length < 9) return null
+  const P = p => /دروازه|^G/.test(p) ? 'G' : /مدافع|دفاع|^D/.test(p) ? 'D' : /هافبک|میانی|^M/.test(p) ? 'M' : /مهاجم|حمله|^F/.test(p) ? 'F' : p
+  const xi = a => a.slice(0, 11).map(x => ({ n: x.n, no: x.no, pos: P(x.pos), rt: x.rt }))
+  return [{ side: 'home', team: m.h, form: '', xi: xi(sides[0]) }, { side: 'away', team: m.a, form: '', xi: xi(sides[1]) }]
+}
+// the line-ups page of an Iranian game (its address carries the two names, so it is read from the match page's tab link)
+async function iranLineupPage(id, ttl = 60) {
+  const b = await f11('/match/' + id, ttl); if (!b) return null
+  if ((b.match(/player-row/g) || []).length >= 18) return b
+  const u = (/https:\/\/footba11\.co(\/match\/\d+\/lineups\/[^"]+)"/.exec(b) || [])[1]; if (!u) return null
+  return f11(encodeURI(decodeURI(u)), ttl)
 }
 const POSO = { G: 0, GK: 0, D: 1, CD: 1, LB: 1, RB: 1, 'CD-L': 1, 'CD-R': 1, DM: 2, M: 2, CM: 2, LM: 2, RM: 2, AM: 3, 'AM-L': 3, 'AM-R': 3, F: 4, CF: 4, LF: 4, RF: 4, ST: 4 }
 const luText = (T, m) => `📋 <b>ترکیب اصلی</b>${m && LN[m.lg] ? ' — ' + LN[m.lg] : ''}\n` + T.map(x => `\n<b>${esc(nm(x.team))}</b>${x.form ? ' (\u2066' + fa(x.form) + '\u2069)' : ''}\n` + x.xi.slice().sort((a, b) => (a.fp && b.fp) ? a.fp - b.fp : (POSO[a.pos] ?? 2.5) - (POSO[b.pos] ?? 2.5)).map(p => `${p.no ? fa(p.no) + '. ' : '• '}${esc(p.n)}${p.pos === 'G' || p.pos === 'GK' ? ' 🧤' : ''}`).join('\n')).join('\n')
@@ -371,7 +386,7 @@ function cardText(m, all, S, lgN, mn) {
   // 29 Dec (owner: «فلان بازیکن گل زد، کارت گرفت، تعویض شد»): every goal, card and substitution with the player's name
   const ev = all.filter(e => e.goal || e.red || (e.yellow && e.by) || (e.sub && e.by)).sort((a, b) => em(a) - em(b)).map(e => e.goal ? `⚽ <b>${mn(e.min)} ${esc(e.by || '')}</b>${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}${side(e)}` : e.red ? `🟥 ${mn(e.min)} ${esc(e.by || '')}${side(e)}` : e.yellow ? `🟨 ${mn(e.min)} ${esc(e.by)}${side(e)}` : `🔄 ${mn(e.min)} ${esc(e.by)}${e.out ? ' به‌جای ' + esc(e.out) : ''}${side(e)}`)
   const yl = all.filter(e => e.yellow && !e.by).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
-  return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
+  return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
 }
 // 29 Dec (owner: «۳۰ ثانیه یک بار آپدیت شه»): the server calls this every 30 seconds; one run at a time (a slow source
 // must not let two runs post the same goal twice)
@@ -401,7 +416,7 @@ async function goalsCron0(env) {
   for (const m of [...B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4), ...IR]) {
     const to = who(m); if (!to.length) continue
     const k = 'goals:lu:' + m.id; if (await fs.get(k)) continue
-    const T = String(m.id).startsWith('f11:') ? iranLineup(await f11('/match/' + String(m.id).slice(4), 60), m) : await lineups(m.lg, m.id).catch(() => null); if (!T) continue
+    const T = String(m.id).startsWith('f11:') ? iranLineup(await iranLineupPage(String(m.id).slice(4)), m) : await lineups(m.lg, m.id).catch(() => null); if (!T) continue
     await fs.put(k, '1', { expirationTtl: 2 * 86400 })
     // 29 Dec (owner): under the line-ups, the statistical prediction (gpredict.js: this season's goals, home/away, form)
     let pr = ''
@@ -432,7 +447,7 @@ async function goalsCron0(env) {
     { const gh = m.evs.filter(e => e.goal && e.home === true).length, ga = m.evs.filter(e => e.goal && e.home === false).length
       if (gh + ga >= (+m.hs || 0) + (+m.as || 0) && (gh > (+m.hs || 0) || ga > (+m.as || 0))) { m.hs = gh; m.as = ga } }
     const now = { hs: m.hs, as: m.as, done: !!m.done, half: !!m.half, seen: all.map(e => e.k), ko: m.state === 'in' || !!(old && old.ko) }
-    const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
+    const sc = `${esc(nm(m.h))} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}`, lgN = LN[m.lg] ? `\n🏆 ${LN[m.lg]}` : ''
     const minute = parseInt(String(m.clock || m.min || '0')) || 0
     const posts = []
     if (!old) { // first look: only a game that has really just started is announced (no flood, no repeat of the list)

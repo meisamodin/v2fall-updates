@@ -29,7 +29,7 @@ export function gamesSvg(title, sub, groups) {
     y += 66
     for (const m of g.games) {
       const live = m.state === 'in', done = m.state === 'post', mid = W / 2
-      const score = m.state === 'pre' ? fa(m.at) : `${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}`
+      const score = m.state === 'pre' ? fa(m.at) : `${fa(m.as ?? 0)} - ${fa(m.hs ?? 0)}` // 29 Dec: home is on the right, so its score is the right-hand number
       o += `<text x="${mid + (m.hl || m.al ? 162 : 110)}" y="${y + 30}" text-anchor="start" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.h, 16))}</text>`
       o += `<text x="${mid - (m.hl || m.al ? 162 : 110)}" y="${y + 30}" text-anchor="end" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.a, 16))}</text>`
       // 29 Dec (owner showed a picture with crests): each club's crest at the outer edge of its side, when we have it
@@ -53,7 +53,7 @@ export function endSvg(m) {
   o += `<rect x="60" y="200" width="${W - 120}" height="230" rx="28" fill="#0f2747" stroke="#1e3a5f" stroke-width="2"/>`
   o += `<text x="${W - 120}" y="300" text-anchor="end" direction="rtl" font-size="44" font-weight="800" fill="#fff">${esc(cut(m.h, 14))}</text>`
   o += `<text x="120" y="300" text-anchor="start" direction="rtl" font-size="44" font-weight="800" fill="#fff">${esc(cut(m.a, 14))}</text>`
-  o += `<text x="${W / 2}" y="395" text-anchor="middle" direction="ltr" font-size="92" font-weight="800" fill="#fbbf24">${fa(m.hs ?? 0)}  -  ${fa(m.as ?? 0)}</text>`
+  o += `<text x="${W / 2}" y="395" text-anchor="middle" direction="ltr" font-size="92" font-weight="800" fill="#fbbf24">${fa(m.as ?? 0)}  -  ${fa(m.hs ?? 0)}</text>`
   let yh = 490, ya = 490
   for (const g of G) {
     const t = `${cut(g.by, 18)}${g.min ? ' – ' + fa(String(g.min).replace(/\D+$/, '')) : ''}`
