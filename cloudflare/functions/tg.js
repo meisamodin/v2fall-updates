@@ -825,6 +825,7 @@ export async function onRequestPost(ctx) {
         return new Response('ok')
       }
       if (gf.id && !gf.is_bot) ctx.waitUntil(Promise.all([nameSeen(env, gf), seenIn(env, gch, gf)]).catch(() => {})) // names and usernames seen (ident.js)
+      try { const { pornSpam } = await import('../lib/gmod.js'); if (await pornSpam(gctx, gm)) return new Response('ok') } catch (e) { console.log('pornSpam', e && e.message) }
       if (await proPre(gctx, gm)) return new Response('ok') // force-join, federation bans, impersonation (gpro.js)
       if (await ghMessage(gctx, gm)) return new Response('ok') // locks, flood, night mode, filters, #notes, @admin (ghelp.js)
       if (await modMsg(gctx, gm)) return new Response('ok') // too long (gmod.js)

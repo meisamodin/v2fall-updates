@@ -300,6 +300,31 @@ async function lacks(env, u, c) {
   return miss
 }
 
+// the porn advert wave (29 Dec) — checked first thing for every group message (tg.js), before any other part can stop it
+export async function pornSpam(ctx, m) {
+  const { env } = ctx, chat = m.chat.id, u = m.from || {}
+  if (!m.photo || !m.caption || u.is_bot) return false
+  const s = await ghGet(env, chat)
+  // 29 Dec, second pass: the bot is an admin with every right and still did nothing — the vision model said «no» to the
+  // blurred pictures. The caption alone gives it away: a picture with only an @USERNAME of 6–12 capital letters with at
+  // most one vowel (@WKZTXQJV, @KVXTRZQJ — made-up names, never a real one), or any other bare @ALLCAPS when the
+  // picture is indecent. Any filter of the security page being on is enough (not only the porn one).
+  const capU = (/@([A-Z]{6,12})\b/.exec(String(m.caption || '')) || [])[1] || ''
+  const bareCap = !!m.photo && !!capU && /^[\s\W]{0,8}@[A-Z]{6,12}[\s\W]{0,8}$/u.test(String(m.caption || '').replace(/\p{Extended_Pictographic}|\uFE0F|\u20E3|SOON/gu, ''))
+  const junk = bareCap && (capU.match(/[AEIOU]/g) || []).length <= 1
+  if (bareCap && (s.nsfw || s.scam || (s.guard && (s.guard.ad || s.guard.newbie))) && !(await isAdmin(env, chat, u.id)) && (junk || await nsfwHit(env, m))) {
+    // 29 Dec: the porn spam wave — a picture with only a random capital @username under it, each from a new account:
+    // when the picture is indecent too, the sender is banned and their messages removed (not only warned)
+    await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
+    await call(env, 'banChatMember', { chat_id: chat, user_id: u.id, revoke_messages: true })
+    await punRec(env, chat, u.id, 'ban', '🔞 تبلیغ مستهجن', null, 0)
+    { const k = 'pornban:' + chat + ':' + new Date().toISOString().slice(0, 13), n = +(await env.CODES.get(k) || 0) + 1; await env.CODES.put(k, String(n), { expirationTtl: 7200 })
+      if (n === 1 && env.TELEGRAM_ADMIN_ID) await call(env, "sendMessage", { chat_id: env.TELEGRAM_ADMIN_ID, text: `🔞 موج تبلیغ مستهجن در «${m.chat.title || chat}»: پیام پاک و فرستنده بن شد (از این ساعت به بعد بی‌صدا ادامه می‌دهم).` }) }
+    return true
+  }
+  return false
+}
+
 // a message too long for the group
 export async function modMsg(ctx, m) {
   const { env } = ctx, chat = m.chat.id, u = m.from || {}
@@ -324,14 +349,6 @@ export async function modMsg(ctx, m) {
     }
   }
   // the porn filter (/nsfw): pictures and stickers looked at by the vision models
-  if (s.nsfw && m.photo && /^[\s\W]{0,6}@[A-Z]{6,12}[\s\W]{0,6}$/.test(String(m.caption || '').replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, '')) && !(await isAdmin(env, chat, u.id)) && await nsfwHit(env, m)) {
-    // 29 Dec: the porn spam wave — a picture with only a random capital @username under it, each from a new account:
-    // when the picture is indecent too, the sender is banned and their messages removed (not only warned)
-    await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
-    await call(env, 'banChatMember', { chat_id: chat, user_id: u.id, revoke_messages: true })
-    await punRec(env, chat, u.id, 'ban', '🔞 تبلیغ مستهجن', null, 0)
-    return true
-  }
   if (s.nsfw && (m.photo || (m.sticker && !m.sticker.is_animated && !m.sticker.is_video)) && !(await isAdmin(env, chat, u.id))) {
     if (await nsfwHit(env, m)) {
       await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
