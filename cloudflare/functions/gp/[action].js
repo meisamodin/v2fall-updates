@@ -47,6 +47,7 @@ export async function onRequestPost({ request, env, params }) {
     const c = await F.cfgGet(env)
     if (op === 'feed:on' || op === 'feed:off') { c.on = op === 'feed:on'; await F.cfgSave(env, c) }
     if (op === 'orig:on' || op === 'orig:off') { c.orig = op === 'orig:on'; await F.cfgSave(env, c) }
+    if (op === 'agencies:on' || op === 'agencies:off') { c.agencies = op === 'agencies:on'; if (!c.agencies) c.src = (c.src || []).filter(x => !String(x.name).startsWith('rss:')); await F.cfgSave(env, c) }
     if (op === 'feed:auto' || op === 'feed:review') { c.mode = op === 'feed:auto' ? 'auto' : 'review'; await F.cfgSave(env, c) }
     if (/^(hush|unhush):-?\d+$/.test(op)) { const [w, id] = op.split(':'); await H.hushDo(env, async (e, m, b) => { try { return await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${m}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json() } catch (x) { return {} } }, { op: w, arg: id }, '', '') }
     let llm = {}; try { llm = await import('../../lib/llm.js') } catch (e) {}
@@ -55,7 +56,7 @@ export async function onRequestPost({ request, env, params }) {
     const keys = Object.keys(env).filter(k => /_KEY\d*$|_TOKEN$/.test(k) && env[k] && !/TELEGRAM|CLOUDFLARE|GH_FIX|CF_/.test(k))
     return J({ ok: true,
       health: { up: Math.round(process.uptime ? process.uptime() : 0), tickAt: tk.at || '', tickRun: tk.run !== false, hook: tk.hook || '', tgAt: globalThis.__tgAt ? new Date(globalThis.__tgAt).toISOString() : '', aiQ: A.q || 0, aiOk: A.ok || 0, bgQ: A.bq || 0, bgOk: A.bok || 0, by: A.by || {}, keys: keys.length, gemini: keys.filter(k => /^GEMINI/.test(k)).length, render: typeof globalThis.__svgPng === 'function' },
-      feed: { on: !!c.on, mode: c.mode, to: c.to || '', src: (c.src || []).length, rate: c.rate || 0, orig: c.orig !== false },
+      feed: { on: !!c.on, mode: c.mode, to: c.to || '', src: (c.src || []).length, rate: c.rate || 0, orig: c.orig !== false, agencies: c.agencies !== false },
       slow: (globalThis.__slow || []).slice(0, 10), groups: gs })
   }
   const chat = +j.chat; if (!chat || !(owner || await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)

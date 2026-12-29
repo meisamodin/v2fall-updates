@@ -207,7 +207,7 @@ export async function footAnswer(env, chat, reply, w, cap) {
     const B0 = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions'], CUPS = { 'eng.fa': 'جام حذفی انگلیس', 'eng.league_cup': 'جام اتحادیه انگلیس', 'esp.copa_del_rey': 'کوپا دل‌ری', 'ita.coppa_italia': 'جام حذفی ایتالیا', 'ger.dfb_pokal': 'جام حذفی آلمان', 'fra.coupe_de_france': 'جام حذفی فرانسه', 'afc.asian.cup': 'جام ملت‌های آسیا', 'fifa.world': 'جام جهانی' }
     for (const [k, v] of Object.entries(CUPS)) if (!LN[k]) LN[k] = v
     const now = new Date(), L = [...B0, ...Object.keys(CUPS), ...LEAGUES.map(x => x[0]).filter(l => !B0.includes(l))]
-    const all = (await Promise.all(L.map(l => board(l, now).catch(() => [])))).flat(); if (!all.length) return send('⚽ امروز در هیچ لیگی بازی‌ای نیست.')
+    const all = [...(await Promise.all(L.map(l => board(l, now).catch(() => [])))).flat().filter(m => m.lg !== 'irn.1'), ...(env ? await iranToday(env).catch(() => []) : [])]; if (!all.length) return send('⚽ امروز در هیچ لیگی بازی‌ای نیست.')
     // 28 Dec: one picture of the day's games (the text below when this host cannot draw)
     if (!cap && chat) try { const { gamesSvg } = await import('./gcards.js'), { sendTablePhoto } = await import('./gtable.js')
       const groups = L.map(l => ({ name: LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 6) })).filter(g => g.games.length)
@@ -310,6 +310,20 @@ function f11Match(b, id) {
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
   const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
   return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), evs: evs.reverse() }
+}
+// 29 Dec (owner: today's picture missed «استقلال – خیبر»): ESPN has no Iranian league fixtures, so today's games come
+// from the Iranian site — every match of the league page whose kick-off (kept in KV once read) is today in Tehran
+export async function iranToday(env) {
+  const fs = FS(env), page = await f11('/tournament/27', 300); if (!page) return []
+  const day = d => new Date(d + 3.5 * 36e5).toISOString().slice(0, 10), today = day(Date.now()), out = []
+  for (const x of [...page.matchAll(/match\/(\d+)[^"]*"[^>]*data-status="(\d+)"/g)].slice(0, 40)) {
+    const id = x[1], tk = 'f11:t:' + id; let t = +(await fs.get(tk) || 0)
+    if (t && day(t) !== today) continue
+    const b = await f11('/match/' + id, 120); const m = b && f11Match(b, id); if (!m) continue
+    t = new Date(m.t).getTime(); await fs.put(tk, String(t), { expirationTtl: 10 * 86400 })
+    if (day(t) === today) out.push(m)
+  }
+  return out
 }
 async function iranLive(env) {
   const fs = FS(env), page = await f11('/tournament/27', 50); if (!page) return []

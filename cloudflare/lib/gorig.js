@@ -20,7 +20,7 @@ export async function origCron(env) {
   const bump = async k => fs.put('orig:' + day + ':n:' + k, String((await count(k)) + 1), { expirationTtl: 3 * 86400 })
   const F = await import('./gfoot.js'), { sendTablePhoto, tableSvg } = await import('./gtable.js')
   const big = m => F.TEAMS.some(x => F.same(m.h, x[1]) || F.same(m.a, x[1]))
-  const now = new Date(), all = (await Promise.all(L.map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat()
+  const now = new Date(), all = [...(await Promise.all(L.filter(l => l !== 'irn.1').map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat(), ...await F.iranToday(env).catch(() => [])]
 
   // ⚽ today's games, one picture — 29 Dec (owner: «کل لیگ‌ها»): every league and cup the bot knows, the big ones first,
   // at most 8 competitions and 6 games each so the picture stays readable

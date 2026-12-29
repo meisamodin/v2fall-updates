@@ -58,7 +58,37 @@ async function folderChannels(link) {
   return [...out]
 }
 // the newest posts of a public channel, from its web page
+// 29 Dec (owner: «به غیر فید، از خبرگزاری‌های معتبر هم خبر بگیر — درباره‌ی ایران، خارجی یا ایرانی»): a source named
+// «rss:<key>» is a news agency's RSS feed instead of a Telegram channel; its items come in the same shape as posts, so
+// the feed rewrites them in its own words like any post (and never names where they came from)
+export const RSS = {
+  // checked from the bot's server on 29 Dec (Tasnim and Fars did not answer it, DW's Persian feed was empty)
+  irna: 'https://www.irna.ir/rss', isna: 'https://www.isna.ir/rss', mehr: 'https://www.mehrnews.com/rss', khabaronline: 'https://www.khabaronline.ir/rss',
+  donya: 'https://www.donya-e-eqtesad.com/rss', bbcfa: 'https://feeds.bbci.co.uk/persian/rss.xml', euronewsfa: 'https://parsi.euronews.com/rss',
+  world: 'https://news.google.com/rss/search?q=Iran+when:1d&hl=en-US&gl=US&ceid=US:en'
+}
+const unx = t => String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d{1,6});/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').trim()
+async function readRss(key) {
+  const u = RSS[key]; if (!u) return []
+  const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)', Accept: 'application/rss+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(9000) })
+  if (!r.ok) return []
+  const x = await r.text(), out = []
+  for (const it of x.split(/<item[\s>]/).slice(1, 31)) {
+    const g = tag => { const m = it.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>')); return m ? unx(m[1]) : '' }
+    const title = g('title').replace(/\s+-\s+[^-]{2,40}$/, key === 'world' ? '' : '$&'), desc = g('description').slice(0, 1500)
+    const link = g('link') || g('guid'), at = Date.parse(g('pubDate') || g('dc:date')) || 0
+    if (!title) continue
+    // a stable number for the item (the feed keeps «seen» by source and id)
+    let h = 0; for (const ch of link || title) h = (h * 31 + ch.charCodeAt(0)) | 0
+    const img = (it.match(/<(?:media:content|media:thumbnail|enclosure)[^>]*url="([^"]+\.(?:jpe?g|png|webp)[^"]*)"/i) || it.match(/<img[^>]*src="([^"]+)"/i) || [])[1] || ''
+    const text = (title + (desc && desc !== title && !desc.startsWith(title) ? '\n\n' + desc : '')).trim()
+    // the feed ranks a channel's posts by views; a news item has none, so the newest counts most
+    out.push({ id: Math.abs(h) % 2e9, text, ph: img ? img.replace(/&amp;/g, '&') : '', fwd: false, rep: false, links: [], title: key, views: at ? Math.max(1, Math.round(1000 - (Date.now() - at) / 6e4)) : 1, at, look: img })
+  }
+  return out
+}
 export async function readChannel(name) {
+  if (String(name).startsWith('rss:')) return readRss(String(name).slice(4))
   const r = await fetch(`https://t.me/s/${name}`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; V2FallBot)' }, signal: AbortSignal.timeout(9000) })
   if (!r.ok) return []
   const h = await r.text(), out = []
@@ -374,6 +404,8 @@ async function runLock(env) {
 // every 5 minutes
 export async function feedCron(env) {
   const c = await cfgGet(env)
+  // the news agencies (owner, 29 Dec): on unless the owner turned them off in the mini app; one more source each
+  if (c.agencies !== false) for (const k of Object.keys(RSS)) if (!c.src.some(x => x.name === 'rss:' + k)) c.src.push({ name: 'rss:' + k, topic: 'news', label: k, auto: false, given: true })
   // the owner asked (23 Dec): sent by itself, 5 an hour, one every 7 minutes at most; more-viewed posts go beyond that
   if (!c.m36) { c.mode = 'auto'; c.rate = 5; c.gap = 7; c.hot = true; c.m36 = 1; await cfgSave(env, c) }
   await FS(env).put('cron:last', String(Date.now())).catch(() => {})
