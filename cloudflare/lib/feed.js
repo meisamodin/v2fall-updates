@@ -452,13 +452,20 @@ export async function feedCron(env) {
   else { const lf = +(await FS(env).get('feed:found')) || 0; if (!lf) await FS(env).put('feed:found', String(Date.now())); else await feedQuiet(env, lf, c).catch(() => {}) }
   const hotKey = 'feed:hot:' + hour, hotN = +(await FS(env).get(hotKey)) || 0
   const liveKey = 'feed:live:' + hour, liveN = +(await FS(env).get(liveKey)) || 0
-  const liveT = cand.filter(x => x.live).slice(0, Math.max(0, 8 - liveN))
+  // 29 Dec (owner: «کل فید شده ورزشی»): sport may be at most a third of an hour's posts — live match posts 3 an hour
+  // (were 8), and once the hour's sport share is used up the other topics go first and sport waits
+  const isSport = x => x.live || x.s.topic === 'sport' || (SPORT.test(x.p.text || '') && x.s.topic !== 'news')
+  const sportKey = 'feed:sport:' + hour, sportN = +(await FS(env).get(sportKey)) || 0
+  const liveT = cand.filter(x => x.live).slice(0, Math.max(0, Math.min(3 - liveN, 3 - sportN)))
   if (liveT.length) await FS(env).put(liveKey, String(liveN + liveT.length), { expirationTtl: 7200 })
   // the channel's own audience (learned hourly from the views of its posts): busy hours get up to half again as many
   // posts, quiet hours fewer — the hourly cap stays the owner's /feed rate on average
   let rateNow = c.rate; try { const hv = JSON.parse(await FS(env).get('feed:hours') || 'null'); if (hv && hv.f) { const k = hv.f[String(teh().h)]; if (k) rateNow = Math.max(1, Math.round(c.rate * Math.max(0.5, Math.min(1.5, k)))) } } catch (e) {}
-  const norm = cand.filter(x => !x.hot && !x.live).slice(0, Math.max(0, Math.min(5, rateNow - sent)))
-  const hotT = cand.filter(x => x.hot && !x.live).slice(0, Math.max(0, 3 - hotN))
+  const sportCap = Math.max(1, Math.round(rateNow / 3)), sportLeft = Math.max(0, sportCap - sportN - liveT.length)
+  const pool0 = cand.filter(x => !x.hot && !x.live), other = pool0.filter(x => !isSport(x)), sp = pool0.filter(isSport).slice(0, sportLeft)
+  const norm = other.concat(sp).slice(0, Math.max(0, Math.min(5, rateNow - sent)))
+  const hotT = cand.filter(x => x.hot && !x.live && (!isSport(x) || sportN + liveT.length + norm.filter(isSport).length < sportCap)).slice(0, Math.max(0, 3 - hotN))
+  { const n = liveT.length + hotT.filter(isSport).length + norm.filter(isSport).length; if (n) await FS(env).put(sportKey, String(sportN + n), { expirationTtl: 7200 }) }
   const take = liveT.concat(hotT, norm).slice(0, 8)
   if (hotT.length) await FS(env).put(hotKey, String(hotN + hotT.length), { expirationTtl: 7200 })
   // the owner asked: with automatic sending on, the posts left over (this hour's 5 are used up) still come to him as
