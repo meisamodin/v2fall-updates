@@ -33,3 +33,13 @@ try {
   for (const t of ['counts', 'awi', 'awrep', 'crash', 'bot_users', 'bot_stats', 'gmsg']) { try { const r = d.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get(); const m = t === 'counts' ? d.prepare('SELECT MIN(day) a, MAX(day) b FROM counts').get() : t === 'awi' ? d.prepare('SELECT MAX(last) b FROM awi').get() : {}; console.log('table', t, r.n, JSON.stringify(m)) } catch (e) { console.log('table', t, 'none') } }
   console.log('kv tgu:', d.prepare("SELECT COUNT(*) AS n FROM _kv WHERE k LIKE 'tgu:%'").get().n)
 } catch (e) { console.log('stats ERR', e.message) }
+// 29 Dec: a group where the porn filter did nothing — the bot's role there, its switches, and whether its messages arrive
+try {
+  const kv = k => { try { return (d.prepare('SELECT v FROM _kv WHERE k = ?').get(k) || {}).v } catch (e) { return null } }
+  const gs = d.prepare("SELECT k, v FROM _kv WHERE k LIKE 'grp:%'").all().map(r => { try { return [r.k.slice(4), JSON.parse(r.v)] } catch (e) { return null } }).filter(x => x && /arvan/i.test(x[1].title || ''))
+  for (const [id, o] of gs) {
+    const h = JSON.parse(kv('gh:' + id) || '{}')
+    console.log('group', id, o.title, 'role=' + o.role, 'nsfw=' + h.nsfw, 'guard=' + JSON.stringify(h.guard || {}))
+    try { console.log('  last msgs:', JSON.stringify(d.prepare('SELECT * FROM gmsg WHERE chat = ? ORDER BY rowid DESC LIMIT 3').all(Number(id)))) } catch (e) { console.log('  gmsg', e.message) }
+  }
+} catch (e) { console.log('groups ERR', e.message) }
