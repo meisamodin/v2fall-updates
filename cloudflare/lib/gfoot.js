@@ -94,7 +94,7 @@ async function iranRows0() {
       const b = await r.text(), i = b.indexOf('_overall'), part = i > 0 ? b.slice(i) : b
       const rows = [...part.split('data-teamId=').slice(1)].map(x => { const g = k => ((new RegExp('standings-value ' + k + '">([^<]*)<').exec(x) || [])[1] || '').trim(); return { n: ((/<a [^>]*>([^<]+)<\/a>/.exec(x) || [])[1] || '').trim(), g: g('played'), gl: g('goals'), p: g('points'), w: g('won') || g('win') || g('wins'), d: g('drawn') || g('draw') || g('draws'), l: g('lost') || g('loss') || g('lose') || g('losses') } }).filter(r => r.n && r.p !== '')
       const seen = new Set(), L = rows.filter(r => !seen.has(r.n) && seen.add(r.n))
-      if (L.length >= 12) return L.slice(0, 16).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); const n = x => (x === '' || isNaN(+x)) ? '' : +x; return { rank: k + 1, name: r.n, gp: n(r.g), w: n(r.w), d: n(r.d), l: n(r.l), gf: isNaN(f) ? '' : f, ga: isNaN(a) ? '' : a, gd: isNaN(f - a) ? 0 : f - a, pts: n(r.p) } })
+      if (L.length >= 12) return L.slice(0, 24).map((r, k) => { const [f, a] = r.gl.split(':').map(Number); const n = x => (x === '' || isNaN(+x)) ? '' : +x; return { rank: k + 1, name: r.n, gp: n(r.g), w: n(r.w), d: n(r.d), l: n(r.l), gf: isNaN(f) ? '' : f, ga: isNaN(a) ? '' : a, gd: isNaN(f - a) ? 0 : f - a, pts: n(r.p) } })
     }
   } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, season = `${y}–${String(y + 1).slice(2)}`
@@ -279,6 +279,32 @@ function iranLineup(b, m) {
   const xi = a => a.slice(0, 11).map(x => ({ n: x.n, no: x.no, pos: P(x.pos), rt: x.rt }))
   return [{ side: 'home', team: m.h, form: '', xi: xi(sides[0]) }, { side: 'away', team: m.a, form: '', xi: xi(sides[1]) }]
 }
+// 29 Dec (owner): the last meetings of the two sides — ESPN's head-to-head for the foreign leagues, the match page's
+// «previous games» tab for Iran's; '' when there is none. Counted for the home side of this game.
+async function h2h(m) {
+  try {
+    let G = []
+    if (String(m.id).startsWith('f11:')) {
+      const b = await f11('/match/' + String(m.id).slice(4), 300), u = b && (/https:\/\/footba11\.co(\/match\/\d+\/matches\/[^"]+)"/.exec(b) || [])[1]; if (!u) return ''
+      const pg = await f11(encodeURI(decodeURI(u)), 3600); if (!pg) return ''
+      const tid = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
+      for (const blk of pg.split('class="match-row').slice(1)) {
+        const tn = [...blk.matchAll(/class="teamname">([^<]+)</g)].map(x => tid(x[1].trim())); if (tn.length < 2) continue
+        const hs = (/home-score[^>]*>\s*(\d+)/.exec(blk) || [])[1], as = (/away-score[^>]*>\s*(\d+)/.exec(blk) || [])[1]; if (hs == null || as == null) continue
+        if (![tn[0], tn[1]].includes(m.h) || ![tn[0], tn[1]].includes(m.a)) continue
+        G.push({ h: tn[0], a: tn[1], hs: +hs, as: +as })
+      }
+    } else {
+      const j = await jget(API + m.lg + '/summary?event=' + m.id, 3600), H = j && j.headToHeadGames && j.headToHeadGames[0]; if (!H || !Array.isArray(H.events)) return ''
+      const me = H.team && H.team.displayName
+      for (const e of H.events) { const r = String(e.gameResult || ''), sc = /(\d+)\s*-\s*(\d+)/.exec(e.score || ''); if (!sc) continue; const f = same(me, m.h); G.push({ res: r === 'D' ? 'D' : (r === 'W') === f ? 'H' : 'A', txt: sc[1] + '-' + sc[2] }) }
+    }
+    G = G.slice(0, 6); if (G.length < 2) return ''
+    const r = g => g.res || (g.hs === g.as ? 'D' : (g.hs > g.as) === (g.h === m.h) ? 'H' : 'A')
+    const w = G.filter(g => r(g) === 'H').length, d = G.filter(g => r(g) === 'D').length, l = G.filter(g => r(g) === 'A').length
+    return `\n\n🔁 <b>${fa(G.length)} دیدار آخر</b>: ${esc(nm(m.h))} ${fa(w)} برد · ${fa(d)} مساوی · ${esc(nm(m.a))} ${fa(l)} برد`
+  } catch (e) { return '' }
+}
 // the line-ups page of an Iranian game (its address carries the two names, so it is read from the match page's tab link)
 async function iranLineupPage(id, ttl = 60) {
   const b = await f11('/match/' + id, ttl); if (!b) return null
@@ -378,15 +404,30 @@ async function iranLive(env) {
   return out
 }
 
+// 29 Dec (owner): «با این نتیجه … چندم می‌شود» — the table as it would be if the game ended now (the table does not
+// count the game yet while it is played); a line for the live card and the goal posts, '' for cups or unknown teams
+const keyN = x => String(x || '').replace(/[\u200c\s]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+async function liveTable(m) {
+  if (!/\.1$/.test(m.lg || '')) return ''
+  try {
+    const R = await tableRows(m.lg); if (!R || R.length < 8) return ''
+    const find = n => R.find(r => keyN(r.name) === keyN(nm(n)) || same(n, r.name)) || R.find(r => keyN(r.name).includes(keyN(nm(n))) || keyN(nm(n)).includes(keyN(r.name)))
+    const H = find(m.h), A = find(m.a); if (!H || !A || H === A) return ''
+    const hs = +m.hs || 0, as = +m.as || 0, add = { [H.name]: [hs > as ? 3 : hs === as ? 1 : 0, hs - as], [A.name]: [as > hs ? 3 : hs === as ? 1 : 0, as - hs] }
+    const T = R.map(r => ({ n: r.name, p: (+r.pts || 0) + (add[r.name] ? add[r.name][0] : 0), d: (+r.gd || 0) + (add[r.name] ? add[r.name][1] : 0), was: +r.rank })).sort((a, b) => b.p - a.p || b.d - a.d)
+    const at = n => T.findIndex(x => x.n === n) + 1, mv = (n, w) => { const k = at(n); return k < w ? ' ⬆️' : k > w ? ' ⬇️' : '' }
+    return `\n📊 با همین نتیجه: ${esc(nm(m.h))} ${fa(at(H.name))}م (${fa(T[at(H.name) - 1].p)} امتیاز)${mv(H.name, +H.rank)} · ${esc(nm(m.a))} ${fa(at(A.name))}م (${fa(T[at(A.name) - 1].p)} امتیاز)${mv(A.name, +A.rank)}`
+  } catch (e) { return '' }
+}
 // the live score in one message (edited as the game goes): the minute, the score, every goal and red card, the numbers
-function cardText(m, all, S, lgN, mn) {
+function cardText(m, all, S, lgN, mn, tl = '') {
   const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) / 100 }
   const side = e => e.home === undefined ? (e.team ? ' (' + esc(nm(e.team)) + ')' : '') : ' (' + esc(nm(e.home ? m.h : m.a)) + ')'
   const st = m.done ? '🏁 <b>پایان بازی</b>' : m.half ? '⏸ <b>بین دو نیمه</b>' : `🔴 <b>زنده</b>${m.clock ? ' · دقیقه‌ی ' + mn(m.clock) : ''}`
   // 29 Dec (owner: «فلان بازیکن گل زد، کارت گرفت، تعویض شد»): every goal, card and substitution with the player's name
   const ev = all.filter(e => e.goal || e.red || (e.yellow && e.by) || (e.sub && e.by)).sort((a, b) => em(a) - em(b)).map(e => e.goal ? `⚽ <b>${mn(e.min)} ${esc(e.by || '')}</b>${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}${side(e)}` : e.red ? `🟥 ${mn(e.min)} ${esc(e.by || '')}${side(e)}` : e.yellow ? `🟨 ${mn(e.min)} ${esc(e.by)}${side(e)}` : `🔄 ${mn(e.min)} ${esc(e.by)}${e.out ? ' به‌جای ' + esc(e.out) : ''}${side(e)}`)
   const yl = all.filter(e => e.yellow && !e.by).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
-  return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
+  return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)}\u200f - \u200f${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}${tl ? '\n' + tl : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
 }
 // 29 Dec (owner: «۳۰ ثانیه یک بار آپدیت شه»): the server calls this every 30 seconds; one run at a time (a slow source
 // must not let two runs post the same goal twice)
@@ -425,6 +466,7 @@ async function goalsCron0(env) {
       if (P && P.m && P.hn && P.an) { const pc = x => fa(Math.round(x * 100)) + '٪', t0 = P.m.top[0]
         pr = `\n\n🔮 <b>پیش‌بینی آماری</b>\nبرد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n🎯 محتمل‌ترین نتیجه: ${esc(P.hn)} ${fa(t0[0])}-${fa(t0[1])} ${esc(P.an)}\n<i>از روی نتایج و آمار این فصل؛ قطعی نیست.</i>` }
     } catch (e) {}
+    pr = (await Promise.race([h2h(m), new Promise(r => setTimeout(() => r(''), 8000))])) + pr
     // 29 Dec (owner): the big clubs' line-ups also in the channel, as a picture of the pitch with the prediction under it
     try { const { origLineup } = await import('./gorig.js'); await origLineup(env, m, T, pr, { TEAMS, same, nm, LN, when }) } catch (e) {}
     for (const c of to) await callP(env, call, 'sendMessage', { chat_id: c, text: luText(T, m) + pr + `\n\n🕒 شروع بازی ${when(m.t)}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
@@ -460,7 +502,7 @@ async function goalsCron0(env) {
       const fresh = e => e.goal || e.red ? !m.done || !old.done : m.state === 'in' && !m.done && (!minute || em(e) >= minute - 12) // goals and red cards always (the source can list them minutes late); the rest only while fresh
       for (const e of all.filter(e => !(old.seen || []).includes(e.k) && fresh(e))) {
         const side = e.home === undefined ? (e.team ? ` (${esc(nm(e.team))})` : '') : ` (${esc(nm(e.home ? m.h : m.a))})`
-        if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}`)
+        if (e.goal) posts.push(`⚽ <b>گــــل${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}!</b>${e.by ? '\n👟 ' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.as ? '\n🅰️ پاس گل: ' + esc(e.as) : ''}\n${sc}${lgN}${await liveTable(m)}`)
         else if (e.red) posts.push(`🟥 <b>کارت قرمز</b>${e.by ? '\n' + esc(e.by) : ''}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}\n${sc}`)
         else if (e.yellow) posts.push(`🟨 کارت زرد: ${esc(e.by || '')}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${side}`)
         else if (e.sub) posts.push(`🔄 <b>تعویض</b>${side}${e.min ? ' — دقیقه‌ی ' + mn(e.min) : ''}${e.by ? '\n🟢 ورود: ' + esc(e.by) : ''}${e.out ? '\n🔴 خروج: ' + esc(e.out) : ''}`)
@@ -474,7 +516,7 @@ async function goalsCron0(env) {
     await fs.put(k, JSON.stringify(now), { expirationTtl: 2 * 86400 })
     const cardTo = to.filter(c => LC.has(String(c))), postTo = to.filter(c => !LC.has(String(c)))
     if (cardTo.length && (m.state === 'in' || (m.done && old && !old.done))) {
-      const txt = cardText(m, all, S, lgN, mn), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
+      const txt = cardText(m, all, S, lgN, mn, m.done ? '' : await liveTable(m)), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
       for (const c of cardTo) {
         // 29 Dec (owner: «پیام رو پین کنه که گم نشه، یا هر ۱۰ دقیقه یه پیام جدید»): the card is pinned silently (unpinned at
         // the final whistle); where the bot may not pin, it is sent again at the bottom every 10 minutes and the old one deleted
