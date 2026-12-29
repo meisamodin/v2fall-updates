@@ -311,6 +311,8 @@ function f11Match(b, id) {
     }
   }
   if (sbh && sba && +sbh[1] + +sba[1] >= hs + as) { hs = +sbh[1]; as = +sba[1] }
+  // 29 Dec: a player who scores twice in what the site lists as the same minute is two goals — keys made unique
+  { const n = {}; for (const e of evs) if (e.goal) { n[e.k] = (n[e.k] || 0) + 1; if (n[e.k] > 1) e.k += '#' + n[e.k] } }
   // the same goal listed twice (29 Dec: «۱۲ عیسی مرادی» twice at 2-0): more goal rows than the score → each minute+player once
   { const g = evs.filter(e => e.goal); if (g.length > hs + as) { const seen = new Set(); for (let i = evs.length - 1; i >= 0; i--) if (evs[i].goal) { if (seen.has(evs[i].k)) evs.splice(i, 1); else seen.add(evs[i].k) } } }
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
