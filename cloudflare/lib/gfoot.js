@@ -410,6 +410,29 @@ export async function iranToday(env) {
   }
   return out
 }
+// 29 Dec (owner: «از ورزش ۳ یا سایت دیگه کمک بگیر که سریع‌تر بشه»): Varzesh3 cannot be reached from the server and
+// SofaScore/FotMob refuse it, but LiveScore's public feed has Iran's league with the score and minute — often minutes
+// ahead of the Iranian site. Its score, minute, half-time and full-time are merged in; the names stay the Iranian site's.
+let LS = null
+async function lsIran() {
+  if (LS && Date.now() - LS.at < 20e3) return LS.ev
+  try {
+    const j = await fetch('https://prod-public-api.livescore.com/v1/api/app/stage/soccer/iran/persian-gulf-pro-league/3.5', { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null)
+    const ev = ((j && j.Stages) || []).flatMap(st => st.Events || []).map(e => { const d = String(e.Esd || ''); return { t: Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(8, 10), +d.slice(10, 12)) - 3.5 * 36e5, h: e.T1 && e.T1[0] && e.T1[0].Nm, a: e.T2 && e.T2[0] && e.T2[0].Nm, hs: e.Tr1, as: e.Tr2, st: String(e.Eps || '') } })
+    LS = { at: Date.now(), ev }; return ev
+  } catch (e) { return LS ? LS.ev : [] }
+}
+function lsMerge(m, L) {
+  const t = new Date(m.t).getTime(), near = L.filter(x => Math.abs(x.t - t) < 10 * 6e4)
+  const x = near.length === 1 ? near[0] : near.find(x => same(x.h, m.h) || same(x.a, m.a)); if (!x || x.hs == null || x.hs === '') return m
+  const hs = +x.hs, as = +x.as, st = x.st
+  if (hs + as > (+m.hs || 0) + (+m.as || 0)) { m.hs = hs; m.as = as }
+  if (/^\d+(\+\d+)?'?$/.test(st) && !m.done) { m.clock = st.replace(/'/g, ''); if (parseInt(st) >= 46) m.half = false }
+  if (/^HT$/i.test(st) && !m.done) m.half = true
+  // full time from LiveScore only once every goal has a name on the Iranian site, so the end post lists the scorers
+  if (/^(FT|AET|AP)$/i.test(st) && !m.done) { const g = (m.evs || []).filter(e => e.goal).length; m.lsFt = 1; if (g >= hs + as) { m.done = true; m.state = 'post' } }
+  return m
+}
 async function iranLive(env) {
   const fs = FS(env), page = await f11('/tournament/27', 25); if (!page) return []
   const out = []
@@ -423,6 +446,7 @@ async function iranLive(env) {
       if (m.state !== 'pre') out.push(m)
     }
   }
+  if (out.length) { const L = await lsIran(); for (const m of out) if (!m.done) lsMerge(m, L) }
   return out
 }
 
