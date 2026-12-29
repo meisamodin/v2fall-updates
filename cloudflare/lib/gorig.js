@@ -40,7 +40,7 @@ export async function origCron(env) {
     if ((await count('pred')) >= 3) break
     if (!(await once('pred:' + m.id))) continue
     try {
-      const { build, predAnswer } = await import('./gpredict.js'), P = await build(m.h, m.a, m.lg)
+      const { build, predAnswer } = await import('./gpredict.js'), P = await build(m.h, m.a, m.lg, m)
       if (P && P.m) { await predAnswer(env, c.to, 0, ['pred', m.h, m.a], null, P, `\n\n${TAG[m.lg] || ''} #پیش_بینی #فوتبال${sign}`); await bump('pred') }
     } catch (e) {}
   }

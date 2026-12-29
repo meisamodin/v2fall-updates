@@ -153,6 +153,8 @@ ${bar(530, 'برد ' + P.hn, P.m.ph, '#22c55e')}${bar(620, 'مساوی', P.m.pd,
 // ---- the answer ----
 const say = (x, hn, an) => x[0] === x[1] ? `مساوی ${fa(x[0])}–${fa(x[1])}` : `${fa(Math.max(x[0], x[1]))}–${fa(Math.min(x[0], x[1]))} به سود ${x[0] > x[1] ? hn : an}`
 const FAR = { w: 'ب', d: 'م', l: 'ش' }
+// 29 Dec (owner: «اون م م م اینا چیه؟»): the form as ✅ ➖ ❌ (oldest first, as the letters were) instead of ب م ش
+const fIcons = f => (f && f.length ? f.slice(-5).map(r => ({ W: '✅', D: '➖', L: '❌' })[r] || (FAR[r] === 'ب' ? '✅' : FAR[r] === 'ش' ? '❌' : '➖')).join('') : '—')
 const fLine = f => (f && f.length ? f.slice(-5).map(r => FAR[r]).join(' ') : '—')
 export async function predAnswer(env, chat, reply, w, cap, built, tail = '') {
   const send = cap || (text => fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } }) }).catch(() => null))
@@ -177,14 +179,16 @@ export async function predAnswer(env, chat, reply, w, cap, built, tail = '') {
     + `📊 برد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n`
     + `🎯 محتمل‌ترین نتیجه: <b>${esc(say(P.m.top[0], P.hn, P.an))}</b> (${pc(P.m.top[0][2])})، بعد ${P.m.top.slice(1).map(x => esc(say(x, P.hn, P.an))).join(' یا ')}\n`
     + `⚽ گل‌های مورد انتظار ${fa1(P.m.lh)} – ${fa1(P.m.la)} · بیش از ۲٫۵ گل ${pc(P.m.o25)} · گلزنی هر دو تیم ${pc(P.m.btts)}\n`
-    + `📈 فرم ۵ بازی آخر (ب برد، م مساوی، ش شکست): ${esc(P.hn)} ${fLine(P.hf)} | ${esc(P.an)} ${fLine(P.af)}`
+    + `📈 <b>۵ بازی آخر</b> (✅ برد · ➖ مساوی · ❌ باخت؛ از راست: قدیمی تا جدید)\n${esc(P.hn)}: ${fIcons(P.hf)}\n${esc(P.an)}: ${fIcons(P.af)}`
     + (P.lu ? `\n📋 ترکیب‌ها اعلام شده: ${esc(P.lu)}` : '')
     + (note ? `\n\n🧠 ${esc(note)}` : '') + `\n\n<i>${PRED_WARN}</i>` + tail
   if (!cap && chat) { const ok = await sendTablePhoto(env, chat, text.length <= 1024 ? text : `🔮 <b>پیش‌بینی آماری: ${esc(P.hn)} – ${esc(P.an)}</b>\n\n<i>${PRED_WARN}</i>` + tail, predSvg(P), reply).catch(() => false); if (ok) { if (text.length > 1024) await send(text); return { ok: true } } }
   return send(text)
 }
 
-export async function build(qa, qb, lgHint) {
+export async function build(qa, qb, lgHint, fx0) {
+  // 29 Dec: the channel's prediction knows its game (fx0: t, h, a, lg, id) — used when the schedule search misses it
+  // («این دو تیم در برنامه‌ی سه هفته‌ی آینده نیستند» was written above a game an hour away)
   // 29 Dec: also ESPN's own English names (the line-ups post passes them with the league), not only the Persian ones
   const find = q => TEAMS.find(x => x[3].test(q) || same(q, x[1])) || (lgHint && lgHint !== 'irn.1' ? [q, q, lgHint, /^$/] : null)
   const ta = find(qa), tb = qb ? find(qb) : null
@@ -225,13 +229,14 @@ export async function build(qa, qb, lgHint) {
   const now = new Date(), cups = [lg, 'uefa.champions', 'uefa.europa', 'uefa.europa.conf'].filter((x, i, a) => a.indexOf(x) === i)
   const up = (await Promise.all(cups.map(l => board(l, now, new Date(+now + 21 * 864e5)).catch(() => [])))).flat().filter(x => x.state === 'pre' && (same(x.h, ta[1]) || same(x.a, ta[1]))).sort((x, y) => new Date(x.t) - new Date(y.t))
   let fx = tb ? up.find(x => same(x.h, tb[1]) || same(x.a, tb[1])) : up[0]
+  if (!fx && fx0 && fx0.t && fx0.lg !== 'irn.1') fx = fx0
   const bName = tb ? tb[1] : fx ? (same(fx.h, ta[1]) ? fx.a : fx.h) : ''
   if (!bName) return { msg: `بازی بعدی ${esc(ta[0])} را پیدا نکردم؛ نام هر دو تیم را بنویس.` }
   const rows = await tableRows(lg).catch(() => null) || []
   const R = n => rows.find(r => same(n, r.name) || r.name === nm(n))
   const B = teams.find(t => same(t.displayName, bName)) || (await espnTeams(fx ? fx.lg : lg)).find(t => same(t.displayName, bName))
   const [fA, fB] = await Promise.all([espnForm(lg, A.id).catch(() => []), B ? espnForm(fx ? fx.lg : lg, B.id).catch(() => []) : []])
-  const homeIsA = fx ? same(fx.h, ta[1]) : true
+  const homeIsA = fx === fx0 ? true : fx ? same(fx.h, ta[1]) : true
   const pk = (nmE, F) => { const r = R(nmE) || {}; const gp = +r.gp || F.length, gf = +r.gf || F.reduce((s, x) => s + x.gf, 0), ga = +r.ga || F.reduce((s, x) => s + x.ga, 0); return { gp, gf, ga, form: F.map(x => x.r), r } }
   const PA = pk(ta[1], fA), PB = pk(bName, fB)
   const tot = rows.reduce((s, r) => s + (+r.gf || 0), 0), gps = rows.reduce((s, r) => s + (+r.gp || 0), 0)
