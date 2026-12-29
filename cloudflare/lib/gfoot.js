@@ -47,7 +47,7 @@ const teh = t => new Date(new Date(t).getTime() + 3.5 * 36e5)
 const when = t => { const d = teh(t), n = teh(Date.now()), day = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())) / 864e5); const hm = fa(String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0')); return (day === 0 ? 'امروز' : day === 1 ? 'فردا' : day === -1 ? 'دیروز' : new Date(t).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' })) + ' ' + hm }
 const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '')
 
-async function board(lg, from, to) { const j = await jget(API + lg + '/scoreboard?limit=200&dates=' + ymd(from) + (to ? '-' + ymd(to) : ''), 60); return (j && j.events || []).map(e => ({ lg, ...ev(e) })) }
+async function board(lg, from, to, ttl = 60) { const j = await jget(API + lg + '/scoreboard?limit=200&dates=' + ymd(from) + (to ? '-' + ymd(to) : ''), ttl); return (j && j.events || []).map(e => ({ lg, ...ev(e) })) }
 function ev(e) {
   const c = e.competitions && e.competitions[0] || {}, cs = c.competitors || [], h = cs.find(x => x.homeAway === 'home') || cs[0] || {}, a = cs.find(x => x.homeAway === 'away') || cs[1] || {}, st = (e.status || c.status || {}).type || {}
   const goals = (c.details || []).filter(d => d.scoringPlay).map(d => ({ min: d.clock && d.clock.displayValue, by: d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName, team: d.team && d.team.id }))
@@ -334,14 +334,14 @@ export async function iranToday(env) {
   return out
 }
 async function iranLive(env) {
-  const fs = FS(env), page = await f11('/tournament/27', 50); if (!page) return []
+  const fs = FS(env), page = await f11('/tournament/27', 25); if (!page) return []
   const out = []
   for (const x of [...page.matchAll(/match\/(\d+)[^"]*"[^>]*data-status="(\d+)"/g)].slice(0, 40)) {
     const id = x[1], st = +x[2], tk = 'f11:t:' + id
     let t = +(await fs.get(tk) || 0)
     if (st === 6 && !(await fs.get('goals:m:f11:' + id))) continue // long finished, never followed
     if (!t || Math.abs(Date.now() - t) < 4 * 36e5) {
-      const b = await f11('/match/' + id, 40); const m = b && f11Match(b, id); if (!m) continue
+      const b = await f11('/match/' + id, 20); const m = b && f11Match(b, id); if (!m) continue
       t = new Date(m.t).getTime(); await fs.put(tk, String(t), { expirationTtl: 10 * 86400 })
       if (m.state !== 'pre') out.push(m)
     }
@@ -359,14 +359,21 @@ function cardText(m, all, S, lgN, mn) {
   const yl = all.filter(e => e.yellow && !e.by).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
   return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
 }
+// 29 Dec (owner: «۳۰ ثانیه یک بار آپدیت شه»): the server calls this every 30 seconds; one run at a time (a slow source
+// must not let two runs post the same goal twice)
 export async function goalsCron(env) {
+  if (globalThis.__goalsBusy && Date.now() - globalThis.__goalsBusy < 110e3) return
+  globalThis.__goalsBusy = Date.now()
+  try { return await goalsCron0(env) } finally { globalThis.__goalsBusy = 0 }
+}
+async function goalsCron0(env) {
   const fs = FS(env), chats = JSON.parse(await fs.get('goals:chats') || '[]'); if (!chats.length) return
   // groups that want the live score as one edited message (gnext10.js, /panel «📺 نتیجه‌ی زنده در یک پیام»)
   const LC = new Set(JSON.parse(await fs.get('n10:livecard') || '[]').map(String))
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
   const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
   const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
-  const B0 = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date()).then(r => r.map(m => ({ ...m, lg: m.lg || l })))))).flat()
+  const B0 = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date(), undefined, 25).then(r => r.map(m => ({ ...m, lg: m.lg || l })))))).flat()
   const ms = B0.filter(m => m.state !== 'pre')
   // 28 Dec: the starting elevens, once, as soon as ESPN has both (about an hour before kick-off)
   // a chat that follows a TEAM (not a whole league) gets «in an hour» once, with the time (28 Dec)

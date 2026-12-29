@@ -65,6 +65,7 @@ export async function onRequestPost(ctx) {
   // the feed and the newer jobs each get a request of their own: one request may open only ~50 connections, and the
   // feed alone reads up to 24 channel pages; sharing one request starved it (posts stopped being collected)
   const hop = kind => fetch(new URL(request.url).hostname.endsWith('pages.dev') ? 'https://dl.v2fall.com/gtick' : 'https://multiap-files.pages.dev/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': request.headers.get('x-tick') }, body: JSON.stringify({ cron: kind }) }).catch(e => oops(env, 'cron hop ' + kind, e))
+  if (b && b.cron === 'live') { await track(env, 'goalsCron', () => goalsCron(env)).catch(e => oops(env, 'goalsCron', e)); return new Response('ok') } // the half-minute live scores (server.mjs)
   if (b && b.cron === 'feed') { ctx.waitUntil(track(env, 'feedCron', () => feedCron(env)).catch(e => oops(env, 'feedCron', e))); return new Response('ok') }
   if (b && b.cron === 'more') {
     for (const [n, f] of [['watchCron', watchCron], ['smartCron', smartCron], ['plusCron', plusCron], ['workCron', workCron], ['alert2Cron', alert2Cron], ['bizCron', bizCron], ['n3Cron', n3Cron], ['radarSubCron', radarSubCron], ['fixCron', fixCron], ['mornCron', mornCron], ['nightCron', e => nightCron(e, RSIGN)], ['radarAlertCron', radarAlertCron], ['n4Cron', n4Cron]]) ctx.waitUntil(track(env, n, () => f(env)).catch(e => oops(env, n, e)))

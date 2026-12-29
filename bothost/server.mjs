@@ -225,6 +225,8 @@ async function fullBackup() {
 }
 if (!process.env.NO_TICK) setInterval(() => { const t = new Date(Date.now() + 3.5 * 36e5); if (t.getUTCHours() === 4 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 25) fullBackup() }, 5 * 60e3)
 if (!process.env.NO_TICK) setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":1}' })).catch(e => log('tick', e && e.message)) }, 60e3)
+// 29 Dec: the live scores also half-way between the minutes — every 30 seconds in all
+if (!process.env.NO_TICK) setTimeout(() => setInterval(() => { handle(new Request('https://dl.v2fall.com/gtick', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tick': tickKey }, body: '{"cron":"live"}' })).catch(e => log('tick', e && e.message)) }, 60e3), 30e3)
 // ---- the watchdog (28 Dec, after 1.5 hours with no timers and every message answered by Cloudflare's old copy): the owner
 // hears in private when the timers stop, Telegram's messages stop reaching this server, or most people's AI asks fail.
 // One note per kind per 2 hours, and one when it is fine again.
