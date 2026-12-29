@@ -35,13 +35,15 @@ export async function origCron(env) {
     await sendTablePhoto(env, c.to, `⚽ <b>بازی‌های امروز</b> (ساعت‌ها به وقت تهران)\n\n${tags} #فوتبال${sign}`, gamesSvg('بازی‌های امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups)).catch(() => false)
     }
   }
-  // 🔮 predictions of the big clubs' games, 60–120 minutes before kick-off
-  for (const m of all.filter(m => m.state === 'pre' && big(m) && Date.parse(m.t) - Date.now() < 120 * 6e4 && Date.parse(m.t) - Date.now() > 60 * 6e4)) {
-    if ((await count('pred')) >= 3) break
+  // 🔮 predictions, 60–120 minutes before kick-off — 29 Dec (owner: «کل بازی‌ها رو بفرسته، شاید ۲۰ تا»): every game of the
+  // leagues the channel follows (were only the big clubs', 3 a day), the big ones first, at most 3 a minute and 30 a day
+  let predN = 0
+  for (const m of all.filter(m => m.state === 'pre' && Date.parse(m.t) - Date.now() < 120 * 6e4 && Date.parse(m.t) - Date.now() > 60 * 6e4).sort((a, b) => big(b) - big(a))) {
+    if (predN >= 3 || (await count('pred')) >= 30) break
     if (!(await once('pred:' + m.id))) continue
     try {
       const { build, predAnswer } = await import('./gpredict.js'), P = await build(m.h, m.a, m.lg, m)
-      if (P && P.m) { await predAnswer(env, c.to, 0, ['pred', m.h, m.a], null, P, `\n\n${TAG[m.lg] || ''} #پیش_بینی #فوتبال${sign}`); await bump('pred') }
+      if (P && P.m) { await predAnswer(env, c.to, 0, ['pred', m.h, m.a], null, P, `\n\n${TAG[m.lg] || ''} #پیش_بینی #فوتبال${sign}`); await bump('pred'); predN++ }
     } catch (e) {}
   }
 
