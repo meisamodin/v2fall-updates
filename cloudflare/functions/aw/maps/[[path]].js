@@ -8,9 +8,11 @@ export async function onRequestGet({ params }) {
   if (!/^[\w.\-]{1,80}$/.test(f)) return new Response('bad', { status: 400, headers: CORS })
   const idx = /^index\.json$/.test(f), ttl = idx ? 60 : 300
   try {
-    const r = await fetch('https://raw.githubusercontent.com/meisamodin/arvan-weather/v2fall-maps/' + f, { cf: { cacheTtl: ttl, cacheEverything: true }, signal: AbortSignal.timeout(20000) })
+    // «verify_…»: the radar's own scorecard (branch v2fall-verify, v2fall/verify.py)
+    const src = /^verify_/.test(f) ? 'v2fall-verify/' + f.slice(7) : 'v2fall-maps/' + f
+    const r = await fetch('https://raw.githubusercontent.com/meisamodin/arvan-weather/' + src, { cf: { cacheTtl: ttl, cacheEverything: true }, signal: AbortSignal.timeout(20000) })
     if (!r.ok) return new Response('none', { status: r.status, headers: CORS })
-    const type = /\.json$/.test(f) ? 'application/json' : /\.webp$/.test(f) ? 'image/webp' : /\.jpe?g$/.test(f) ? 'image/jpeg' : /\.png$/.test(f) ? 'image/png' : 'application/octet-stream'
+    const type = /\.json$/.test(f) ? 'application/json' : /\.webp$/.test(f) ? 'image/webp' : /\.jpe?g$/.test(f) ? 'image/jpeg' : /\.png$/.test(f) ? 'image/png' : /\.mp4$/.test(f) ? 'video/mp4' : 'application/octet-stream'
     return new Response(r.body, { headers: { ...CORS, 'Content-Type': type, 'Cache-Control': 'public, max-age=' + ttl } })
   } catch (e) { return new Response('slow', { status: 504, headers: CORS }) }
 }
