@@ -233,6 +233,23 @@ ${esc(txt.slice(0, 300))}`)
         return true
       }
     }
+    // 29 Dec (owner): spammers put the ad inside a picture, where the text checks above cannot see it — a newcomer's
+    // photo (first day in the group) is read by the vision models; an ad, a channel/shop invite or a scam goes like a text one
+    if (s.guard.newbie && m.photo && ctx.waitUntil) {
+      const j = await joinedAt(chat, u.id)
+      if (j && now() - j < 86400e3) ctx.waitUntil((async () => {
+        const ph = m.photo.filter(x => (x.width || 0) <= 1280).pop() || m.photo[m.photo.length - 1]
+        const { tgFile, seeImage } = await import('./groupbot.js'); const bytes = await tgFile(env, ph.file_id, 4e6); if (!bytes) return
+        const r = await seeImage(env, bytes, 'You guard a Persian Telegram group against spam. Read ALL text in this picture (any language). Answer ONLY one line of JSON: {"spam":true|false,"why":"<short Persian reason>"}. spam=true when the picture advertises something: a channel/group/bot/page to join (t.me, @id, «عضو شو», «جوین»), selling or services (VPN/config sales, followers, crypto/forex signals, betting/casino, loans, «درآمد دلاری», «کسب درآمد»), a phone/WhatsApp number to contact, or a scam (fake prize, «برنده شدی», asking for card numbers/codes). spam=false for ordinary photos, memes, screenshots of chats or errors, news, sport, weather.', true).catch(() => '')
+        const v = (() => { try { return JSON.parse(String(r).match(/\{[\s\S]*?\}/)[0]) } catch (e) { return null } })()
+        if (!v || v.spam !== true) return
+        await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
+        await act(env, chat, u.id, 'mute', 86400)
+        await sayTmp(ctx, chat, `🤖 ${link(u)} تازه آمده بود و عکس تبلیغاتی فرستاد${v.why ? ' (' + esc(String(v.why).slice(0, 60)) + ')' : ''}؛ پاک شد و یک روز سکوت شد.`, 25000)
+        await log(env, s, chat, m.chat.title, `🖼 عکس تبلیغاتی تازه‌وارد: ${link(u)} (<code>${u.id}</code>) — ${esc(String(v.why || '').slice(0, 100))} — سکوت یک‌روزه`)
+        await netAdd(env, u.id, chat, 'عکس تبلیغاتی'); await modRec(env, chat, null, 'spam')
+      })().catch(() => {}))
+    }
     if (s.bad.on && txt) {
       const w = badHit(txt, await badList(env, chat, s))
       if (w) {
