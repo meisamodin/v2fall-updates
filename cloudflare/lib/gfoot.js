@@ -146,6 +146,8 @@ export function footWord(t) {
   // 28 Dec: «آقای گل لالیگا», «بهترین پاسور لیگ برتر انگلیس», «گلزنان برتر سری آ» — the players' list from ESPN, never the AI
   if (/آقای گل|(?:بهترین|برترین) (?:گل ?زن|گلزن)|گلزن(?:ان|های) (?:برتر|لیگ)|بیشترین گل (?:بازیکن|زده‌ی بازیکن)|(?:بهترین|برترین) پاسور|بیشترین پاس گل|پاس ?گل(?:های)? برتر|آقای پاس/.test(t)) {
     const l = leagueIn(t); if (l) return ['scorers', l, /پاس/.test(t) ? 'assists' : 'goals'] }
+  // 29 Dec (owner): «آمار طاهری» / «آمار بازیکن کسری طاهری» — the player in the league leaders' lists (goals, assists, cards)
+  { const pm = /^آمار (?:بازیکن )?([^\d؟?]{3,30}?)(?: (?:این فصل|در لیگ|تو لیگ))?[؟?]*$/.exec(t); if (pm && !TEAMS.some(x => x[3].test(pm[1])) && !/گروه|کانال|ربات|بات|سایت|بازی|لیگ|تیم|اعضا|هفته|امروز/.test(pm[1])) return ['player', pm[1].trim()] }
   // «ترکیب پرسپولیس», «ترکیب رئال مادرید امشب»
   { const lm = /^ترکیب(?: (?:تیم|احتمالی|اصلی))?(?: ی)? (.{2,30}?)(?: (?:امروز|امشب|چیه|چیست|چطوره))?[؟?]*$/.exec(t); if (lm) { const tm = TEAMS.find(x => x[3].test(lm[1])); if (tm) return ['lineup', tm[1]] } }
   // 28 Dec (owner): «بیشترین گل زده لیگ اسپانیا», «بهترین خط حمله امارات», «بدترین خط دفاع سری آ» — straight from the table
@@ -177,11 +179,22 @@ export async function footAnswer(env, chat, reply, w, cap) {
 
     } catch (e) { globalThis.__renderLast = { at: new Date().toISOString(), err: 'table ' + w[1] + ': ' + String(e && e.stack || e).slice(0, 300) } }
   }
+  if (w[0] === 'player') {
+    const q = keyN(w[1]), kinds = [['goals', '⚽ گل'], ['assists', '🅰️ پاس گل'], ['yellow', '🟨 کارت زرد'], ['red', '🟥 کارت قرمز']], hits = []
+    for (const lg of ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1']) for (const [k, lab] of kinds) {
+      if (lg !== 'irn.1' && /yellow|red/.test(k)) continue
+      const L = await scorers(lg, k).catch(() => []), i = L.findIndex(x => keyN(x.n).includes(q) || (q.length > 3 && keyN(x.n).split(/\s/).some(p => p === q)))
+      if (i >= 0) hits.push(`${lab}: <b>${fa(L[i].v)}</b> — رتبه‌ی ${fa(i + 1)} ${esc(LN[lg] || '')}${L[i].sub ? ' <i>(' + esc(fa(L[i].sub)) + ')</i>' : ''}`)
+      if (hits.length && i >= 0) w.name = L[i].n
+    }
+    if (!hits.length) return send(`«${esc(w[1])}» را در فهرست گلزنان و پاسورهای برتر لیگ‌ها پیدا نکردم. آمار کامل فقط برای بازیکنان صدر این فهرست‌ها را دارم؛ مثلاً «آقای گل لیگ برتر ایران».`)
+    return send(`📊 <b>آمار ${esc(w.name || w[1])}</b> (این فصل)\n\n${hits.join('\n')}`)
+  }
   if (w[0] === 'scorers') {
     const L = await scorers(w[1], w[2]).catch(() => [])
-    if (!L.length) return send(w[1] === 'irn.1' ? 'فهرست گلزنان لیگ ایران را منبع دقیقی ندارم که بی‌اشتباه بگویم.' : 'فهرست گلزنان این لیگ الان در دسترس نیست؛ کمی بعد دوباره بپرس.')
+    if (!L.length) return send(w[1] === 'irn.1' ? 'فهرست گلزنان لیگ ایران الان در دسترس نیست؛ کمی بعد دوباره بپرس.' : 'فهرست گلزنان این لیگ الان در دسترس نیست؛ کمی بعد دوباره بپرس.')
     const what = w[2] === 'assists' ? 'پاس گل' : 'گل'
-    return send(`${w[2] === 'assists' ? '🅰️ بهترین پاسورهای' : '👟 گلزنان برتر'} ${LN[w[1]] || ''}\n\n` + L.map((x, i) => `${fa(i + 1)}. ${esc(x.n)}${x.team ? ' (' + esc(nm(x.team)) + ')' : ''} — <b>${fa(x.v)}</b> ${what}`).join('\n'))
+    return send(`${w[2] === 'assists' ? '🅰️ بهترین پاسورهای' : '👟 گلزنان برتر'} ${LN[w[1]] || ''}\n\n` + L.map((x, i) => `${fa(i + 1)}. ${esc(x.n)}${x.team ? ' (' + esc(nm(x.team)) + ')' : ''} — <b>${fa(x.v)}</b> ${what}${x.sub ? ' <i>(' + esc(fa(x.sub)) + ')</i>' : ''}`).join('\n'))
   }
   if (w[0] === 'lineup') {
     const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), from = new Date(now - 4 * 36e5), to = new Date(+now + 30 * 36e5)
@@ -316,6 +329,14 @@ const POSO = { G: 0, GK: 0, D: 1, CD: 1, LB: 1, RB: 1, 'CD-L': 1, 'CD-R': 1, DM:
 const luText = (T, m) => `📋 <b>ترکیب اصلی</b>${m && LN[m.lg] ? ' — ' + LN[m.lg] : ''}\n` + T.map(x => `\n<b>${esc(nm(x.team))}</b>${x.form ? ' (\u2066' + fa(x.form) + '\u2069)' : ''}\n` + x.xi.slice().sort((a, b) => (a.fp && b.fp) ? a.fp - b.fp : (POSO[a.pos] ?? 2.5) - (POSO[b.pos] ?? 2.5)).map(p => `${p.no ? fa(p.no) + '. ' : '• '}${esc(p.n)}${p.pos === 'G' || p.pos === 'GK' ? ' 🧤' : ''}`).join('\n')).join('\n')
 // a league's top scorers / assist makers, straight from ESPN (two places it keeps them)
 async function scorers(lg, kind) {
+  // 29 Dec: Iran's league leaders from the Iranian site's player-stats page (the first few of each list: goals,
+  // assists, cards, clean sheets)
+  if (lg === 'irn.1') {
+    const b = await f11('/tournament/27/player-stats/' + encodeURIComponent('آمار-بازیکنان-لیگ-برتر-ایران'), 1800); if (!b) return []
+    const box = b.split('stat-box-title').slice(1).find(x => (kind === 'assists' ? /href="#assist"/ : kind === 'yellow' ? /href="#yellowCard"/ : kind === 'red' ? /href="#redCard"/ : /href="#goal"/).test(x.slice(0, 200)))
+    if (!box) return []
+    return box.split('stat-item').slice(1).map(x => ({ n: strip((/stat-name[^>]*>([^<]*)</.exec(x) || [])[1] || ''), team: '', v: +(strip((/stat-value[^>]*>([^<]*)</.exec(x) || [])[1] || '')) || 0, sub: strip((/stat-subtitle[^>]*>([^<]*)</.exec(x) || [])[1] || '') })).filter(x => x.n).slice(0, 10)
+  }
   const pick = arr => (arr || []).map(x => ({ n: x.athlete && (x.athlete.displayName || x.athlete.shortName), team: x.athlete && x.athlete.team && x.athlete.team.displayName || x.team && x.team.displayName || '', v: +(x.value ?? x.displayValue) })).filter(x => x.n && !isNaN(x.v))
   const j = await jget('https://site.api.espn.com/apis/site/v2/sports/soccer/' + lg + '/statistics', 1800)
   const cats = j && (j.stats || (j.leaders && j.leaders.categories) || j.categories || [])
