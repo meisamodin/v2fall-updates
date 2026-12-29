@@ -46,7 +46,7 @@ export function gamesSvg(title, sub, groups) {
 export function endSvg(m) {
   const G = (m.goals || []).slice(0, 10), R = (m.reds || []).slice(0, 4), lines = Math.max(G.filter(g => g.side === 'h').length, G.filter(g => g.side === 'a').length) + R.length
   const H = 560 + lines * 48 + 80
-  let o = head(H, 'پایان بازی', m.lg || '')
+  let o = head(H, m.title || 'پایان بازی', m.lg || '')
   o += `<rect x="60" y="200" width="${W - 120}" height="230" rx="28" fill="#0f2747" stroke="#1e3a5f" stroke-width="2"/>`
   o += `<text x="${W - 120}" y="300" text-anchor="end" direction="rtl" font-size="44" font-weight="800" fill="#fff">${esc(cut(m.h, 14))}</text>`
   o += `<text x="120" y="300" text-anchor="start" direction="rtl" font-size="44" font-weight="800" fill="#fff">${esc(cut(m.a, 14))}</text>`

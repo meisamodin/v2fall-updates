@@ -279,6 +279,7 @@ async function summary(lg, id) {
   return { ke, st }
 }
 const STATS = [['possessionPct', 'مالکیت توپ', '٪'], ['totalShots', 'شوت'], ['shotsOnTarget', 'شوت در چارچوب'], ['wonCorners', 'کرنر'], ['offsides', 'آفساید'], ['foulsCommitted', 'خطا'], ['yellowCards', 'کارت زرد'], ['saves', 'سیو دروازه‌بان']]
+const f11Stats = () => '' // the Iranian site shows no match numbers during the game (29 Dec)
 const statLines = (S, m) => { if (!S || !S.home || !S.away) return ''; const r = STATS.filter(([k]) => S.home[k] != null && S.away[k] != null).map(([k, n, u]) => `${fa(Math.round(parseFloat(S.home[k]) || 0))}${u || ''} ${n} ${fa(Math.round(parseFloat(S.away[k]) || 0))}${u || ''}`); return r.length ? `\n\n📊 <b>آمار</b> (${esc(nm(m.h))} | ${esc(nm(m.a))})\n` + r.join('\n') : '' }
 const XTRA = [[/woodwork|hits? the (left |right )?(post|bar|crossbar)/i, '🪵 <b>توپ به تیرک خورد!</b>'], [/penalty (missed|saved)|misses? the penalty|penalty.{0,20}saved/i, '🧤 <b>پنالتی از دست رفت!</b>'], [/\bVAR\b|goal disallowed|decision overturned/, '📺 <b>بازبینی VAR</b>']] // the type or text of a key event, never a player's name (Vareta is not VAR)
 
@@ -473,6 +474,10 @@ async function goalsCron0(env) {
     if (now.done && old && !old.done && postTo.length) try { const EC = new Set(JSON.parse(await fs.get('n10:endcard') || '[]').map(String)); if (postTo.some(c => EC.has(String(c)))) { const { endSvg } = await import('./gcards.js')
       endCard = { set: EC, svg: endSvg({ lg: LN[m.lg] || '', h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, goals: m.evs.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: m.evs.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) }) } } } catch (e) {}
     if (endCard) { const { sendTablePhoto } = await import('./gtable.js'); for (const text of posts.filter(x => /^🏁/.test(x))) for (const c of postTo.filter(c => endCard.set.has(String(c)))) if (await sendTablePhoto(env, c, text.slice(0, 1000), endCard.svg).catch(() => false)) endCard.got = (endCard.got || new Set()).add(String(c)) }
+    // 29 Dec (owner): half-time and the final whistle also as their own post in groups with the one-message score, and
+    // in the channel as a picture with the numbers (gorig.js origLive)
+    for (const text of posts.filter(x => /^(⏸|🏁)/.test(x))) for (const c of cardTo) await callP(env, call, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true })
+    for (const text of posts.filter(x => /^(⏸|🏁)/.test(x))) try { const { origLive } = await import('./gorig.js'); await origLive(env, m, /^⏸/.test(text) ? 'half' : 'end', S ? statLines(S.st, m) : (m.st ? f11Stats(m) : ''), { TEAMS, same, nm, LN }) } catch (e) {}
     for (const text of posts.slice(0, 8)) for (const c of postTo) if (!(endCard && endCard.got && endCard.got.has(String(c)) && /^🏁/.test(text))) await callP(env, call, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
   // after the final whistle: the competition's table, a few minutes later (once per league even when several games end

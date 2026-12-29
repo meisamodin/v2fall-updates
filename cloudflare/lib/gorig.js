@@ -67,3 +67,21 @@ export async function origCron(env) {
     } catch (e) {}
   }
 }
+
+// 29 Dec (owner: «وسط دو نیمه یا پایان بازی هم پست اختصاصی بزنه نتیجه و آمار بگه و بزنه چنل»): the big clubs' half-time
+// and final whistle go to the channel as a picture (score, scorers, red cards) with the numbers under it — once each
+// (the same «end:» key as the evening's end cards, so a game is never posted twice). Called by the live scores (gfoot.js).
+export async function origLive(env, m, kind, statsText, F) {
+  const c = await cfgGet(env); if (!c.on || !c.to || c.orig === false) return false
+  if (!F.TEAMS.some(x => F.same(m.h, x[1]) || F.same(m.a, x[1]))) return false
+  const fs = FS(env), day = new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10), key = 'orig:' + day + ':' + kind + ':' + m.id
+  if (await fs.get(key)) return false
+  await fs.put(key, '1', { expirationTtl: 3 * 86400 })
+  const ev = m.evs || [], sign = c.sign ? '\n\n' + esc(c.sign) : ''
+  const { endSvg } = await import('./gcards.js'), { sendTablePhoto } = await import('./gtable.js')
+  const svg = endSvg({ title: kind === 'half' ? 'پایان نیمه‌ی اول' : 'پایان بازی', lg: F.LN[m.lg] || '', h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, goals: ev.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: ev.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) })
+  const gl = ev.filter(e => e.goal && e.by).map(e => `⚽ ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}${e.pen ? ' (پنالتی)' : e.own ? ' (به خودی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}`).join('\n')
+  const cards = ev.filter(e => (e.yellow || e.red) && e.by).map(e => `${e.red ? '🟥' : '🟨'} ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}`).join('\n')
+  const cap = `${kind === 'half' ? '⏸ <b>پایان نیمه‌ی اول</b>' : '🏁 <b>پایان بازی</b>'}\n${esc(F.nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(F.nm(m.a))}${F.LN[m.lg] ? '\n🏆 ' + F.LN[m.lg] : ''}${gl ? '\n\n' + gl : ''}${cards ? '\n' + cards : ''}${statsText || ''}\n\n${TAG[m.lg] || ''} ${kind === 'half' ? '#نیمه_اول' : '#نتیجه'} #فوتبال${sign}`
+  return await sendTablePhoto(env, c.to, cap.slice(0, 1024), svg).catch(() => false)
+}
