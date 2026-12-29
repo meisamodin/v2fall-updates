@@ -203,14 +203,17 @@ export async function footAnswer(env, chat, reply, w, cap) {
   }
   if (w[0] === 'table') { const t = await table(w[1]); return send(t ? `🏆 <b>جدول ${LN[w[1]]}</b>\n\n${t}` : 'جدول این لیگ الان در دسترس نیست.') }
   if (w[0] === 'today') {
-    const now = new Date(), L = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
-    const all = (await Promise.all(L.map(l => board(l, now)))).flat(); if (!all.length) return send('⚽ امروز در لیگ‌های مهم بازی‌ای نیست.')
+    // 29 Dec (owner: «کل لیگ‌ها»): every league the bot knows and the main cups, the big ones first
+    const B0 = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions'], CUPS = { 'eng.fa': 'جام حذفی انگلیس', 'eng.league_cup': 'جام اتحادیه انگلیس', 'esp.copa_del_rey': 'کوپا دل‌ری', 'ita.coppa_italia': 'جام حذفی ایتالیا', 'ger.dfb_pokal': 'جام حذفی آلمان', 'fra.coupe_de_france': 'جام حذفی فرانسه', 'afc.asian.cup': 'جام ملت‌های آسیا', 'fifa.world': 'جام جهانی' }
+    for (const [k, v] of Object.entries(CUPS)) if (!LN[k]) LN[k] = v
+    const now = new Date(), L = [...B0, ...Object.keys(CUPS), ...LEAGUES.map(x => x[0]).filter(l => !B0.includes(l))]
+    const all = (await Promise.all(L.map(l => board(l, now).catch(() => [])))).flat(); if (!all.length) return send('⚽ امروز در هیچ لیگی بازی‌ای نیست.')
     // 28 Dec: one picture of the day's games (the text below when this host cannot draw)
     if (!cap && chat) try { const { gamesSvg } = await import('./gcards.js'), { sendTablePhoto } = await import('./gtable.js')
-      const groups = L.map(l => ({ name: LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 10) })).filter(g => g.games.length)
-      if (await sendTablePhoto(env, chat, '⚽ <b>فوتبال امروز</b> (ساعت‌ها به وقت تهران)', gamesSvg('فوتبال امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups.slice(0, 6)), reply)) return { ok: true }
+      const groups = L.map(l => ({ name: LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 6) })).filter(g => g.games.length)
+      if (await sendTablePhoto(env, chat, '⚽ <b>فوتبال امروز</b> (ساعت‌ها به وقت تهران)', gamesSvg('فوتبال امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups.slice(0, 8)), reply)) return { ok: true }
     } catch (e) {}
-    return send('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l]}</b>\n` + x.map(line).join('\n') : '' }).join('') + '\n\n<i>ساعت‌ها به وقت تهران</i>')
+    return send(('⚽ <b>فوتبال امروز</b>\n' + L.map(l => { const x = all.filter(m => m.lg === l); return x.length ? `\n<b>${LN[l] || l}</b>\n` + x.slice(0, 8).map(line).join('\n') : '' }).join('')).slice(0, 3800) + '\n\n<i>ساعت‌ها به وقت تهران</i>')
   }
   if (w[0] === 'team') {
     const tm = TEAMS.find(x => x[1] === w[1]), now = new Date(), all = (await Promise.all([tm[2], 'uefa.champions', 'uefa.europa', 'afc.champions'].map(l => board(l, new Date(now - 21 * 864e5), new Date(+now + 30 * 864e5))))).flat().filter(m => same(m.h, tm[1]) || same(m.a, tm[1])).sort((a, b) => new Date(a.t) - new Date(b.t))

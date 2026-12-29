@@ -22,14 +22,19 @@ export async function origCron(env) {
   const big = m => F.TEAMS.some(x => F.same(m.h, x[1]) || F.same(m.a, x[1]))
   const now = new Date(), all = (await Promise.all(L.map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat()
 
-  // ⚽ today's games, one picture
-  if (hm >= 630 && hm < 720 && all.filter(m => m.state === 'pre').length >= 3 && await once('games')) {
+  // ⚽ today's games, one picture — 29 Dec (owner: «کل لیگ‌ها»): every league and cup the bot knows, the big ones first,
+  // at most 8 competitions and 6 games each so the picture stays readable
+  if (hm >= 630 && hm < 720 && !(await fs.get('orig:' + day + ':games'))) {
+    const CUPS = { 'eng.fa': 'جام حذفی انگلیس', 'eng.league_cup': 'جام اتحادیه انگلیس', 'esp.copa_del_rey': 'کوپا دل‌ری', 'ita.coppa_italia': 'جام حذفی ایتالیا', 'ger.dfb_pokal': 'جام حذفی آلمان', 'fra.coupe_de_france': 'جام حذفی فرانسه', 'afc.asian.cup': 'جام ملت‌های آسیا', 'fifa.world': 'جام جهانی', 'fifa.friendly': 'بازی دوستانه ملی' }
+    const LX = [...L, ...Object.keys(CUPS), ...F.LEAGUES.map(x => x[0]).filter(l => !L.includes(l))]
+    const allX = [...all, ...(await Promise.all(LX.filter(l => !L.includes(l)).map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat()]
+    if (allX.filter(m => m.state === 'pre').length >= 3 && await once('games')) {
     const { gamesSvg } = await import('./gcards.js')
-    const groups = L.map(l => ({ name: F.LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: F.when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 10) })).filter(g => g.games.length)
-    const tags = [...new Set(groups.map(g => TAG[L.find(l => (F.LN[l] || l) === g.name)]).filter(Boolean))].slice(0, 4).join(' ')
-    await sendTablePhoto(env, c.to, `⚽ <b>بازی‌های امروز</b> (ساعت‌ها به وقت تهران)\n\n${tags} #فوتبال${sign}`, gamesSvg('بازی‌های امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups.slice(0, 6))).catch(() => false)
+    const groups = LX.map(l => ({ name: F.LN[l] || CUPS[l] || l, games: allX.filter(m => m.lg === l).map(m => ({ h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: F.when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 6) })).filter(g => g.games.length).slice(0, 8)
+    const tags = [...new Set(groups.map(g => TAG[LX.find(l => (F.LN[l] || CUPS[l] || l) === g.name)]).filter(Boolean))].slice(0, 4).join(' ')
+    await sendTablePhoto(env, c.to, `⚽ <b>بازی‌های امروز</b> (ساعت‌ها به وقت تهران)\n\n${tags} #فوتبال${sign}`, gamesSvg('بازی‌های امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups)).catch(() => false)
+    }
   }
-
   // 🔮 predictions of the big clubs' games, 60–120 minutes before kick-off
   for (const m of all.filter(m => m.state === 'pre' && big(m) && Date.parse(m.t) - Date.now() < 120 * 6e4 && Date.parse(m.t) - Date.now() > 60 * 6e4)) {
     if ((await count('pred')) >= 3) break
