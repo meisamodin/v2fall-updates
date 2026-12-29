@@ -292,7 +292,7 @@ function f11Match(b, id) {
   const tn = [...b.matchAll(/class="teamname[^"]*">\s*<a[^>]*>([^<]+)<\/a>/g)].map(x => x[1].trim()); if (tn.length < 2) return null
   const status = +sb[1], t0 = +sb[2] * 1000, evs = []; let hs = 0, as = 0
   // 29 Dec: the score and the minute from the scoreboard itself (the goal rows can come later than the score)
-  const sbx = b.slice(sb.index, sb.index + 4000), sbh = /home-score[^>]*>\s*(\d+)/.exec(sbx), sba = /away-score[^>]*>\s*(\d+)/.exec(sbx), clock = strip((/class="elapsed[^"]*"[^>]*>([^<]*)</.exec(sbx) || [])[1] || '')
+  const sbx = b.slice(sb.index, sb.index + 4000), sbh = /home-score[^>]*>\s*(\d+)/.exec(sbx), sba = /away-score[^>]*>\s*(\d+)/.exec(sbx), clock = strip((/class="elapsed[^"]*"[^>]*>\s*(?:<span[^>]*>\s*)?([^<]*)</.exec(b) || [])[1] || '')
   for (const row of b.split('incident-row').slice(1)) {
     const tm = strip((/class="flex-item time">([^<]*)</.exec(row) || [])[1] || '')
     const hi = row.indexOf('flex-item home'), ti = row.indexOf('flex-item time'), ai = row.indexOf('flex-item away')
