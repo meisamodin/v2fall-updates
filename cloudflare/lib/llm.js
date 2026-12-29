@@ -93,7 +93,18 @@ export async function callGemini(key, model, sys, msgs, signal, o = {}) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + String(model).replace(/#\d+$/, '') + ':generateContent?key=' + encodeURIComponent(key), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
-  if (!r.ok) { LASTERR[String(model)] = 'http ' + r.status; if (r.status === 429 || r.status === 404) COOL.set(model, Date.now() + (r.status === 404 ? 86400e3 : 15 * 60000)); return '' }
+  if (!r.ok) {
+    LASTERR[String(model)] = 'http ' + r.status
+    if (r.status === 404) COOL.set(model, Date.now() + 86400e3)
+    else if (r.status === 429) {
+      // 29 Dec: Google says which limit was hit — the day's quota rests the key until Google's day ends (midnight
+      // Pacific), so no question waits on a spent key again; a per-minute limit only for a minute (it was 15 for both)
+      const b = await r.text().catch(() => '')
+      if (/PerDay|per day|daily/i.test(b)) { const pt = new Date(Date.now() - 8 * 36e5), next = Date.UTC(pt.getUTCFullYear(), pt.getUTCMonth(), pt.getUTCDate() + 1) + 8 * 36e5 + 60e3; COOL.set(model, next); LASTERR[String(model)] = 'day quota' }
+      else { const m = b.match(/retryDelay"?\s*:\s*"?(\d+)/); COOL.set(model, Date.now() + Math.min(5 * 60e3, Math.max(30e3, m ? +m[1] * 1000 : 60e3))); LASTERR[String(model)] = 'minute limit' }
+    }
+    return ''
+  }
   const j = await r.json().catch(() => ({}))
   if (j?.candidates?.[0]?.finishReason === 'MAX_TOKENS' && (o.whole || JSON.stringify(j.candidates[0].content || '').length < 3000)) { LASTERR[String(model)] = 'cut short'; return '' } // a cut answer would go out half
   return String((j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('')).trim()
