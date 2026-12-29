@@ -314,7 +314,7 @@ function f11Match(b, id) {
   // 29 Dec: a player who scores twice in what the site lists as the same minute is two goals — keys made unique
   { const n = {}; for (const e of evs) if (e.goal) { n[e.k] = (n[e.k] || 0) + 1; if (n[e.k] > 1) e.k += '#' + n[e.k] } }
   // the same goal listed twice (29 Dec: «۱۲ عیسی مرادی» twice at 2-0): more goal rows than the score → each minute+player once
-  { const g = evs.filter(e => e.goal); if (g.length > hs + as) { const seen = new Set(); for (let i = evs.length - 1; i >= 0; i--) if (evs[i].goal) { if (seen.has(evs[i].k)) evs.splice(i, 1); else seen.add(evs[i].k) } } }
+  { const g = evs.filter(e => e.goal); if (g.length > hs + as) { const seen = new Set(); for (let i = evs.length - 1; i >= 0; i--) if (evs[i].goal) { const b = evs[i].k.split('#')[0]; if (seen.has(b) && evs.filter(e => e.goal).length > hs + as) evs.splice(i, 1); else seen.add(b) } } }
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
   const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
   return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
