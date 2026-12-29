@@ -1,0 +1,64 @@
+// 29 Dec (owner, «اره بزن»): the channel's own picture posts, so Telegram's News «For you» has original content to
+// recommend (it prefers original posts over rewritten news). In the feed's channel (feed:cfg «to»), each one at most once:
+//   ⚽ 10:30 Tehran — today's games of the big leagues as one picture (when there are three or more)
+//   🔮 1–2 hours before a big club's game — the statistical prediction card (gpredict.js), at most 3 a day
+//   🏁 after a big club's game — the final-whistle card (gcards.js endSvg), at most 4 a day
+//   📊 23:30 Tehran — the table of each big league that played today
+// The owner turns it off or on in the mini app's owner section (feed:cfg «orig», on unless set to false).
+import { FS, cfgGet } from './feed.js'
+const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const L = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
+const TAG = { 'irn.1': '#لیگ_برتر', 'eng.1': '#لیگ_برتر_انگلیس', 'esp.1': '#لالیگا', 'ita.1': '#سری_آ', 'ger.1': '#بوندسلیگا', 'fra.1': '#لوشامپیونه', 'uefa.champions': '#لیگ_قهرمانان_اروپا', 'uefa.europa': '#لیگ_اروپا', 'afc.champions': '#لیگ_نخبگان_آسیا' }
+
+export async function origCron(env) {
+  const c = await cfgGet(env); if (!c.on || !c.to || c.orig === false) return
+  const fs = FS(env), t = new Date(Date.now() + 3.5 * 36e5), day = t.toISOString().slice(0, 10), hm = t.getUTCHours() * 60 + t.getUTCMinutes()
+  const sign = c.sign ? '\n\n' + esc(c.sign) : ''
+  const once = async k => { const key = 'orig:' + day + ':' + k; if (await fs.get(key)) return false; await fs.put(key, '1', { expirationTtl: 3 * 86400 }); return true }
+  const count = async k => +(await fs.get('orig:' + day + ':n:' + k) || 0)
+  const bump = async k => fs.put('orig:' + day + ':n:' + k, String((await count(k)) + 1), { expirationTtl: 3 * 86400 })
+  const F = await import('./gfoot.js'), { sendTablePhoto, tableSvg } = await import('./gtable.js')
+  const big = m => F.TEAMS.some(x => F.same(m.h, x[1]) || F.same(m.a, x[1]))
+  const now = new Date(), all = (await Promise.all(L.map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat()
+
+  // ⚽ today's games, one picture
+  if (hm >= 630 && hm < 720 && all.filter(m => m.state === 'pre').length >= 3 && await once('games')) {
+    const { gamesSvg } = await import('./gcards.js')
+    const groups = L.map(l => ({ name: F.LN[l] || l, games: all.filter(m => m.lg === l).map(m => ({ h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: F.when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 10) })).filter(g => g.games.length)
+    const tags = [...new Set(groups.map(g => TAG[L.find(l => (F.LN[l] || l) === g.name)]).filter(Boolean))].slice(0, 4).join(' ')
+    await sendTablePhoto(env, c.to, `⚽ <b>بازی‌های امروز</b> (ساعت‌ها به وقت تهران)\n\n${tags} #فوتبال${sign}`, gamesSvg('بازی‌های امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups.slice(0, 6))).catch(() => false)
+  }
+
+  // 🔮 predictions of the big clubs' games, 60–120 minutes before kick-off
+  for (const m of all.filter(m => m.state === 'pre' && big(m) && Date.parse(m.t) - Date.now() < 120 * 6e4 && Date.parse(m.t) - Date.now() > 60 * 6e4)) {
+    if ((await count('pred')) >= 3) break
+    if (!(await once('pred:' + m.id))) continue
+    try {
+      const { build, predAnswer } = await import('./gpredict.js'), P = await build(m.h, m.a, m.lg)
+      if (P && P.m) { await predAnswer(env, c.to, 0, ['pred', m.h, m.a], null, P); await bump('pred') }
+    } catch (e) {}
+  }
+
+  // 🏁 the final whistle of the big clubs' games
+  for (const m of all.filter(m => m.done && big(m) && Date.now() - Date.parse(m.t) < 4 * 36e5)) {
+    if ((await count('end')) >= 4) break
+    if (!(await once('end:' + m.id))) continue
+    try {
+      const { endSvg } = await import('./gcards.js'), ev = m.evs || []
+      const svg = endSvg({ lg: F.LN[m.lg] || '', h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, goals: ev.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: ev.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) })
+      if (await sendTablePhoto(env, c.to, `🏁 <b>${esc(F.nm(m.h))} ${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)} ${esc(F.nm(m.a))}</b>\n\n${TAG[m.lg] || ''} #نتیجه${sign}`, svg).catch(() => false)) await bump('end')
+    } catch (e) {}
+  }
+
+  // 📊 the tables of the leagues that played today
+  if (hm >= 1410 && hm < 1440) for (const lg of ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1']) {
+    if (!all.some(m => m.lg === lg && m.done)) continue
+    if (!(await once('table:' + lg))) continue
+    try {
+      const teams = all.filter(m => m.lg === lg && m.done).flatMap(m => [m.h, m.a])
+      const rows = await F.tableRows(lg, teams).catch(() => null)
+      if (rows && rows.length) await sendTablePhoto(env, c.to, `📊 <b>جدول ${esc(F.LN[lg] || '')}</b> بعد از بازی‌های امروز\n\n${TAG[lg] || ''} #جدول${sign}`, tableSvg('جدول ' + (F.LN[lg] || ''), 'بعد از بازی‌های امروز', rows.slice(0, 24))).catch(() => false)
+    } catch (e) {}
+  }
+}
