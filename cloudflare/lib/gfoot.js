@@ -6,6 +6,7 @@ import { predWord, predAnswer } from './gpredict.js'
 //   «نتایج امروز» «بازی‌های امروز» «نتیجه پرسپولیس» «بازی بعدی رئال» «جدول لیگ برتر انگلیس» «جدول لالیگا»
 //   /goals on پرسپولیس — a group follows a team: goals and the final whistle are posted live (admins; off by default)
 import { readChannel, FS } from './feed.js'
+import { callP } from './gemoji.js'
 const call = async (env, method, body) => { try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return null } }
 const fa = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -365,7 +366,7 @@ export async function goalsCron(env) {
     const tto = [...new Set(Object.keys(subs).filter(t => !t.startsWith('L:') && (same(m.h, t) || same(m.a, t))).flatMap(t => subs[t]))]; if (!tto.length) continue
     const k = 'goals:rm:' + m.id; if (await fs.get(k)) continue
     await fs.put(k, '1', { expirationTtl: 2 * 86400 })
-    for (const c of tto) await call(env, 'sendMessage', { chat_id: c, text: `⏰ <b>حدود یک ساعت دیگر</b>\n${esc(nm(m.h))} — ${esc(nm(m.a))}\n🕒 ${when(m.t)}${LN[m.lg] ? '\n🏆 ' + LN[m.lg] : ''}`, parse_mode: 'HTML', disable_web_page_preview: true })
+    for (const c of tto) await callP(env, call, 'sendMessage', { chat_id: c, text: `⏰ <b>حدود یک ساعت دیگر</b>\n${esc(nm(m.h))} — ${esc(nm(m.a))}\n🕒 ${when(m.t)}${LN[m.lg] ? '\n🏆 ' + LN[m.lg] : ''}`, parse_mode: 'HTML', disable_web_page_preview: true })
   }
   for (const m of B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4)) {
     const to = who(m); if (!to.length) continue
@@ -379,7 +380,7 @@ export async function goalsCron(env) {
       if (P && P.m && P.hn && P.an) { const pc = x => fa(Math.round(x * 100)) + '٪', t0 = P.m.top[0]
         pr = `\n\n🔮 <b>پیش‌بینی آماری</b>\nبرد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n🎯 محتمل‌ترین نتیجه: ${esc(P.hn)} ${fa(t0[0])}-${fa(t0[1])} ${esc(P.an)}\n<i>از روی نتایج و آمار این فصل؛ قطعی نیست.</i>` }
     } catch (e) {}
-    for (const c of to) await call(env, 'sendMessage', { chat_id: c, text: luText(T, m) + pr + `\n\n🕒 شروع بازی ${when(m.t)}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
+    for (const c of to) await callP(env, call, 'sendMessage', { chat_id: c, text: luText(T, m) + pr + `\n\n🕒 شروع بازی ${when(m.t)}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
   }
   if (lgs.includes('irn.1')) ms.push(...await iranLive(env).catch(() => []))
   const tblQ = []
@@ -429,8 +430,8 @@ export async function goalsCron(env) {
       const txt = cardText(m, all, S, lgN, mn), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
       for (const c of cardTo) {
         const ck = 'goals:card:' + m.id + ':' + c, cur = JSON.parse(await fs.get(ck) || 'null'); if (cur && cur.h === h) continue
-        if (cur && cur.mid) { const r = await call(env, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); if (r && (r.ok || /not modified/i.test(r.description || ''))) { await fs.put(ck, JSON.stringify({ mid: cur.mid, h }), { expirationTtl: 2 * 86400 }); continue } }
-        const r = await call(env, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+        if (cur && cur.mid) { const r = await callP(env, call, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); if (r && (r.ok || /not modified/i.test(r.description || ''))) { await fs.put(ck, JSON.stringify({ mid: cur.mid, h }), { expirationTtl: 2 * 86400 }); continue } }
+        const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
         if (r && r.ok) await fs.put(ck, JSON.stringify({ mid: r.result.message_id, h }), { expirationTtl: 2 * 86400 })
       }
     }
@@ -439,7 +440,7 @@ export async function goalsCron(env) {
     if (now.done && old && !old.done && postTo.length) try { const EC = new Set(JSON.parse(await fs.get('n10:endcard') || '[]').map(String)); if (postTo.some(c => EC.has(String(c)))) { const { endSvg } = await import('./gcards.js')
       endCard = { set: EC, svg: endSvg({ lg: LN[m.lg] || '', h: nm(m.h), a: nm(m.a), hs: m.hs, as: m.as, goals: m.evs.filter(e => e.goal && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by + (e.pen ? ' (پ)' : e.own ? ' (گل به خودی)' : ''), min: e.min })), reds: m.evs.filter(e => e.red && e.by).map(e => ({ side: e.home ? 'h' : 'a', by: e.by, min: e.min })) }) } } } catch (e) {}
     if (endCard) { const { sendTablePhoto } = await import('./gtable.js'); for (const text of posts.filter(x => /^🏁/.test(x))) for (const c of postTo.filter(c => endCard.set.has(String(c)))) if (await sendTablePhoto(env, c, text.slice(0, 1000), endCard.svg).catch(() => false)) endCard.got = (endCard.got || new Set()).add(String(c)) }
-    for (const text of posts.slice(0, 8)) for (const c of postTo) if (!(endCard && endCard.got && endCard.got.has(String(c)) && /^🏁/.test(text))) await call(env, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
+    for (const text of posts.slice(0, 8)) for (const c of postTo) if (!(endCard && endCard.got && endCard.got.has(String(c)) && /^🏁/.test(text))) await callP(env, call, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: /^(🟨|🔄)/.test(text), parse_mode: 'HTML' })
   }
   // after the final whistle: the competition's table, a few minutes later (once per league even when several games end
   // together), with the two teams marked
@@ -451,7 +452,7 @@ export async function goalsCron(env) {
     const rows = await tableRows(lg, q.t).catch(() => null), cap = `📊 <b>جدول ${LN[lg] || ''}</b> — بعد از بازی‌های امروز`
     if (rows && rows.length && await sendTablePhoto(env, c, cap, tableSvg('جدول ' + (LN[lg] || ''), 'بعد از بازی‌های امروز', rows.slice(0, 24)))) continue
     const tb = lg === 'irn.1' ? await iranTable().catch(() => '') : await table(lg, q.t).catch(() => '')
-    if (tb) await call(env, 'sendMessage', { chat_id: c, text: `📊 <b>جدول ${LN[lg] || ''} بعد از بازی‌های امروز</b>\n\n${tb}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
+    if (tb) await callP(env, call, 'sendMessage', { chat_id: c, text: `📊 <b>جدول ${LN[lg] || ''} بعد از بازی‌های امروز</b>\n\n${tb}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
   }
   if (tblQ.length || Object.keys(Q).length !== Object.keys(JSON.parse(await fs.get('goals:tblq') || '{}')).length) await fs.put('goals:tblq', JSON.stringify(Q))
 }

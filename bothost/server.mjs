@@ -169,6 +169,20 @@ globalThis.fetch = async (input, init) => {
     const b = init && init.body, chat = typeof b === 'string' ? (() => { try { return JSON.parse(b).chat_id } catch (e) { return null } })() : b && typeof b.get === 'function' ? b.get('chat_id') : url.searchParams.get('chat_id')
     if (chat != null && hushed().has(String(chat))) return new Response(JSON.stringify({ ok: true, result: { message_id: 0, chat: { id: chat } }, hushed: true }), { headers: { 'content-type': 'application/json' } })
   }
+  // 29 Dec (owner: «همه جای بات رو ایموجی پرمیوم بزن»): every message, caption and button the bot sends gets the premium
+  // version of each emoji that has one in the bot's map (tg:emoji) — HTML text gets <tg-emoji>, plain text custom_emoji
+  // entities, a button's first emoji becomes its icon. If Telegram refuses (no right to premium emoji), sent as it was.
+  if (url.hostname === 'api.telegram.org' && !req && /\/(sendMessage|editMessageText|sendPhoto|sendVideo|sendAnimation|sendDocument|sendAudio|sendVoice|editMessageCaption|editMessageReplyMarkup|sendPoll|sendMediaGroup|answerInlineQuery)$/.test(url.pathname) && init && typeof init.body === 'string' && init.body[0] === '{') {
+    try {
+      const { premiumBody } = await import(pathToFileURL(path.join(ROOT, 'lib/gemoji.js')).href)
+      const nb = await premiumBody(ENV, url.pathname.split('/').pop(), init.body)
+      if (nb && nb !== init.body) {
+        const r = await realFetch(input, Object.assign({}, init, { body: nb })), t = await r.clone().text()
+        if (r.status === 400 && /emoji|entit|can't parse|button/i.test(t)) return realFetch(input, init)
+        return r
+      }
+    } catch (e) {}
+  }
   return realFetch(input, init)
 }
 Object.defineProperty(Request.prototype, 'cf', { get() { return {} }, configurable: true })
