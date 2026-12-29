@@ -31,7 +31,7 @@ export async function nbaText() {
       return `${/East/i.test(cf.name) ? 'شرق' : 'غرب'}: ` + en.map((e, i) => `${fa(i + 1)}. ${esc(nb(e.n))} (${fa(e.w)}-${fa(e.l)})`).join('، ') }).join('\n') } catch (e) {}
   return `🏀 <b>نتایج NBA دیشب</b>\n\n${rows.join('\n')}${st ? '\n\n🏆 <b>صدر کنفرانس‌ها</b>\n' + st : ''}`
 }
-const OTHER = /کشتی|والیبال|فوتسال|بسکتبال|تکواندو|وزنه[‌ ]?برداری|جودو|کاراته|تنیس|هندبال|ووشو|بوکس|دوومیدانی|شنا|تیراندازی|دوچرخه|اسکی|المپیک|بازی‌های آسیایی|قهرمانی جهان|لیگ ملت‌ها/
+const OTHER = /یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|هنرهای رزمی ترکیبی|مسابقات رزمی|کشتی|والیبال|فوتسال|بسکتبال|تکواندو|وزنه[‌ ]?برداری|جودو|کاراته|تنیس|هندبال|ووشو|بوکس|دوومیدانی|شنا|تیراندازی|دوچرخه|اسکی|المپیک|بازی‌های آسیایی|قهرمانی جهان|لیگ ملت‌ها/
 // without the AI: one clean line per news item — its first real sentence, no «tap the names…» or «follow…» lines
 const CTA = /لمس|کلیک|ببینید|ببین|دنبال کن|عضو شو|عضو شوید|لینک|اینجا|👇|🔗|⬇️|join|کانال|صفحه‌ی ما|بیشتر بخوانید/i
 function tidy(news) {
@@ -42,10 +42,30 @@ function tidy(news) {
     let t = ls[0]; const cut = t.search(/[.!؟?](\s|$)/); if (cut > 40) t = t.slice(0, cut + 1)
     if (t.length > 170) t = t.slice(0, t.lastIndexOf(' ', 165)) + '…'
     const k = t.slice(0, 30); if (seen.has(k)) continue; seen.add(k)
-    const e = /والیبال/.test(t) ? '🏐' : /کشتی/.test(t) ? '🤼' : /فوتسال/.test(t) ? '⚽' : /بسکتبال/.test(t) ? '🏀' : /تکواندو|کاراته|جودو|ووشو|بوکس/.test(t) ? '🥋' : /وزنه/.test(t) ? '🏋️' : /تنیس/.test(t) ? '🎾' : '🏅'
+    const e = /والیبال/.test(t) ? '🏐' : /کشتی/.test(t) ? '🤼' : /فوتسال/.test(t) ? '⚽' : /بسکتبال/.test(t) ? '🏀' : /بوکس|یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|رزمی ترکیبی/i.test(t) ? '🥊' : /تکواندو|کاراته|جودو|ووشو/.test(t) ? '🥋' : /وزنه/.test(t) ? '🏋️' : /تنیس/.test(t) ? '🎾' : '🏅'
     out.push(e + ' ' + t); if (out.length >= 6) break
   }
   return out.join('\n')
+}
+// 29 Dec (owner: «بوکس و یو اف سی هم اضافه کن»): the UFC card from ESPN — last night's results (winner, how, round)
+// in the morning post, or the coming card when an event is within three days; boxing and MMA news join the evening post
+export async function ufcText() {
+  const j = await jget('https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard'); if (!j) return ''
+  const evs = j.events || [], out = []
+  for (const e of evs) {
+    const t = Date.parse(e.date), done = e.status && e.status.type && e.status.type.completed
+    const fights = (e.competitions || []).map(c => { const cs = c.competitors || [], w = cs.find(x => x.winner), n = x => x && x.athlete && (x.athlete.displayName || x.athlete.shortName) || '?'
+      const how = c.status && c.status.result && (c.status.result.shortDisplayName || c.status.result.displayName) || '', rd = c.status && c.status.period
+      const wc = c.type && (c.type.abbreviation || c.type.text) || ''
+      return { a: n(cs[0]), b: n(cs[1]), w: w ? n(w) : '', how, rd, wc, done: c.status && c.status.type && c.status.type.completed } }).reverse() // the main event last on ESPN's list → first here
+    if (done && Date.now() - t < 40 * 36e5 && fights.some(f => f.w)) {
+      out.push(`🥊 <b>نتایج ${esc(e.name || e.shortName || 'UFC')}</b>\n` + fights.filter(f => f.w).slice(0, 8).map(f => `• <b>${esc(f.w)}</b> ${esc(f.w === f.a ? f.b : f.a)} را برد${f.how ? ' — ' + esc(f.how) : ''}${f.rd ? '، راند ' + fa(f.rd) : ''}${f.wc ? ' <i>(' + esc(f.wc) + ')</i>' : ''}`).join('\n'))
+    } else if (!done && t - Date.now() < 3 * 864e5 && t > Date.now() - 6 * 36e5) {
+      const when = new Date(t + 3.5 * 36e5), wd = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'][when.getUTCDay()]
+      out.push(`🥊 <b>${esc(e.name || 'UFC')}</b>\n🕒 ${wd} ساعت ${fa(String(when.getUTCHours()).padStart(2, '0') + ':' + String(when.getUTCMinutes()).padStart(2, '0'))} به وقت ایران\n` + fights.slice(0, 6).map(f => `• ${esc(f.a)} 🆚 ${esc(f.b)}${f.wc ? ' <i>(' + esc(f.wc) + ')</i>' : ''}`).join('\n'))
+    }
+  }
+  return out.join('\n\n')
 }
 export async function otherText(env, fs) {
   const seen = JSON.parse(await fs.get('sp:seen') || '[]'), news = []
@@ -53,7 +73,7 @@ export async function otherText(env, fs) {
   await fs.put('sp:seen', JSON.stringify(seen.slice(-300)))
   if (!news.length) return ''
   let body = ''
-  try { const r = await runChain(env, 'You edit a Persian sports channel. Turn these news items about Iranian and world sports other than football (wrestling, volleyball, futsal, basketball, taekwondo…) into 4-8 short Persian bullet lines, each starting with a fitting emoji, the most important first, keeping every name, score and result exactly and fixing spelling. Never name a news agency, website, channel or @id. No opinion. Only the lines.', [{ role: 'user', content: news.slice(0, 14).join('\n---\n') }], { budget: 40000 })
+  try { const r = await runChain(env, 'You edit a Persian sports channel. Turn these news items about Iranian and world sports other than football (wrestling, volleyball, futsal, basketball, taekwondo, boxing, UFC/MMA…) into 4-8 short Persian bullet lines, each starting with a fitting emoji, the most important first, keeping every name, score and result exactly and fixing spelling. Never name a news agency, website, channel or @id. No opinion. Only the lines.', [{ role: 'user', content: news.slice(0, 14).join('\n---\n') }], { budget: 40000 })
     body = String(r && r.answer || '').trim() } catch (e) {}
   if (!body) body = tidy(news)
   body = esc(body.replace(/\*\*/g, '')).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
@@ -62,6 +82,7 @@ export async function otherText(env, fs) {
 export async function sportsCron(env) {
   const fs = FS(env), to = JSON.parse(await fs.get('sp:chats') || '[]'); if (!to.length) return
   const t = teh(), day = t.toISOString().slice(0, 10), hm = t.getUTCHours() * 60 + t.getUTCMinutes()
+  if (hm >= 520 && hm < 550 && (await fs.get('sp:ufc')) !== day) { await fs.put('sp:ufc', day); const x = await ufcText().catch(() => ''); if (x) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text: x, parse_mode: 'HTML', disable_web_page_preview: true }) }
   if (hm >= 510 && hm < 540 && (await fs.get('sp:nba')) !== day) { await fs.put('sp:nba', day); const x = await nbaText(); if (x) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text: x, parse_mode: 'HTML', disable_web_page_preview: true }) }
   if (hm >= 1320 && hm < 1350 && (await fs.get('sp:oth')) !== day) { await fs.put('sp:oth', day); const x = await otherText(env, fs); if (x) for (const c of to) await call(env, 'sendMessage', { chat_id: c, text: x, parse_mode: 'HTML', disable_web_page_preview: true }) }
 }
