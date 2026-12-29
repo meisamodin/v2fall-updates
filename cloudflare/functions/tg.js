@@ -898,7 +898,7 @@ export async function onRequestPost(ctx) {
         await noLimitSet(env, gch, true)
         await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: 'چشم 🙏 تا ۲۴ ساعت این‌جا بدون محدودیت جواب می‌دهم.' }); return new Response('ok') }
       // 29 Dec (owner): the weather radar video — «رادار هوا», «رادار بارش», «نقشه‌ی بارون» or /wxradar (a bare «رادار» stays the filtering radar)
-      if (gt && !gf.is_bot && (cmd === 'wxradar' || (!cmd && wxRadarWord(gt)))) { await wxRadarAnswer(env, gch, gm.message_id, x => tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: x })); return new Response('ok') }
+      if (gt && !gf.is_bot && (cmd === 'wxradar' || (!cmd && wxRadarWord(gt)))) { await wxRadarAnswer(env, gch, gm.message_id, x => tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, allow_sending_without_reply: true, text: x }), gt); return new Response('ok') }
       // 28 Dec (owner: tables still came as text): a table or a prediction («وی تو فال جدول لیگ برتر ایران بگو») goes straight to the picture, before any AI path
       if (!cmd && gt && !gf.is_bot) { const fw0 = footWord(gt); if (fw0 && (fw0[0] === 'table' || fw0[0] === 'pred')) { try { await footAnswer(env, gch, gm.message_id, fw0) } catch (e) { globalThis.__renderLast = { at: new Date().toISOString(), err: 'foot ' + String(e && e.stack || e).slice(0, 300) }; await tg(env, 'sendMessage', { chat_id: gch, reply_to_message_id: gm.message_id, text: 'الان جدول را نتوانستم بیاورم؛ چند دقیقه‌ی دیگر دوباره بپرس.' }) } return new Response('ok') } }
       if (gt && !gf.is_bot) ctx.waitUntil(aliasLearn(env, gch, gt, irCity).catch(() => {})) // a group's own names for places (galias.js)
@@ -1274,7 +1274,7 @@ export async function onRequestPost(ctx) {
       if (rt) { await tg(env, 'copyMessage', { chat_id: +rt, from_chat_id: chat, message_id: m.message_id }); await say(env, chat, '✅ فرستاده شد'); return new Response('ok'); }
       if (/^\/emoji\b/.test(text)) { await say(env, chat, '✨ دو راه:\n\n۱) لینک یک پک ایموجی پرمیوم را بفرست (مثل t.me/addemoji/…) — همهٔ ایموجی‌هایش یک‌جا ذخیره می‌شود.\n\n۲) یا یک پیام با ایموجی‌های پرمیوم بفرست، هر کدام جای یکی از این‌ها:\n👋 🛡 🚀 📥 🩺 📚 🌐 🐞 🌍 📢 🔎 ⚠️ ✅ ❌ 💡 🔒 ⚡ ✍️ 📱 💻 ✨ 🏠 ☁️ 🛟 🧹 🔑 📊 🎮 🎬 🆔 🔗 ✉️ ℹ️'); return new Response('ok'); }
     }
-    if (text && (/^\/wxradar\b/.test(text) || (!text.startsWith('/') && wxRadarWord(text)))) { await wxRadarAnswer(env, chat, 0, x => tg(env, 'sendMessage', { chat_id: chat, text: x })); return new Response('ok') }
+    if (text && (/^\/wxradar\b/.test(text) || (!text.startsWith('/') && wxRadarWord(text)))) { await wxRadarAnswer(env, chat, 0, x => tg(env, 'sendMessage', { chat_id: chat, text: x }), text); return new Response('ok') }
     if (text && !text.startsWith('/') && await kv.get('rv:w:' + chat)) {
       await kv.delete('rv:w:' + chat);
       const clean = rvClean(text), en = isEn(lang);
