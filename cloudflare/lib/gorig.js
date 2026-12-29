@@ -29,8 +29,8 @@ export async function origCron(env) {
     const LX = [...L, ...Object.keys(CUPS), ...F.LEAGUES.map(x => x[0]).filter(l => !L.includes(l))]
     const allX = [...all, ...(await Promise.all(LX.filter(l => !L.includes(l)).map(l => F.board(l, now).then(r => r.map(m => ({ ...m, lg: m.lg || l }))).catch(() => [])))).flat()]
     if (allX.filter(m => m.state === 'pre').length >= 3 && await once('games')) {
-    const { gamesSvg } = await import('./gcards.js')
-    const groups = LX.map(l => ({ name: F.LN[l] || CUPS[l] || l, games: allX.filter(m => m.lg === l).map(m => ({ h: F.nm(m.h), a: F.nm(m.a), hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: F.when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 6) })).filter(g => g.games.length).slice(0, 8)
+    const { gamesSvg, crestData } = await import('./gcards.js'), CR = await crestData(allX.flatMap(m => [m.hl, m.al])).catch(() => ({}))
+    const groups = LX.map(l => ({ name: F.LN[l] || CUPS[l] || l, games: allX.filter(m => m.lg === l).map(m => ({ h: F.nm(m.h), a: F.nm(m.a), hl: CR[m.hl] || '', al: CR[m.al] || '', hs: m.hs, as: m.as, state: m.state === 'pre' ? 'pre' : m.state === 'in' ? 'in' : 'post', at: F.when(m.t).replace(/^.*?(\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}).*$/, '$1'), clock: m.clock })).slice(0, 6) })).filter(g => g.games.length).slice(0, 8)
     const tags = [...new Set(groups.map(g => TAG[LX.find(l => (F.LN[l] || CUPS[l] || l) === g.name)]).filter(Boolean))].slice(0, 4).join(' ')
     await sendTablePhoto(env, c.to, `⚽ <b>بازی‌های امروز</b> (ساعت‌ها به وقت تهران)\n\n${tags} #فوتبال${sign}`, gamesSvg('بازی‌های امروز', new Date().toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }), groups)).catch(() => false)
     }
@@ -56,6 +56,16 @@ export async function origCron(env) {
     } catch (e) {}
   }
 
+  // 📡 the radar's week, Friday evening (owner, 29 Dec): each model's score at Iran's airports over 7 days, the blend first
+  if (t.getUTCDay() === 5 && hm >= 1200 && hm < 1230 && await once('radarweek')) try {
+    const S = await fetch('https://raw.githubusercontent.com/meisamodin/arvan-weather/v2fall-verify/summary.json?t=' + Date.now(), { signal: AbortSignal.timeout(10000) }).then(r => r.ok ? r.json() : null)
+    const NM = { mix: 'V2Fall (ترکیب)', ifs: 'ECMWF', aifs: 'ECMWF AI', gfs: 'GFS', gem: 'GEM کانادا', icon: 'ICON آلمان' }
+    const rows = S && S.models ? Object.keys(NM).filter(k => S.models[k] && S.models[k].csi != null).map(k => ({ name: NM[k], ...S.models[k] })) : []
+    if (rows.length >= 2 && rows[0].wet_obs >= 5) {
+      const { scoreSvg } = await import('./gcards.js'), best = rows.slice().sort((a, b) => b.csi - a.csi)[0]
+      await sendTablePhoto(env, c.to, `📡 <b>کارنامه‌ی هفتگی رادار V2Fall</b>\n${fa(S.days || 7)} روز گذشته، ${fa(rows[0].wet_obs)} بارش در ${fa(rows[0].n)} گزارش فرودگاهی\nبهترین این هفته: <b>${esc(best.name)}</b> (${fa(Math.round(best.csi * 100))}٪)\n\n📲 رادار زنده در اپ اروان ودر\n\n#هواشناسی #رادار${sign}`, scoreSvg(rows, 'هفت روز گذشته · ' + fa(rows[0].n) + ' گزارش'))
+    }
+  } catch (e) {}
   // 📊 the tables of the leagues that played today
   if (hm >= 1410 && hm < 1440) for (const lg of ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1']) {
     if (!all.some(m => m.lg === lg && m.done)) continue
@@ -83,5 +93,18 @@ export async function origLive(env, m, kind, statsText, F) {
   const gl = ev.filter(e => e.goal && e.by).map(e => `⚽ ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}${e.pen ? ' (پنالتی)' : e.own ? ' (به خودی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}`).join('\n')
   const cards = ev.filter(e => (e.yellow || e.red) && e.by).map(e => `${e.red ? '🟥' : '🟨'} ${fa(String(e.min || '').replace(/'/g, ''))}' ${esc(e.by)}`).join('\n')
   const cap = `${kind === 'half' ? '⏸ <b>پایان نیمه‌ی اول</b>' : '🏁 <b>پایان بازی</b>'}\n${esc(F.nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(F.nm(m.a))}${F.LN[m.lg] ? '\n🏆 ' + F.LN[m.lg] : ''}${gl ? '\n\n' + gl : ''}${cards ? '\n' + cards : ''}${statsText || ''}\n\n${TAG[m.lg] || ''} ${kind === 'half' ? '#نیمه_اول' : '#نتیجه'} #فوتبال${sign}`
+  return await sendTablePhoto(env, c.to, cap.slice(0, 1024), svg).catch(() => false)
+}
+
+// the line-ups of a big club's game, once, as a picture of the pitch (gcards.js lineupSvg); the prediction text under it
+export async function origLineup(env, m, T, predText, F) {
+  const c = await cfgGet(env); if (!c.on || !c.to || c.orig === false) return false
+  if (!F.TEAMS.some(x => F.same(m.h, x[1]) || F.same(m.a, x[1]))) return false
+  const fs = FS(env), day = new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10), key = 'orig:' + day + ':lu:' + m.id
+  if (await fs.get(key)) return false
+  await fs.put(key, '1', { expirationTtl: 3 * 86400 })
+  const { lineupSvg } = await import('./gcards.js'), { sendTablePhoto } = await import('./gtable.js'), sign = c.sign ? '\n\n' + esc(c.sign) : ''
+  const svg = lineupSvg(T.map(t => Object.assign({}, t, { team: F.nm(t.team) })), { lgN: F.LN[m.lg] || '', when: F.when(m.t) })
+  const cap = `📋 <b>ترکیب ${esc(F.nm(m.h))} و ${esc(F.nm(m.a))}</b>\n🕒 ${esc(F.when(m.t))}${predText || ''}\n\n${TAG[m.lg] || ''} #ترکیب #فوتبال${sign}`
   return await sendTablePhoto(env, c.to, cap.slice(0, 1024), svg).catch(() => false)
 }

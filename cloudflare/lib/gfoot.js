@@ -55,7 +55,7 @@ function ev(e) {
   const evs = (c.details || []).filter(d => d.scoringPlay || d.redCard || d.yellowCard).map(d => { const tx = (d.type && d.type.text) || '', by = d.athletesInvolved && d.athletesInvolved[0] && d.athletesInvolved[0].displayName || '', min = d.clock && d.clock.displayValue || ''
     const as = d.scoringPlay && d.athletesInvolved && d.athletesInvolved[1] && d.athletesInvolved[1].displayName || ''
     return { k: (d.scoringPlay ? 'g' : d.redCard ? 'r' : 'y') + ':' + min + ':' + by, goal: !!d.scoringPlay, red: !!d.redCard && !d.scoringPlay, yellow: !!d.yellowCard && !d.redCard && !d.scoringPlay, pen: /penalty/i.test(tx), own: /own goal/i.test(tx), min, by, as, home: d.team && h.team && d.team.id === h.team.id } })
-  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hs: h.score, as: a.score, state: st.state, done: st.completed, half: /HALFTIME/i.test(st.name || '') || /^(HT|Halftime)$/i.test(st.shortDetail || st.description || ''), clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
+  return { id: e.id, t: e.date, h: h.team && h.team.displayName, a: a.team && a.team.displayName, hid: h.team && h.team.id, hl: h.team && h.team.logo || '', al: a.team && a.team.logo || '', hs: h.score, as: a.score, state: st.state, done: st.completed, half: /HALFTIME/i.test(st.name || '') || /^(HT|Halftime)$/i.test(st.shortDetail || st.description || ''), clock: (e.status || {}).displayClock, desc: st.shortDetail || st.description, goals, evs }
 }
 const line = m => m.state === 'pre' ? `🕒 ${when(m.t)} — ${nm(m.h)} و ${nm(m.a)}` : `${m.state === 'in' ? '🔴 زنده ' + (m.clock ? fa(m.clock) + ' ' : '') : '✅ '}${nm(m.h)} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${nm(m.a)}`
 
@@ -261,6 +261,16 @@ async function lineups(lg, id) {
   const T = j.rosters.map(r => ({ side: r.homeAway, team: r.team && r.team.displayName, form: r.formation || '', xi: (r.roster || []).filter(p => p.starter).map(p => ({ n: p.athlete && (p.athlete.displayName || p.athlete.shortName) || '', no: p.jersey || '', pos: p.position && (p.position.abbreviation || p.position.name) || '', fp: +p.formationPlace || 0 })) }))
   return T.length === 2 && T.every(x => x.xi.length >= 11) ? T : null
 }
+// 29 Dec: the Iranian site's starting elevens (shown on the match page from about an hour before kick-off until the end):
+// 22 player rows, the home side's eleven first; number, name and position of each
+function iranLineup(b, m) {
+  if (!b) return null
+  const rows = b.split('player-row').slice(1).map(r => ({ no: strip((/shirt-(?:no|number)[^>]*>\s*([^<]*)</.exec(r) || [])[1] || ''), n: strip((/player-name[^>]*>\s*([^<]*)</.exec(r) || [])[1] || ''), pos: strip((/player-position[^>]*>\s*([^<]*)</.exec(r) || [])[1] || '') })).filter(x => x.n)
+  if (rows.length < 22) return null
+  const P = p => /دروازه/.test(p) ? 'G' : /مدافع|دفاع/.test(p) ? 'D' : /هافبک|میانی/.test(p) ? 'M' : /مهاجم|حمله/.test(p) ? 'F' : p
+  const xi = a => a.map(x => ({ n: x.n, no: x.no, pos: P(x.pos) }))
+  return [{ side: 'home', team: m.h, form: '', xi: xi(rows.slice(0, 11)) }, { side: 'away', team: m.a, form: '', xi: xi(rows.slice(11, 22)) }]
+}
 const POSO = { G: 0, GK: 0, D: 1, CD: 1, LB: 1, RB: 1, 'CD-L': 1, 'CD-R': 1, DM: 2, M: 2, CM: 2, LM: 2, RM: 2, AM: 3, 'AM-L': 3, 'AM-R': 3, F: 4, CF: 4, LF: 4, RF: 4, ST: 4 }
 const luText = (T, m) => `📋 <b>ترکیب اصلی</b>${m && LN[m.lg] ? ' — ' + LN[m.lg] : ''}\n` + T.map(x => `\n<b>${esc(nm(x.team))}</b>${x.form ? ' (\u2066' + fa(x.form) + '\u2069)' : ''}\n` + x.xi.slice().sort((a, b) => (a.fp && b.fp) ? a.fp - b.fp : (POSO[a.pos] ?? 2.5) - (POSO[b.pos] ?? 2.5)).map(p => `${p.no ? fa(p.no) + '. ' : '• '}${esc(p.n)}${p.pos === 'G' || p.pos === 'GK' ? ' 🧤' : ''}`).join('\n')).join('\n')
 // a league's top scorers / assist makers, straight from ESPN (two places it keeps them)
@@ -319,8 +329,9 @@ function f11Match(b, id) {
   // the same goal listed twice (29 Dec: «۱۲ عیسی مرادی» twice at 2-0): more goal rows than the score → each minute+player once
   { const g = evs.filter(e => e.goal); if (g.length > hs + as) { const seen = new Set(); for (let i = evs.length - 1; i >= 0; i--) if (evs[i].goal) { const b = evs[i].k.split('#')[0]; if (seen.has(b) && evs.filter(e => e.goal).length > hs + as) evs.splice(i, 1); else seen.add(b) } } }
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
+  const logos = [...sbx.matchAll(/teams\/logo\/(\d+)\.png/g)].map(x => 'https://static.footba11.net/images/teams/logo/' + x[1] + '.png')
   const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
-  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
+  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), hl: logos[0] || '', al: logos[1] || '', min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
 }
 // 29 Dec (owner: today's picture missed «استقلال – خیبر»): ESPN has no Iranian league fixtures, so today's games come
 // from the Iranian site — every match of the league page whose kick-off (kept in KV once read) is today in Tehran
@@ -386,10 +397,11 @@ async function goalsCron0(env) {
     await fs.put(k, '1', { expirationTtl: 2 * 86400 })
     for (const c of tto) await callP(env, call, 'sendMessage', { chat_id: c, text: `⏰ <b>حدود یک ساعت دیگر</b>\n${esc(nm(m.h))} — ${esc(nm(m.a))}\n🕒 ${when(m.t)}${LN[m.lg] ? '\n🏆 ' + LN[m.lg] : ''}`, parse_mode: 'HTML', disable_web_page_preview: true })
   }
-  for (const m of B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4)) {
+  const IR = lgs.includes('irn.1') ? (await iranToday(env).catch(() => [])).filter(m => !m.done && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -15 * 6e4) : []
+  for (const m of [...B0.filter(m => m.state === 'pre' && new Date(m.t) - Date.now() < 80 * 6e4 && new Date(m.t) - Date.now() > -5 * 6e4), ...IR]) {
     const to = who(m); if (!to.length) continue
     const k = 'goals:lu:' + m.id; if (await fs.get(k)) continue
-    const T = await lineups(m.lg, m.id).catch(() => null); if (!T) continue
+    const T = String(m.id).startsWith('f11:') ? iranLineup(await f11('/match/' + String(m.id).slice(4), 60), m) : await lineups(m.lg, m.id).catch(() => null); if (!T) continue
     await fs.put(k, '1', { expirationTtl: 2 * 86400 })
     // 29 Dec (owner): under the line-ups, the statistical prediction (gpredict.js: this season's goals, home/away, form)
     let pr = ''
@@ -398,6 +410,8 @@ async function goalsCron0(env) {
       if (P && P.m && P.hn && P.an) { const pc = x => fa(Math.round(x * 100)) + '٪', t0 = P.m.top[0]
         pr = `\n\n🔮 <b>پیش‌بینی آماری</b>\nبرد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n🎯 محتمل‌ترین نتیجه: ${esc(P.hn)} ${fa(t0[0])}-${fa(t0[1])} ${esc(P.an)}\n<i>از روی نتایج و آمار این فصل؛ قطعی نیست.</i>` }
     } catch (e) {}
+    // 29 Dec (owner): the big clubs' line-ups also in the channel, as a picture of the pitch with the prediction under it
+    try { const { origLineup } = await import('./gorig.js'); await origLineup(env, m, T, pr, { TEAMS, same, nm, LN, when }) } catch (e) {}
     for (const c of to) await callP(env, call, 'sendMessage', { chat_id: c, text: luText(T, m) + pr + `\n\n🕒 شروع بازی ${when(m.t)}`, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
   }
   if (lgs.includes('irn.1')) ms.push(...await iranLive(env).catch(() => []))

@@ -30,8 +30,11 @@ export function gamesSvg(title, sub, groups) {
     for (const m of g.games) {
       const live = m.state === 'in', done = m.state === 'post', mid = W / 2
       const score = m.state === 'pre' ? fa(m.at) : `${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}`
-      o += `<text x="${mid + 110}" y="${y + 30}" text-anchor="start" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.h, 16))}</text>`
-      o += `<text x="${mid - 110}" y="${y + 30}" text-anchor="end" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.a, 16))}</text>`
+      o += `<text x="${mid + (m.hl || m.al ? 162 : 110)}" y="${y + 30}" text-anchor="start" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.h, 16))}</text>`
+      o += `<text x="${mid - (m.hl || m.al ? 162 : 110)}" y="${y + 30}" text-anchor="end" direction="rtl" font-size="30" font-weight="700" fill="#f1f5f9">${esc(cut(m.a, 16))}</text>`
+      // 29 Dec (owner showed a picture with crests): each club's crest at the outer edge of its side, when we have it
+      if (m.hl) o += `<image x="${mid + 100}" y="${y - 6}" width="48" height="48" href="${m.hl}" preserveAspectRatio="xMidYMid meet"/>`
+      if (m.al) o += `<image x="${mid - 150}" y="${y - 6}" width="48" height="48" href="${m.al}" preserveAspectRatio="xMidYMid meet"/>`
       o += `<rect x="${mid - 90}" y="${y - 6}" width="180" height="50" rx="12" fill="${live ? '#7f1d1d' : done ? '#14532d' : '#1f2937'}"/>`
       o += `<text x="${mid}" y="${y + 29}" text-anchor="middle" direction="ltr" font-size="30" font-weight="800" fill="#fff">${esc(score)}</text>`
       if (live) o += `<text x="${mid}" y="${y + 62}" text-anchor="middle" font-size="20" fill="#fca5a5">زنده${m.clock ? ' ' + esc(fa(String(m.clock).replace(/\D+$/, ''))) : ''}</text>`
@@ -121,3 +124,69 @@ export async function dayPicCron(env) {
   }
 }
 export const cardOn = (env, chat, k) => n10On(env, chat, k)
+
+// crests as data: URLs (the picture maker reads no web addresses): fetched once a day each, small, in parallel
+const LOGO = new Map()
+export async function crestData(urls) {
+  const out = {}, todo = [...new Set(urls.filter(Boolean))].slice(0, 80)
+  await Promise.all(todo.map(async u => {
+    const c = LOGO.get(u); if (c && Date.now() - c.at < 864e5) { out[u] = c.d; return }
+    try {
+      const src = /espncdn\.com\/i\/teamlogos/.test(u) ? 'https://a.espncdn.com/combiner/i?img=' + encodeURIComponent(new URL(u).pathname) + '&w=96&h=96' : u
+      const r = await fetch(src, { signal: AbortSignal.timeout(6000) }); if (!r.ok) return
+      const b = new Uint8Array(await r.arrayBuffer()); if (b.length > 300e3 || b.length < 100) return
+      const ty = b[0] === 0x89 ? 'image/png' : b[0] === 0xff ? 'image/jpeg' : ''; if (!ty) return
+      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000))
+      const d = 'data:' + ty + ';base64,' + btoa(bin); LOGO.set(u, { d, at: Date.now() }); out[u] = d
+    } catch (e) {}
+  }))
+  return out
+}
+
+// ---- the starting elevens on a pitch (owner, 29 Dec: «ترکیب به‌صورت عکس در کانال»): home in the top half, away in the
+// bottom half, each by lines (keeper, defence, midfield, attack) from the positions; shirt number in a circle, name under
+// T: [{ side, team, form, xi: [{ n, no, pos }] }] (as lineups() / iranLineup() give it); m: { h, a, lgN, when }
+const LINE = p => { p = String(p || '').toUpperCase(); return /^(G|GK)$|دروازه/.test(p) ? 0 : /^(D|CD|LB|RB|CB|LWB|RWB|CD-L|CD-R)$|مدافع|دفاع/.test(p) ? 1 : /^(DM|CDM)$/.test(p) ? 2 : /^(M|CM|LM|RM|CM-L|CM-R)$|هافبک|میانی/.test(p) ? 2.5 : /^(AM|CAM|AM-L|AM-R)$/.test(p) ? 3 : /^(F|CF|LF|RF|ST|LW|RW)$|مهاجم|حمله/.test(p) ? 4 : 2.5 }
+export function lineupSvg(T, m) {
+  const H = 1680, top = 230, pitchH = 1280, half = pitchH / 2, x0 = 70, x1 = W - 70
+  let o = head(H, 'ترکیب دو تیم', m.lgN || '')
+  o += `<rect x="${x0}" y="${top}" width="${x1 - x0}" height="${pitchH}" rx="24" fill="#14532d"/>`
+  for (let i = 0; i < 8; i++) o += `<rect x="${x0}" y="${top + i * pitchH / 8}" width="${x1 - x0}" height="${pitchH / 16}" fill="#166534" opacity=".55"/>`
+  o += `<g fill="none" stroke="#bbf7d0" stroke-opacity=".55" stroke-width="3"><rect x="${x0 + 14}" y="${top + 14}" width="${x1 - x0 - 28}" height="${pitchH - 28}" rx="10"/><line x1="${x0 + 14}" y1="${top + half}" x2="${x1 - 14}" y2="${top + half}"/><circle cx="${W / 2}" cy="${top + half}" r="90"/><rect x="${W / 2 - 200}" y="${top + 14}" width="400" height="150"/><rect x="${W / 2 - 200}" y="${top + pitchH - 164}" width="400" height="150"/></g>`
+  T.forEach((t, k) => {
+    const home = k === 0, col = home ? '#1d4ed8' : '#dc2626'
+    const groups = {}; for (const p of t.xi.slice(0, 11)) { const l = LINE(p.pos); (groups[l] = groups[l] || []).push(p) }
+    const lines = Object.keys(groups).map(Number).sort((a, b) => a - b)
+    lines.forEach((l, i) => {
+      const ps = groups[l], frac = lines.length === 1 ? .5 : i / (lines.length - 1)
+      const y = home ? top + 70 + frac * (half - 170) : top + pitchH - 110 - frac * (half - 170)
+      ps.forEach((p, j) => {
+        const x = x0 + (x1 - x0) * (j + 1) / (ps.length + 1)
+        o += `<circle cx="${x}" cy="${y}" r="30" fill="${l === 0 ? '#facc15' : col}" stroke="#fff" stroke-width="3"/><text x="${x}" y="${y + 11}" text-anchor="middle" font-size="28" font-weight="800" fill="${l === 0 ? '#111' : '#fff'}">${fa(p.no || '')}</text>`
+        o += `<text x="${x}" y="${y + 64}" text-anchor="middle" direction="rtl" font-size="24" font-weight="700" fill="#fff" stroke="#052e16" stroke-width="5" paint-order="stroke">${esc(cut(p.n, 13))}</text>`
+      })
+    })
+    const ty = home ? top - 22 : top + pitchH + 52
+    o += `<text x="${W / 2}" y="${ty}" text-anchor="middle" direction="rtl" font-size="34" font-weight="800" fill="${home ? '#93c5fd' : '#fca5a5'}">${esc(t.team || '')}${t.form ? ' (\u2066' + fa(t.form) + '\u2069)' : ''}</text>`
+  })
+  if (m.when) o += `<text x="${W / 2}" y="${H - 80}" text-anchor="middle" direction="rtl" font-size="26" fill="#94a3b8">🕒 ${esc(m.when)}</text>`
+  return o + foot(H)
+}
+
+// ---- the radar's week (owner, 29 Dec: «کارنامه‌ی هفتگی رادار در کانال»): each model's hit rate on rain at Iran's
+// airports over the last 7 days — rows: [{ name, csi, pod, far, n, wet }], the blend first
+export function scoreSvg(rows, sub) {
+  const H = 300 + rows.length * 110 + 170, x0 = 330, x1 = W - 80
+  let o = head(H, 'کارنامه‌ی هفتگی رادار V2Fall', sub || '')
+  let y = 250
+  for (const r of rows) {
+    const v = Math.max(0, Math.min(1, r.csi || 0)), w = (x1 - x0) * v, best = r === rows[0]
+    o += `<text x="${x0 - 24}" y="${y + 38}" text-anchor="end" direction="rtl" font-size="32" font-weight="800" fill="${best ? '#fbbf24' : '#e2e8f0'}">${esc(r.name)}</text>`
+    o += `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="56" rx="14" fill="#1f2937"/><rect x="${x0}" y="${y}" width="${Math.max(8, w)}" height="56" rx="14" fill="${best ? '#f59e0b' : '#3b82f6'}"/>`
+    o += `<text x="${x0 + Math.max(8, w) + 14}" y="${y + 39}" font-size="30" font-weight="800" fill="#fff">${fa(Math.round(v * 100))}٪</text>`
+    o += `<text x="${x1}" y="${y + 88}" text-anchor="end" direction="rtl" font-size="22" fill="#94a3b8">باران درست‌پیش‌بینی‌شده ${fa(Math.round((r.pod || 0) * 100))} درصد · هشدار بی‌مورد ${fa(Math.round((r.far || 0) * 100))} درصد</text>`
+    y += 110
+  }
+  o += `<text x="${W - 60}" y="${y + 40}" text-anchor="end" direction="rtl" font-size="24" fill="#94a3b8">امتیاز: بارش درست‌پیش‌بینی‌شده، با کسر هشدار بی‌مورد · از گزارش فرودگاه‌ها</text>`
+  return o + foot(H)
+}
