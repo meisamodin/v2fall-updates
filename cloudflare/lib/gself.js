@@ -41,6 +41,11 @@ export async function selfTest(env) {
     chk('پست روزانه‌ی هوا', async () => (await wxText()).length > 80),
     chk('فید کانال', async () => { const c = JSON.parse(await fs.get('feed:cfg') || '{}'); if (!c.on) return 'خاموش'; const last = +(await fs.get('cron:last')) || 0; return Date.now() - last < 30 * 60e3 }),
     chk('بخش‌های زمان‌دار', async () => { const s = await partsStuck(env); return s.length ? false : true }),
+    // 29 Dec: each Gemini key (the free model list: no quota spent), the Iran table, the picture maker and the radar video
+    chk('کلیدهای جمینای', async () => { const ks = Object.keys(env).filter(k => /^GEMINI_KEY\d*$/.test(k) && env[k]); const bad = []; await Promise.all(ks.map(async k => { try { const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=' + encodeURIComponent(env[k]), { signal: AbortSignal.timeout(10000) }); if (!r.ok) bad.push((k.slice(10) || '1') + ':' + r.status) } catch (e) { bad.push((k.slice(10) || '1') + ':?') } })); return bad.length ? false : ks.length + ' کلید سالم' }),
+    chk('جدول لیگ ایران', async () => { const { iranRows } = await import('./gfoot.js'); const r = await iranRows(); return r.length >= 10 ? r.length + ' تیم' : false }, 30000),
+    chk('ساخت عکس جدول', async () => { if (typeof globalThis.__svgPng !== 'function') return !env.BOT_HOST; const { tableSvg } = await import('./gtable.js'); const png = globalThis.__svgPng(tableSvg('آزمون', 'آزمون', [{ rank: 1, name: 'تیم', gp: 1, w: 1, d: 0, l: 0, gf: 1, ga: 0, gd: 1, pts: 3 }])); return png && png.length > 2000 }),
+    chk('ویدیوی رادار هوا', async () => { const j = await (await fetch('https://raw.githubusercontent.com/meisamodin/arvan-weather/v2fall-maps/radar_anim.json?t=' + Math.floor(Date.now() / 6e5), { signal: AbortSignal.timeout(12000) })).json(); const age = (Date.now() - Date.parse(j.made || 0)) / 36e5; return age < 20 ? Math.round(age) + ' ساعت پیش' : false }),
   ])
   const okN = res.filter(r => r.ok).length
   const stuck = await partsStuck(env).catch(() => [])
