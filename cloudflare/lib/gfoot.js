@@ -291,6 +291,8 @@ function f11Match(b, id) {
   const sb = /class="scoreboard[^"]*"[^>]*data-status="(\d+)"[^>]*data-time="(\d+)"/.exec(b); if (!sb) return null
   const tn = [...b.matchAll(/class="teamname[^"]*">\s*<a[^>]*>([^<]+)<\/a>/g)].map(x => x[1].trim()); if (tn.length < 2) return null
   const status = +sb[1], t0 = +sb[2] * 1000, evs = []; let hs = 0, as = 0
+  // 29 Dec: the score and the minute from the scoreboard itself (the goal rows can come later than the score)
+  const sbx = b.slice(sb.index, sb.index + 4000), sbh = /home-score[^>]*>\s*(\d+)/.exec(sbx), sba = /away-score[^>]*>\s*(\d+)/.exec(sbx), clock = strip((/class="elapsed[^"]*"[^>]*>([^<]*)</.exec(sbx) || [])[1] || '')
   for (const row of b.split('incident-row').slice(1)) {
     const tm = strip((/class="flex-item time">([^<]*)</.exec(row) || [])[1] || '')
     const hi = row.indexOf('flex-item home'), ti = row.indexOf('flex-item time'), ai = row.indexOf('flex-item away')
@@ -300,7 +302,7 @@ function f11Match(b, id) {
       const sr = /score-result">\s*(\d+)\s*-\s*(\d+)/.exec(part)
       for (let i = 0; i < names.length; i++) {
         const [ic, who] = names[i]
-        if (/^(goal|penaltyGoal|ownGoal)$/.test(ic)) { const ast = names[i + 1] && names[i + 1][0] === 'assist' ? names[i + 1][1] : ''; evs.push({ k: 'g:' + tm + ':' + who, goal: true, own: ic === 'ownGoal', pen: ic === 'penaltyGoal', min: tm, by: who, as: ast, home: side === 'h' }); if (sr && +sr[1] + +sr[2] >= hs + as) { hs = +sr[1]; as = +sr[2] } }
+        if (/goal/i.test(ic) && !/assist|miss|disallow|cancel|var/i.test(ic)) { const ast = names[i + 1] && /assist/i.test(names[i + 1][0]) ? names[i + 1][1] : ''; evs.push({ k: 'g:' + tm + ':' + who, goal: true, own: /own/i.test(ic), pen: /pen/i.test(ic), min: tm, by: who, as: ast, home: side === 'h' }); if (sr && +sr[1] + +sr[2] >= hs + as) { hs = +sr[1]; as = +sr[2] } }
         else if (/red/i.test(ic)) evs.push({ k: 'r:' + tm + ':' + who, red: true, min: tm, by: who, home: side === 'h' })
         else if (/yellow/i.test(ic)) evs.push({ k: 'y:' + tm + ':' + who, yellow: true, min: tm, by: who, home: side === 'h' })
         else if (ic === 'subOn') { const o = names[i + 1] && names[i + 1][0] === 'subOff' ? names[i + 1][1] : ''; evs.push({ k: 'u:' + tm + ':' + who, sub: true, min: tm, by: who, out: o, home: side === 'h' }) }
@@ -308,9 +310,12 @@ function f11Match(b, id) {
       }
     }
   }
+  if (sbh && sba && +sbh[1] + +sba[1] >= hs + as) { hs = +sbh[1]; as = +sba[1] }
+  // the same goal listed twice (29 Dec: «۱۲ عیسی مرادی» twice at 2-0): more goal rows than the score → each minute+player once
+  { const g = evs.filter(e => e.goal); if (g.length > hs + as) { const seen = new Set(); for (let i = evs.length - 1; i >= 0; i--) if (evs[i].goal) { if (seen.has(evs[i].k)) evs.splice(i, 1); else seen.add(evs[i].k) } } }
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
   const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
-  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), evs: evs.reverse() }
+  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
 }
 // 29 Dec (owner: today's picture missed «استقلال – خیبر»): ESPN has no Iranian league fixtures, so today's games come
 // from the Iranian site — every match of the league page whose kick-off (kept in KV once read) is today in Tehran
@@ -347,8 +352,9 @@ function cardText(m, all, S, lgN, mn) {
   const em = e => { const q = String(e.min || '').replace(/'/g, '').split('+'); return (+q[0] || 0) + (+q[1] || 0) / 100 }
   const side = e => e.home === undefined ? (e.team ? ' (' + esc(nm(e.team)) + ')' : '') : ' (' + esc(nm(e.home ? m.h : m.a)) + ')'
   const st = m.done ? '🏁 <b>پایان بازی</b>' : m.half ? '⏸ <b>بین دو نیمه</b>' : `🔴 <b>زنده</b>${m.clock ? ' · دقیقه‌ی ' + mn(m.clock) : ''}`
-  const ev = all.filter(e => e.goal || e.red).sort((a, b) => em(a) - em(b)).map(e => e.goal ? `⚽ ${mn(e.min)} ${esc(e.by || '')}${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}${side(e)}` : `🟥 ${mn(e.min)} ${esc(e.by || '')}${side(e)}`)
-  const yl = all.filter(e => e.yellow).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
+  // 29 Dec (owner: «فلان بازیکن گل زد، کارت گرفت، تعویض شد»): every goal, card and substitution with the player's name
+  const ev = all.filter(e => e.goal || e.red || (e.yellow && e.by) || (e.sub && e.by)).sort((a, b) => em(a) - em(b)).map(e => e.goal ? `⚽ <b>${mn(e.min)} ${esc(e.by || '')}</b>${e.own ? ' (به خودی)' : e.pen ? ' (پنالتی)' : ''}${e.as ? ' — پاس: ' + esc(e.as) : ''}${side(e)}` : e.red ? `🟥 ${mn(e.min)} ${esc(e.by || '')}${side(e)}` : e.yellow ? `🟨 ${mn(e.min)} ${esc(e.by)}${side(e)}` : `🔄 ${mn(e.min)} ${esc(e.by)}${e.out ? ' به‌جای ' + esc(e.out) : ''}${side(e)}`)
+  const yl = all.filter(e => e.yellow && !e.by).length, at = new Date().toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit' })
   return `${st}${lgN}\n\n${esc(nm(m.h))} <b>${fa(m.hs ?? 0)} - ${fa(m.as ?? 0)}</b> ${esc(nm(m.a))}\n${ev.length ? '\n' + ev.join('\n') : ''}${yl ? '\n🟨 ' + fa(yl) + ' کارت زرد' : ''}${S ? statLines(S.st, m) : ''}\n\n<i>به‌روز: ${at} · این پیام خودش به‌روز می‌شود</i>`
 }
 export async function goalsCron(env) {
