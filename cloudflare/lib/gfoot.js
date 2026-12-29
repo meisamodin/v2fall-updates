@@ -358,7 +358,7 @@ export async function goalsCron(env) {
     // 29 Dec (owner): under the line-ups, the statistical prediction (gpredict.js: this season's goals, home/away, form)
     let pr = ''
     try {
-      const { build } = await import('./gpredict.js'), P = await Promise.race([build(m.h, m.a), new Promise(r => setTimeout(() => r(null), 15000))])
+      const { build } = await import('./gpredict.js'), P = await Promise.race([build(m.h, m.a, m.lg), new Promise(r => setTimeout(() => r(null), 15000))])
       if (P && P.m && P.hn && P.an) { const pc = x => fa(Math.round(x * 100)) + '٪', t0 = P.m.top[0]
         pr = `\n\n🔮 <b>پیش‌بینی آماری</b>\nبرد ${esc(P.hn)} <b>${pc(P.m.ph)}</b> · مساوی <b>${pc(P.m.pd)}</b> · برد ${esc(P.an)} <b>${pc(P.m.pa)}</b>\n🎯 محتمل‌ترین نتیجه: ${esc(P.hn)} ${fa(t0[0])}-${fa(t0[1])} ${esc(P.an)}\n<i>از روی نتایج و آمار این فصل؛ قطعی نیست.</i>` }
     } catch (e) {}

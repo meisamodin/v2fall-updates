@@ -184,8 +184,10 @@ export async function predAnswer(env, chat, reply, w, cap, built) {
   return send(text)
 }
 
-export async function build(qa, qb) {
-  const ta = TEAMS.find(x => x[3].test(qa)), tb = qb ? TEAMS.find(x => x[3].test(qb)) : null
+export async function build(qa, qb, lgHint) {
+  // 29 Dec: also ESPN's own English names (the line-ups post passes them with the league), not only the Persian ones
+  const find = q => TEAMS.find(x => x[3].test(q) || same(q, x[1])) || (lgHint && lgHint !== 'irn.1' ? [q, q, lgHint, /^$/] : null)
+  const ta = find(qa), tb = qb ? find(qb) : null
   const iran = (!ta || ta[2] === 'irn.1') && (!qb || !tb || tb[2] === 'irn.1')
   if (iran) {
     const T = await iranTables(); if (!T) return { msg: 'جدول لیگ ایران الان در دسترس نیست؛ کمی بعد دوباره بپرس.' }
