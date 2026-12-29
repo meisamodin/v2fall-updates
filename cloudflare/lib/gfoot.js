@@ -539,26 +539,28 @@ async function goalsCron0(env) {
     if (cardTo.length && (m.state === 'in' || (m.done && old && !old.done))) {
       const txt = cardText(m, all, S, lgN, mn, m.done ? '' : await liveTable(m)), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
       for (const c of cardTo) {
-        // 29 Dec (owner: «پیام رو پین کنه که گم نشه، یا هر ۱۰ دقیقه یه پیام جدید»): the card is pinned silently (unpinned at
-        // the final whistle); where the bot may not pin, it is sent again at the bottom every 10 minutes and the old one deleted
+        // 29 Dec (owner): pinned while the game is on (unpinned at the end), AND a fresh copy at the bottom of the chat every
+        // 10 minutes (the previous copy deleted) — «پیام گم شده، هر ده دقیقه یک بار دیگه بفرسته». Both copies are kept up to date.
         const ck = 'goals:card:' + m.id + ':' + c, cur = JSON.parse(await fs.get(ck) || 'null')
         const keep = x => fs.put(ck, JSON.stringify(x), { expirationTtl: 2 * 86400 })
-        const old10 = cur && cur.mid && !cur.pin && !m.done && Date.now() - (cur.at || 0) > 10 * 6e4
-        if (cur && cur.h === h && !old10) continue
-        if (cur && cur.mid && !old10) {
-          const r = await callP(env, call, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
-          if (r && (r.ok || /not modified/i.test(r.description || ''))) {
-            if (m.done && cur.pin) await call(env, 'unpinChatMessage', { chat_id: c, message_id: cur.mid })
-            await keep(Object.assign({}, cur, { h, pin: m.done ? 0 : cur.pin })); continue
-          }
+        const edit = mid => callP(env, call, 'editMessageText', { chat_id: c, message_id: mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }).then(r => r && (r.ok || /not modified/i.test(r.description || '')))
+        if (!cur || !cur.mid) {
+          const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+          if (r && r.ok) { let pin = 0; if (!m.done) { const p = await call(env, 'pinChatMessage', { chat_id: c, message_id: r.result.message_id, disable_notification: true }); pin = p && p.ok ? 1 : 0 } await keep({ mid: r.result.message_id, h, pin, at: Date.now() }) }
+          continue
         }
-        if (old10) await call(env, 'deleteMessage', { chat_id: c, message_id: cur.mid })
-        const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, disable_notification: !!old10 })
-        if (r && r.ok) {
-          let pin = 0
-          if (!m.done && !(cur && cur.nopin)) { const p = await call(env, 'pinChatMessage', { chat_id: c, message_id: r.result.message_id, disable_notification: true }); pin = p && p.ok ? 1 : 0 }
-          await keep({ mid: r.result.message_id, h, pin, at: Date.now(), nopin: pin ? 0 : 1 })
+        const due = !m.done && Date.now() - (cur.at || 0) > 10 * 6e4
+        if (cur.h === h && !due) continue
+        let ok = await edit(cur.mid), cp = cur.cp || 0
+        if (!ok) { const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); if (r && r.ok) { cur.mid = r.result.message_id; cur.pin = 0 } }
+        if (cp && !due) await edit(cp)
+        if (due) {
+          if (cp) await call(env, 'deleteMessage', { chat_id: c, message_id: cp })
+          const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, disable_notification: true })
+          cp = r && r.ok ? r.result.message_id : 0
         }
+        if (m.done) { if (cur.pin) await call(env, 'unpinChatMessage', { chat_id: c, message_id: cur.mid }); if (cp) await edit(cp) }
+        await keep({ mid: cur.mid, h, pin: m.done ? 0 : cur.pin, at: due ? Date.now() : cur.at, cp })
       }
     }
     // 28 Dec: groups with «🏁 کارت پایان بازی» get the final whistle as a picture (score, scorers, red cards) — no clips
