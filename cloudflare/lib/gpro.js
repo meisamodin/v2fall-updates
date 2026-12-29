@@ -186,11 +186,31 @@ async function translate(ctx, m, txt) {
   if (!a || /^NONE\b/i.test(a)) return
   await say(ctx.env, m.chat.id, '🌍 ' + esc(a.slice(0, 3000)), null, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } })
 }
+// 29 Dec (owner): a long voice (a minute or more) gets a short summary first and the full text folded under it
+async function voiceSum(env, t) {
+  const r = await runChain(env, 'Summarise this transcribed Persian voice message in 2 to 4 short Persian bullet lines («• …»): what the speaker says, asks or decides. Only what is in the text; no intro.', [{ role: 'user', content: t.slice(0, 6000) }], { role: 'bg', maxTokens: 400, budget: 25000 }).catch(() => null)
+  return String(r && r.answer || '').split('\n').map(l => l.trim()).filter(l => l).slice(0, 5).join('\n')
+}
+const voiceReply = (sum, t) => (sum ? '🧾 <b>خلاصه‌ی ویس:</b>\n' + esc(sum) + '\n\n📝 <b>متن کامل:</b>\n<blockquote expandable>' + esc(t.slice(0, 3200)) + '</blockquote>' : '📝 <b>متن ویس:</b>\n' + esc(t.slice(0, 3500)))
 async function voiceText(ctx, m) {
   const bytes = await tgFile(ctx.env, m.voice.file_id, 8e6)
   if (!bytes) return
   const t = await hearVoice(ctx.env, bytes)
-  if (t && t.length > 3) await say(ctx.env, m.chat.id, '📝 <b>متن ویس:</b>\n' + esc(t.slice(0, 3500)), null, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } })
+  if (!t || t.length <= 3) return
+  const sum = m.voice.duration >= 60 && t.length > 400 ? await voiceSum(ctx.env, t) : ''
+  await say(ctx.env, m.chat.id, voiceReply(sum, t), null, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } })
+}
+// on demand, even with «📝 متن ویس» off: a reply «متنش» / «متن ویس» / «خلاصه» / «خلاصش کن» to a voice or audio
+export const VOICE_ASK = /^(?:متنش(?: رو| را)?(?: بده| بنویس)?|متن (?:ویس|این ویس|صدا)|چی میگه[؟?]?|چی گفت[؟?]?|خلاصه(?: ?ش)?(?: کن)?|خلاصش کن|خلاصه‌اش(?: کن)?)$/
+export async function voiceAsk(ctx, m) {
+  const v = m.reply_to_message && (m.reply_to_message.voice || m.reply_to_message.audio || m.reply_to_message.video_note); if (!v) return false
+  const q = String(m.text || '').replace(/@v2fallbot/gi, '').trim(); if (!VOICE_ASK.test(q)) return false
+  if ((v.duration || 0) > 600) { await say(ctx.env, m.chat.id, 'این ویس بیشتر از ۱۰ دقیقه است؛ ویس‌های کوتاه‌تر را می‌خوانم.', null, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }); return true }
+  const bytes = await tgFile(ctx.env, v.file_id, 15e6); const t = bytes ? await hearVoice(ctx.env, bytes) : ''
+  if (!t || t.length <= 3) { await say(ctx.env, m.chat.id, 'نتوانستم این ویس را بشنوم؛ کمی بعد دوباره امتحان کن.', null, { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }); return true }
+  const sum = /خلاص/.test(q) || ((v.duration || 0) >= 60 && t.length > 400) ? await voiceSum(ctx.env, t) : ''
+  await say(ctx.env, m.chat.id, voiceReply(sum, t), null, { reply_parameters: { message_id: m.reply_to_message.message_id, allow_sending_without_reply: true } })
+  return true
 }
 // the group's profile: what it is about, its words and tone, its usual questions — read by the AI in every answer here
 async function learnGroup(ctx, chat, title) {
