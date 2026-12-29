@@ -229,6 +229,9 @@ export async function build(qa, qb, lgHint, fx0) {
   const now = new Date(), cups = [lg, 'uefa.champions', 'uefa.europa', 'uefa.europa.conf'].filter((x, i, a) => a.indexOf(x) === i)
   const up = (await Promise.all(cups.map(l => board(l, now, new Date(+now + 21 * 864e5)).catch(() => [])))).flat().filter(x => x.state === 'pre' && (same(x.h, ta[1]) || same(x.a, ta[1]))).sort((x, y) => new Date(x.t) - new Date(y.t))
   let fx = tb ? up.find(x => same(x.h, tb[1]) || same(x.a, tb[1])) : up[0]
+  if (!fx) { // the three-week search can come back empty (29 Dec: a game that evening was «not in the schedule») — today and tomorrow one by one
+    for (const d of [0, 1]) { const day = (await Promise.all(cups.map(l => board(l, new Date(+now + d * 864e5)).catch(() => [])))).flat().filter(x => x.state === 'pre' && (same(x.h, ta[1]) || same(x.a, ta[1])) && (!tb || same(x.h, tb[1]) || same(x.a, tb[1]))); if (day.length) { fx = day[0]; break } }
+  }
   if (!fx && fx0 && fx0.t && fx0.lg !== 'irn.1') fx = fx0
   const bName = tb ? tb[1] : fx ? (same(fx.h, ta[1]) ? fx.a : fx.h) : ''
   if (!bName) return { msg: `بازی بعدی ${esc(ta[0])} را پیدا نکردم؛ نام هر دو تیم را بنویس.` }
