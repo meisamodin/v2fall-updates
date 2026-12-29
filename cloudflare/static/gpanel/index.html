@@ -84,11 +84,40 @@ ${o.groups.map(g => `<div class="row"><button class="b" style="flex:3;text-align
 }
 function draw(v) {
   const g = G.find(x => x.id === cur) || { t: '' }
-  $app.innerHTML = `<button class="back" id="bk">→ همه‌ی گروه‌ها</button><h1>${esc(g.t)}</h1><div class="txt">${esc(v.text)}</div>` +
+  $app.innerHTML = `<button class="back" id="bk">→ همه‌ی گروه‌ها</button><h1>${esc(g.t)}</h1><button class="g" id="stBtn" style="margin-bottom:12px">📊 آمار گروه<small>رشد اعضا، پیام‌ها، ساعت‌های شلوغ، فعال‌ترین‌ها، کار ضد اسپم</small></button><div class="txt">${esc(v.text)}</div>` +
     v.rows.map(r => `<div class="row">${r.map(b => `<button class="b ${esc(b.s)}" data-d="${esc(b.d)}">${esc(b.t)}</button>`).join('')}</div>`).join('')
   document.getElementById('bk').onclick = groups
+  document.getElementById('stBtn').onclick = () => stats(cur)
   $app.querySelectorAll('.b').forEach(b => b.onclick = () => act(b))
   if (W) { W.BackButton.show(); W.BackButton.onClick(groups) }
+}
+// ---- 29 Dec: the group's numbers ----
+const faN = n => Number(n || 0).toLocaleString('fa-IR')
+const MOD = { spam: '🧹 اسپم', bad: '🤬 فحش', ban: '⛔ بن', kick: '👢 اخراج', mute: '🔇 سکوت', warn: '⚠️ اخطار', flood: '🌊 فلود', lock: '🔒 قفل', scam: '🎣 کلاهبرداری', raid: '🚨 هجوم', cap: '🧩 کپچا', nsfw: '🔞 مستهجن' }
+function bars(vals, labels, color, h = 120) {
+  const n = vals.length; if (!n) return '<div class="sub">هنوز داده‌ای نیست</div>'
+  const mx = Math.max(1, ...vals), w = 100 / n
+  return `<svg viewBox="0 0 100 ${h / 3}" preserveAspectRatio="none" style="width:100%;height:${h}px;display:block;direction:ltr">${vals.map((v, i) => { const bh = Math.max(.6, v / mx * (h / 3 - 2)); return `<rect x="${(i * w + w * .12).toFixed(2)}" y="${(h / 3 - bh).toFixed(2)}" width="${(w * .76).toFixed(2)}" height="${bh.toFixed(2)}" rx=".6" fill="${color}"><title>${labels[i]}: ${faN(v)}</title></rect>` }).join('')}</svg><div style="display:flex;justify-content:space-between;direction:ltr;color:var(--dim);font-size:11px"><span>${labels[0]}</span><span>${labels[Math.floor(n / 2)]}</span><span>${labels[n - 1]}</span></div>`
+}
+async function stats(id) {
+  $app.innerHTML = '<div class="sub">در حال گرفتن آمار…</div>'
+  let o; try { o = await api('stats', { chat: id }) } catch (e) { note('نشد؛ دوباره امتحان کن'); return open(id) }
+  const tot = o.days.reduce((a, x) => a + x.n, 0), J = o.jl.reduce((a, x) => a + (x.j || 0), 0), L = o.jl.reduce((a, x) => a + (x.l || 0), 0)
+  const H = Array.from({ length: 24 }, (_, h) => (o.hours.find(x => x[0] === h) || [h, 0])[1]), peak = H.indexOf(Math.max(...H))
+  const card = (v, l) => `<div style="flex:1;background:var(--card);border-radius:14px;padding:10px;text-align:center"><b style="font-size:20px">${v}</b><div class="sub" style="margin:0">${l}</div></div>`
+  const dl = d => new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(new Date(d))
+  $app.innerHTML = `<button class="back" id="bk">→ برگشت به پنل</button><h1>📊 آمار ${esc(o.title || '')}</h1><div class="sub">۳۰ روز گذشته (ساعت‌ها و فعال‌ها: ۱۴ روز)</div>
+<div class="row">${card(faN(o.members), 'عضو')}${card(faN(tot), 'پیام')}${card((J - L >= 0 ? '+' : '') + faN(J - L), 'رشد اعضا')}</div>
+<div class="txt"><b>💬 پیام در روز</b>${bars(o.days.map(x => x.n), o.days.map(x => dl(x.d)), 'var(--acc)')}</div>
+<div class="txt"><b>👥 ورود و خروج</b> — ${faN(J)} ورود · ${faN(L)} خروج${bars(o.jl.map(x => (x.j || 0)), o.jl.map(x => dl(x.day)), '#22c55e', 70)}${bars(o.jl.map(x => (x.l || 0)), o.jl.map(x => dl(x.day)), '#ef4444', 50)}</div>
+<div class="txt"><b>🕒 ساعت‌های شلوغ</b> — شلوغ‌ترین: ${faN(peak)}:۰۰${bars(H, H.map((_, h) => faN(h) + ':۰۰'), '#f59e0b', 90)}</div>
+<div class="txt"><b>🏆 فعال‌ترین‌ها</b>
+${o.top.length ? o.top.map((x, i) => `${['🥇', '🥈', '🥉'][i] || faN(i + 1) + '.'} ${esc(x.n || 'یک عضو')} — ${faN(x.k)} پیام`).join('\n') : 'هنوز داده‌ای نیست'}</div>
+<div class="txt"><b>🛡 کار ربات در ۳۰ روز</b>
+${o.mod.length ? o.mod.map(x => `${MOD[x.act] || esc(x.act)}: ${faN(x.n)}`).join('\n') : 'کاری لازم نشد ✨'}</div>`
+  document.getElementById('bk').onclick = () => open(id)
+  if (W) { W.BackButton.show(); W.BackButton.onClick(() => open(id)) }
+  scrollTo(0, 0)
 }
 async function open(id) { cur = id; try { draw(await api('view', { chat: id })) } catch (e) { note(e.message === 'not admin' ? 'در این گروه ادمین نیستی' : 'نشد؛ دوباره امتحان کن') } }
 async function act(btn) {

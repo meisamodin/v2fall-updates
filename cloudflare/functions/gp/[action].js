@@ -59,6 +59,20 @@ export async function onRequestPost({ request, env, params }) {
   }
   const chat = +j.chat; if (!chat || !(owner || await isAdmin(env, chat, u.id).catch(() => false))) return J({ error: 'not admin' }, 403)
   if (params.action === 'view') return J({ ok: true, ...view(await ghGet(env, chat), j.page) })
+  // 29 Dec (owner): the group's numbers — members, messages and joins/leaves per day (30 days), the busy hours and the most
+  // active members (14 days), and what the guard did (30 days). Counts only; no message text leaves the server
+  if (params.action === 'stats') {
+    const d = env.STATS; if (!d || !d.prepare) return J({ error: 'off' }, 503)
+    const tz = 12600, nowS = Math.floor(Date.now() / 1000), q = async (sql, ...b) => ((await d.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results) || []
+    const days = await q('SELECT CAST((at + ?) / 86400 AS INTEGER) AS dd, COUNT(*) AS n, COUNT(DISTINCT uid) AS p FROM gmsg WHERE chat = ? AND bot = 0 AND at > ? GROUP BY dd ORDER BY dd', tz, chat, nowS - 30 * 86400)
+    const hours = await q('SELECT CAST(((at + ?) % 86400) / 3600 AS INTEGER) AS h, COUNT(*) AS n FROM gmsg WHERE chat = ? AND bot = 0 AND at > ? GROUP BY h', tz, chat, nowS - 14 * 86400)
+    const top = await q('SELECT uid, MAX(n) AS n, COUNT(*) AS k FROM gmsg WHERE chat = ? AND bot = 0 AND at > ? GROUP BY uid ORDER BY k DESC LIMIT 10', chat, nowS - 14 * 86400)
+    const jl = await q('SELECT day, j, l FROM gstat WHERE chat = ? ORDER BY day DESC LIMIT 30', chat)
+    const mod = await q('SELECT act, COUNT(*) AS n FROM modlog WHERE chat = ? AND t > ? GROUP BY act ORDER BY n DESC LIMIT 12', chat, Date.now() - 30 * 864e5)
+    let members = 0, title = ''; try { const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChatMemberCount?chat_id=${chat}`)).json(); members = r.ok ? r.result : 0 } catch (e) {}
+    try { const r = await (await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChat?chat_id=${chat}`)).json(); title = r.ok ? r.result.title || '' : '' } catch (e) {}
+    return J({ ok: true, title, members, days: days.map(x => ({ d: new Date(x.dd * 864e5).toISOString().slice(0, 10), n: x.n, p: x.p })), hours: hours.map(x => [x.h, x.n]), top: top.map(x => ({ n: String(x.n || '').slice(0, 30), k: x.k })), jl: jl.reverse(), mod })
+  }
   if (params.action === 'act') {
     const d = String(j.d || ''); if (!/^(t|l|w|wa|pg):[\w-]{1,20}$/.test(d)) return J({ error: 'bad' }, 400)
     const p = ['gh', ...d.split(':')]; let note = ''
