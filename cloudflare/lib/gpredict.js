@@ -128,7 +128,13 @@ export function predSvg(P) {
   const W = 1080, H = 1080, pc = x => Math.round(x * 100)
   const bar = (y, label, p, c) => `<text x="${W - 70}" y="${y}" text-anchor="end" direction="rtl" font-size="34" font-weight="700" fill="#e2e8f0">${esc(label)}</text><text x="70" y="${y}" font-size="34" font-weight="800" fill="${c}">${fa(pc(p))}٪</text>
 <rect x="70" y="${y + 18}" width="${W - 140}" height="22" rx="11" fill="#ffffff" fill-opacity=".08"/><rect x="${W - 70 - (W - 140) * p}" y="${y + 18}" width="${(W - 140) * p}" height="22" rx="11" fill="${c}"/>`
-  const fchip = (f, x0, y) => (f || []).slice(-5).map((r, i) => `<rect x="${x0 + i * 62}" y="${y}" width="52" height="52" rx="14" fill="${r === 'w' ? '#22c55e' : r === 'd' ? '#94a3b8' : '#ef4444'}"/><text x="${x0 + i * 62 + 26}" y="${y + 36}" text-anchor="middle" font-size="28" font-weight="800" fill="#0b1222">${r === 'w' ? 'ب' : r === 'd' ? 'م' : 'ش'}</text>`).join('')
+  // 29 Dec (owner: «عکس هم یه‌دست باشه»): drawn ✓ / − / ✗ like the text's ✅ ➖ ❌ (were the letters ب م ش), and oldest on
+  // the right as the text says («از راست: قدیمی تا جدید»)
+  const fchip = (f, x0, y) => { const a = (f || []).slice(-5); return a.map((r, i) => { const x = x0 + (a.length - 1 - i) * 62, cx = x + 26, cy = y + 26
+    const mark = r === 'w' ? `<path d="M${cx - 13} ${cy + 1} L${cx - 4} ${cy + 10} L${cx + 14} ${cy - 10}" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`
+      : r === 'd' ? `<line x1="${cx - 12}" y1="${cy}" x2="${cx + 12}" y2="${cy}" stroke="#fff" stroke-width="7" stroke-linecap="round"/>`
+      : `<path d="M${cx - 11} ${cy - 11} L${cx + 11} ${cy + 11} M${cx + 11} ${cy - 11} L${cx - 11} ${cy + 11}" stroke="#fff" stroke-width="7" stroke-linecap="round"/>`
+    return `<rect x="${x}" y="${y}" width="52" height="52" rx="14" fill="${r === 'w' ? '#22c55e' : r === 'd' ? '#64748b' : '#ef4444'}"/>${mark}` }).join('') }
   const [s1, s2] = P.m.top[0]
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Vazirmatn">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1222"/><stop offset="1" stop-color="#14213d"/></linearGradient></defs>
