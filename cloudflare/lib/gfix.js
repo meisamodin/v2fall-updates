@@ -5,9 +5,25 @@
 import { FS } from './feed.js'
 import { runChain } from './llm.js'
 const REPO = 'meisamodin/v2fall-updates'
+// 29 Dec (owner: «ممکنه تا یه هفته محدود شی؛ کل گیت‌هاب رو بهش بده، فقط با مجوز خودم»): /fix reaches every project, not
+// only the bot. Which one comes from the first words (or the bot by default); each has the files the AI may touch,
+// its base branch and the GitHub test that must pass before «ادغام». Still: owner only, a proposal first, merged by him.
+export const TARGETS = {
+  b: { name: 'ربات V2Fall', repo: REPO, base: 'main', files: /^(cloudflare\/(lib|functions)\/.+\.js|cloudflare\/static\/.+\.html|bothost\/.+\.(mjs|py))$/, check: /bot code check/i, what: 'a Telegram bot on Node (JavaScript ES modules, Cloudflare Pages Functions style)' },
+  a: { name: 'اپ اروان ودر', repo: 'meisamodin/arvan-weather', base: 'main', files: /^(index\.html|tools\.html|sw\.js|en\.json|manifest\.webmanifest|v2fall\/.+\.py|android\/app\/src\/main\/(java\/.+\.java|res\/(layout|xml|values)\/.+\.xml))$/, check: /app code check/i, what: 'a weather web app (one big index.html with many <script id=xN> blocks; Persian UI through T(fa,en)), its Android shell (Java) and its map maker (Python)', warn: '⚠️ اروان ودر بعد از ادغام خودکار منتشر می‌شود (آپدیت برای کاربرها).' },
+  v: { name: 'اپ V2Fall', repo: 'meisamodin/v2fall', base: 'next-app-28', files: /^(?!.*(\.(png|jpg|jpeg|webp|gif|ico|ttf|otf|woff2?|jar|keystore|so|aar|zip)|\/build\/|node_modules)).+\.(kt|java|xml|dart|ts|tsx|js|json|md|gradle|kts|yml|yaml|html|css)$/, check: /./, noCheckOk: true, what: 'the V2Fall VPN app (branch next-app-28)', warn: 'ℹ️ اپ V2Fall با ادغام منتشر نمی‌شود؛ فقط روی شاخه‌ی next-app-28 می‌رود.' },
+}
+export function targetOf(ask) {
+  const t = String(ask || '').trim()
+  if (/^(?:اپ |برنامه‌ی |برنامه )?(?:اروان|آروان)(?: ?ودر)?|^arvan|^هواشناسی|^اپ هوا/i.test(t)) return 'a'
+  if (/^(?:اپ|برنامه|اپلیکیشن)(?:‌ی| ی)? ?(?:وی ?تو ?فال|v2fall)|^v2fall app|^وی ?تو ?فال (?:اپ|اپلیکیشن|برنامه)/i.test(t)) return 'v'
+  return 'b'
+}
+let CUR = TARGETS.b
+const use = t => { CUR = TARGETS[t] || TARGETS.b; return CUR }
 const call = async (env, method, body) => { try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json() } catch (e) { return null } }
 async function gh(env, path, method = 'GET', body) {
-  const r = await fetch('https://api.github.com/repos/' + REPO + path, { method, headers: { Authorization: 'Bearer ' + env.GH_FIX_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'v2fall-bot', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) })
+  const r = await fetch('https://api.github.com/repos/' + CUR.repo + path, { method, headers: { Authorization: 'Bearer ' + env.GH_FIX_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'v2fall-bot', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) })
   const t = await r.text(); let j = null; try { j = JSON.parse(t) } catch (e) {}
   if (!r.ok) throw new Error('GitHub ' + r.status + ' ' + String((j && j.message) || t).slice(0, 120)); return j
 }
@@ -26,23 +42,25 @@ function excerpt(src, words, max = 26000) {
 export async function fixStart(env, chat, ask, hop) {
   if (!env.GH_FIX_TOKEN) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 برای این کار یک کلید گیت‌هاب لازم است (یک‌بار):\n\ngithub.com › Settings › Developer settings › Fine-grained tokens › Generate\n• Repository access: فقط v2fall-updates\n• Permissions: Contents = Read and write، Pull requests = Read and write\n\nبعد در مخزن v2fall-updates › Settings › Secrets › Actions با اسم GH_FIX_TOKEN بگذارش (مقدارش را در چت نفرست).' })
   ask = String(ask || '').trim(); if (ask.length < 6) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 بنویس چه چیزی خراب است، مثلاً:\n/fix پست روزانه‌ی هوا ساعت ۷ نیامد\n/fix دستور قیمت طلا جواب نمی‌دهد' })
-  await call(env, 'sendMessage', { chat_id: chat, text: '🔧 دارم کد خودم را می‌خوانم و دنبال علت می‌گردم… (تا ۲ دقیقه)' })
+  const tk = targetOf(ask); use(tk)
+  await call(env, 'sendMessage', { chat_id: chat, text: `🔧 دارم کد ${CUR.name} را می‌خوانم و دنبال علت می‌گردم… (تا ۲ دقیقه)` })
   // recent errors as evidence
   let errs = ''; try { const d = env.STATS; if (d && d.prepare) errs = ((await d.prepare('SELECT w, m FROM botlog WHERE t > ? ORDER BY t DESC LIMIT 8').bind(Date.now() - 864e5).all()).results || []).map(x => x.w + ': ' + String(x.m).slice(0, 300)).join('\n') } catch (e) {}
-  const tree = (await gh(env, '/git/trees/main?recursive=1')).tree.filter(x => x.type === 'blob' && /^cloudflare\/(lib|functions)\/.+\.js$/.test(x.path)).map(x => x.path)
+  const tree = (await gh(env, '/git/trees/' + CUR.base + '?recursive=1')).tree.filter(x => x.type === 'blob' && CUR.files.test(x.path) && (x.size || 0) < 2.5e6).map(x => x.path).slice(0, 900)
   const pick = await runChain(env, 'Pick the source files most likely to contain the bug. Answer JSON only: {"files":["path",...]} with 1-3 paths from the list.', [{ role: 'user', content: 'PROBLEM: ' + ask + '\nRECENT ERRORS:\n' + errs.slice(0, 2500) + '\nFILES:\n' + tree.join('\n') }], { maxTokens: 200, tries: 10, budget: 14000 }).catch(() => null)
   let files = []; try { files = JSON.parse(String(pick.answer).match(/\{[\s\S]*\}/)[0]).files.filter(f => tree.includes(f)).slice(0, 3) } catch (e) {}
   if (!files.length) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 نتوانستم بفهمم کدام بخش کد مربوط است؛ دقیق‌تر بنویس (اسم دستور یا بخش).' })
-  const words = (ask + ' ' + errs).match(/[A-Za-z_][A-Za-z0-9_]{3,}/g) || []
-  await FS(env).put('fix:ctx:' + chat, JSON.stringify({ ask, errs: errs.slice(0, 3000), files, words: words.slice(0, 40) }), { expirationTtl: 3600 })
+  // the words to look for in big files: code names, and Persian words too (the apps' texts are Persian)
+  const words = (ask + ' ' + errs).match(/[A-Za-z_][A-Za-z0-9_]{3,}|[\u0600-\u06FF\u200c]{3,}/g) || []
+  await FS(env).put('fix:ctx:' + chat, JSON.stringify({ ask, errs: errs.slice(0, 3000), files, words: words.slice(0, 40), tk }), { expirationTtl: 3600 })
   if (hop) return hop({ stage: 2, chat })
   return fixPlan(env, chat)
 }
 export async function fixPlan(env, chat, hop) {
   const cx = JSON.parse(await FS(env).get('fix:ctx:' + chat) || 'null'); if (!cx) return
-  const { ask, errs, files, words } = cx
-  const srcs = {}; for (const f of files) { const j = await gh(env, '/contents/' + f + '?ref=main'); srcs[f] = { sha: j.sha, text: b64d(j.content) } }
-  const sys = `You fix a bug in a Cloudflare Pages Functions Telegram bot (JavaScript, ES modules). Make the SMALLEST safe change.
+  const { ask, errs, files, words } = cx; use(cx.tk || 'b')
+  const srcs = {}; for (const f of files) { const j = await gh(env, '/contents/' + f + '?ref=' + CUR.base); srcs[f] = { sha: j.sha, text: b64d(j.content) } }
+  const sys = `You fix a bug or make a small change the owner asked for in ${CUR.what}. Make the SMALLEST safe change.
 Answer JSON only: {"summary":"<2-3 short Persian lines: the cause and the fix, for a non-programmer>","edits":[{"file":"<path>","find":"<exact text that appears ONCE in that file>","replace":"<new text>"}]}
 Rules: at most 4 edits; "find" must be copied exactly from the file (a few whole lines); never remove safety checks, owner checks or filters; never add network calls to new hosts; no secrets in code. If you are not sure, return {"summary":"<why>","edits":[]}.`
   const user = 'PROBLEM: ' + ask + '\n\nRECENT ERRORS:\n' + errs.slice(0, 3000) + '\n\n' + files.map(f => `===== ${f} =====\n${excerpt(srcs[f].text, words)}`).join('\n\n')
@@ -55,30 +73,30 @@ Rules: at most 4 edits; "find" must be copied exactly from the file (a few whole
   const size = edits.reduce((a, e) => a + e.find.length + e.replace.length, 0)
   if (!edits.length || bad || size > 12000) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد.' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
   // branch + commit + pull request
-  const base = await gh(env, '/git/ref/heads/main'), br = 'botfix/' + Date.now().toString(36)
+  const base = await gh(env, '/git/ref/heads/' + CUR.base), br = 'botfix/' + Date.now().toString(36)
   await gh(env, '/git/refs', 'POST', { ref: 'refs/heads/' + br, sha: base.object.sha })
   for (const [f, text] of Object.entries(out)) await gh(env, '/contents/' + f, 'PUT', { message: 'bot fix: ' + ask.slice(0, 60), content: b64e(text), sha: srcs[f].sha, branch: br, committer: { name: 'odin', email: 'odin@users.noreply.github.com' } })
-  const pr = await gh(env, '/pulls', 'POST', { title: '🔧 ' + ask.slice(0, 80), head: br, base: 'main', body: 'پیشنهاد اصلاح ربات (از /fix صاحب ربات)\n\n' + String(plan.summary || '') + '\n\nفقط با تأیید صاحب ربات ادغام می‌شود.' })
+  const pr = await gh(env, '/pulls', 'POST', { title: '🔧 ' + ask.slice(0, 80), head: br, base: CUR.base, body: 'پیشنهاد اصلاح ربات (از /fix صاحب ربات)\n\n' + String(plan.summary || '') + '\n\nفقط با تأیید صاحب ربات ادغام می‌شود.' })
   const diff = edits.map(e => `📄 ${e.file.replace('cloudflare/', '')}\n− ${e.find.trim().split('\n').slice(0, 4).join('\n− ').slice(0, 300)}\n+ ${e.replace.trim().split('\n').slice(0, 4).join('\n+ ').slice(0, 300)}`).join('\n\n')
-  await FS(env).put('fix:pr:' + pr.number, JSON.stringify({ sha: pr.head.sha, br }), { expirationTtl: 7 * 86400 })
-  return call(env, 'sendMessage', { chat_id: chat, text: `🔧 پیشنهاد اصلاح #${pr.number}\n\n${String(plan.summary || '').slice(0, 700)}\n\n${diff.slice(0, 2200)}\n\nگیت‌هاب الان تستش می‌کند (۱–۲ دقیقه). بعد «ادغام» را بزن تا روی ربات برود؛ تا نزنی هیچ چیز عوض نمی‌شود.`, link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام و اجرا', callback_data: 'fx:m:' + pr.number }, { text: '✖️ بستن', callback_data: 'fx:c:' + pr.number }], [{ text: '👀 دیدن در گیت‌هاب', url: pr.html_url }]] } })
+  await FS(env).put('fix:pr:' + (cx.tk || 'b') + pr.number, JSON.stringify({ sha: pr.head.sha, br }), { expirationTtl: 7 * 86400 })
+  return call(env, 'sendMessage', { chat_id: chat, text: `🔧 پیشنهاد اصلاح #${pr.number}\n\n${String(plan.summary || '').slice(0, 700)}\n\n${diff.slice(0, 2200)}\n\nگیت‌هاب الان تستش می‌کند (۱–۲ دقیقه). بعد «ادغام» را بزن تا روی ${CUR.name} برود؛ تا نزنی هیچ چیز عوض نمی‌شود.${CUR.warn ? '\n' + CUR.warn : ''}`, link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام و اجرا', callback_data: 'fx:m:' + pr.number + ':' + (cx.tk || 'b') }, { text: '✖️ بستن', callback_data: 'fx:c:' + pr.number + ':' + (cx.tk || 'b') }], [{ text: '👀 دیدن در گیت‌هاب', url: pr.html_url }]] } })
 }
 export async function fixCb(env, c) {
   if (!/^fx:/.test(c.data || '')) return false
   const ans = (t, alert) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: t, show_alert: !!alert })
   if (String(c.from.id) !== String(env.TELEGRAM_ADMIN_ID || '')) { await ans('فقط صاحب ربات.', true); return true }
-  const [, a, n] = c.data.split(':')
+  const [, a, n, tk] = c.data.split(':'); use(tk || 'b')
   try {
     if (a === 's') { const t = await FS(env).get('heal:last'); await ans('🔧 شروع شد؛ نتیجه را همین‌جا می‌فرستم.'); if (t) await fixStart(env, c.message.chat.id, 'خودترمیمی این مشکل را دید و نتوانست درستش کند: ' + t, hopVia(env)); return true }
     if (a === 'c') { await gh(env, '/pulls/' + n, 'PATCH', { state: 'closed' }); await ans('بسته شد'); await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true }
     if (a === 'm') {
       const pr = await gh(env, '/pulls/' + n); if (pr.state !== 'open') { await ans('این پیشنهاد دیگر باز نیست', true); return true }
-      const runs = await gh(env, '/commits/' + pr.head.sha + '/check-runs'), l = (runs.check_runs || []).filter(x => /bot code check/i.test(x.name))
-      if (!l.length || l.some(x => x.status !== 'completed')) { await ans('⏳ تست گیت‌هاب هنوز تمام نشده؛ یک دقیقه‌ی دیگر دوباره بزن.', true); return true }
+      const runs = await gh(env, '/commits/' + pr.head.sha + '/check-runs'), l = (runs.check_runs || []).filter(x => CUR.check.test(x.name))
+      if ((!l.length && !CUR.noCheckOk) || l.some(x => x.status !== 'completed')) { await ans('⏳ تست گیت‌هاب هنوز تمام نشده؛ یک دقیقه‌ی دیگر دوباره بزن.', true); return true }
       if (l.some(x => x.conclusion !== 'success')) { await ans('❌ تست گیت‌هاب رد شد؛ این پیشنهاد ادغام نمی‌شود. «بستن» را بزن و دوباره /fix بنویس.', true); return true }
       await gh(env, '/pulls/' + n + '/merge', 'PUT', { merge_method: 'squash', commit_title: '🔧 ' + pr.title.replace(/^🔧\s*/, '') + ' (bot fix #' + n + ', approved by owner)' })
       await gh(env, '/git/refs/heads/' + pr.head.ref, 'DELETE').catch(() => {})
-      await ans('✅ ادغام شد؛ تا چند دقیقه روی ربات می‌رود.', true); await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true
+      await ans('✅ ادغام شد؛ تا چند دقیقه روی ' + CUR.name + ' می‌رود.', true); await call(env, 'editMessageReplyMarkup', { chat_id: c.message.chat.id, message_id: c.message.message_id, reply_markup: { inline_keyboard: [] } }); return true
     }
   } catch (e) { await ans('خطا: ' + String(e.message || e).slice(0, 150), true) }
   return true
@@ -98,8 +116,8 @@ async function noticed(env) {
   try { if (d && d.prepare) { const rows = (await d.prepare("SELECT q FROM ears WHERE app = 'bot' AND kind = 'bug' AND t > ?1 ORDER BY t DESC LIMIT 2").bind(Date.now() - 864e5).all()).results || []; for (const r of rows) out.push('کاربران در گروه‌ها: ' + r.q.slice(0, 160)) } } catch (e) {}
   return out.slice(0, 6)
 }
-async function openFixes(env) { return (await gh(env, '/pulls?state=open&per_page=20')).filter(p => /^botfix\/|^botrevert\//.test(p.head.ref)) }
-async function testState(env, sha) { try { const l = ((await gh(env, '/commits/' + sha + '/check-runs')).check_runs || []).filter(x => /bot code check/i.test(x.name)); if (!l.length || l.some(x => x.status !== 'completed')) return '⏳ در حال تست'; return l.some(x => x.conclusion !== 'success') ? '❌ تست رد شد' : '✅ تست قبول' } catch (e) { return '—' } }
+async function openFixes(env) { const out = []; for (const k of Object.keys(TARGETS)) { use(k); try { for (const p of (await gh(env, '/pulls?state=open&per_page=20')).filter(p => /^botfix\/|^botrevert\//.test(p.head.ref))) out.push(Object.assign(p, { _t: k })) } catch (e) {} } use('b'); return out }
+async function testState(env, sha) { try { const l = ((await gh(env, '/commits/' + sha + '/check-runs')).check_runs || []).filter(x => CUR.check.test(x.name)); if (!l.length || l.some(x => x.status !== 'completed')) return '⏳ در حال تست'; return l.some(x => x.conclusion !== 'success') ? '❌ تست رد شد' : '✅ تست قبول' } catch (e) { return '—' } }
 export async function fixMenu(env, chat) {
   if (!env.GH_FIX_TOKEN) return fixStart(env, chat, '')
   const fs = FS(env), list = await noticed(env), kb = []
@@ -114,15 +132,17 @@ export function isFixReply(m) { return !!(m && m.reply_to_message && m.reply_to_
 async function listOpen(env, chat) {
   const open = await openFixes(env)
   if (!open.length) return call(env, 'sendMessage', { chat_id: chat, text: '📋 پیشنهاد بازی نیست.' })
-  for (const p of open.slice(0, 6)) await call(env, 'sendMessage', { chat_id: chat, text: `#${p.number} ${p.title}\n${await testState(env, p.head.sha)} · ${new Date(p.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام', callback_data: 'fx:m:' + p.number }, { text: '✖️ بستن', callback_data: 'fx:c:' + p.number }, { text: '🔗 دیدن', url: p.html_url }]] } })
+  for (const p of open.slice(0, 6)) { use(p._t); await call(env, 'sendMessage', { chat_id: chat, text: `${TARGETS[p._t].name} · #${p.number} ${p.title}\n${await testState(env, p.head.sha)} · ${new Date(p.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, reply_markup: { inline_keyboard: [[{ text: '✅ ادغام', callback_data: 'fx:m:' + p.number + ':' + p._t }, { text: '✖️ بستن', callback_data: 'fx:c:' + p.number + ':' + p._t }, { text: '🔗 دیدن', url: p.html_url }]] } }) }
 }
 async function history(env, chat) {
+  use('b')
   const l = (await gh(env, '/pulls?state=closed&per_page=30&sort=updated&direction=desc')).filter(p => p.merged_at && /^botfix\/|^botrevert\//.test(p.head.ref)).slice(0, 6)
   if (!l.length) return call(env, 'sendMessage', { chat_id: chat, text: '📜 هنوز اصلاحی ادغام نشده.' })
   return call(env, 'sendMessage', { chat_id: chat, text: '📜 <b>آخرین اصلاح‌های ادغام‌شده</b>\n' + l.map(p => `#${p.number} ${p.title.replace(/[<>&]/g, '')} — ${p.merged_at.slice(0, 10)}`).join('\n'), parse_mode: 'HTML', reply_markup: { inline_keyboard: l.filter(p => /^botfix\//.test(p.head.ref)).slice(0, 5).map(p => [{ text: `↩️ برگرداندن #${p.number}`, callback_data: 'fx:r:' + p.number }]) } })
 }
 // undo a merged fix: the files it touched go back to how they were just before it, as a new tested proposal
 async function revert(env, chat, n) {
+  use('b')
   const pr = await gh(env, '/pulls/' + n); if (!pr.merged_at || !pr.merge_commit_sha) return call(env, 'sendMessage', { chat_id: chat, text: 'این پیشنهاد ادغام نشده بود.' })
   const cm = await gh(env, '/commits/' + pr.merge_commit_sha), parent = cm.parents[0].sha, files = (cm.files || []).map(f => f.filename).filter(f => /^cloudflare\//.test(f)).slice(0, 6)
   if (!files.length) return call(env, 'sendMessage', { chat_id: chat, text: 'فایلی برای برگرداندن پیدا نشد.' })
