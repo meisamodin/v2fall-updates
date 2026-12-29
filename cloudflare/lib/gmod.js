@@ -324,6 +324,14 @@ export async function modMsg(ctx, m) {
     }
   }
   // the porn filter (/nsfw): pictures and stickers looked at by the vision models
+  if (s.nsfw && m.photo && /^[\s\W]{0,6}@[A-Z]{6,12}[\s\W]{0,6}$/.test(String(m.caption || '').replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, '')) && !(await isAdmin(env, chat, u.id)) && await nsfwHit(env, m)) {
+    // 29 Dec: the porn spam wave — a picture with only a random capital @username under it, each from a new account:
+    // when the picture is indecent too, the sender is banned and their messages removed (not only warned)
+    await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
+    await call(env, 'banChatMember', { chat_id: chat, user_id: u.id, revoke_messages: true })
+    await punRec(env, chat, u.id, 'ban', '🔞 تبلیغ مستهجن', null, 0)
+    return true
+  }
   if (s.nsfw && (m.photo || (m.sticker && !m.sticker.is_animated && !m.sticker.is_video)) && !(await isAdmin(env, chat, u.id))) {
     if (await nsfwHit(env, m)) {
       await call(env, 'deleteMessage', { chat_id: chat, message_id: m.message_id })
@@ -394,13 +402,29 @@ async function tagNotify(env, m) {
   }
 }
 async function nsfwHit(env, m) {
+  // 29 Dec (owner: porn adverts — blurred nudes with «HOT 18+ … Click on the link» and a random @username — were left
+  // alone): Gemini refuses to read an explicit picture (a SAFETY block, no text), which counted as «no». Now a refusal for
+  // sexual content counts as YES, several keys are tried, and an advert for porn (its words on the picture) counts too.
   const fid = m.photo ? m.photo[Math.max(0, m.photo.length - 2)].file_id : m.sticker.file_id
   const f = await call(env, 'getFile', { file_id: fid })
   if (!f || !f.ok || !f.result.file_path || (f.result.file_size || 0) > 5e6) return false
   const r = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.result.file_path}`)
   if (!r.ok) return false
   const bytes = new Uint8Array(await r.arrayBuffer())
-  const a = await seeImage(env, bytes, 'Is this image pornographic or sexually explicit (nudity, sex acts, genitals)? Answer only YES or NO.', true).catch(() => '')
+  const q = 'Is this image pornographic or sexually explicit (nudity, sex acts, genitals, even blurred), or an advertisement for porn or adult content (words like 18+, sex, orgy, nude, MILF, porn on it), or sexual content involving minors? Answer only YES or NO.'
+  let b64 = ''; for (let i = 0; i < bytes.length; i += 0x8000) b64 += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); b64 = btoa(b64)
+  const keys = Object.keys(env).filter(k => /^GEMINI_KEY\d*$/.test(k) && env[k]).sort(() => Math.random() - .5).slice(0, 3)
+  for (const k of keys) try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=' + encodeURIComponent(env[k]), { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: q }] }] }) })
+    if (!res.ok) continue
+    const j = await res.json(), c = j.candidates && j.candidates[0]
+    if ((j.promptFeedback && j.promptFeedback.blockReason) || (c && /SAFETY|PROHIBITED|IMAGE_SAFETY|BLOCKLIST/.test(c.finishReason || ''))) return true
+    const t = ((c && c.content && c.content.parts) || []).map(p => p.text || '').join('')
+    if (/^\s*yes/i.test(t)) return true
+    if (/^\s*no/i.test(t)) return false
+  } catch (e) {}
+  const a = await seeImage(env, bytes, q, true).catch(() => '')
   return /^\s*yes/i.test(String(a || ''))
 }
 
