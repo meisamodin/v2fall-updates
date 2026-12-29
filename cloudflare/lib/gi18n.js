@@ -27,7 +27,7 @@ const EN = {
   'نتیجه‌ی زنده در یک پیام': 'Live score in one message', 'کارت پایان بازی': 'Full-time card', 'پیش‌بینی روز': 'Prediction game',
   'کارت قبل از بازی': 'Pre-match card', 'NBA و ورزش‌های دیگر': 'NBA & other sports',
   'هشدار و گزارش هوا و خبر زلزله‌ی نزدیک.': 'Weather warnings and reports, and nearby earthquakes.', 'خبر زلزله': 'Earthquake news',
-  'گزارش صبح هوا': 'Morning weather report', 'هشدار خودکار هوا': 'Automatic weather warnings', 'گزارش هوای اعضا روی نقشه': 'Members\' weather reports on the map'
+  'گزارش صبح هوا': 'Morning weather report', 'هشدار خودکار هوا': 'Automatic weather warnings', 'حالت کل‌کل': 'Banter mode', 'گزارش هوای اعضا': 'Members\' weather reports', 'نتیجه در یک پیام': 'Live score in one message', 'خلاصه‌ی هفته': 'Weekly summary', 'خلاصه‌ی روز': 'Daily summary', 'عکس پروفایل': 'Profile photo required', 'حذف پیام ورود': 'Clean join/leave', 'ورزش‌های دیگر': 'Other sports', 'هشدار هوا': 'Weather warnings', 'گزارش هوای اعضا روی نقشه': 'Members\' weather reports on the map'
 }
 const KEYS = Object.keys(EN).sort((a, b) => b.length - a.length)
 export function enText(t) {

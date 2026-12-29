@@ -452,10 +452,10 @@ function panelFa(s, pre = 'gh:', page = 'home') {
   // every switch once: [key, on?, label]; the pages pick from here
   const T = { cap: [s.cap.on, '🧩 کپچا'], newbie: [s.guard.newbie, '🤖 ضد ربات تبلیغ'], raid: [s.guard.raid, '🚨 ضد هجوم'], cas: [s.guard.cas, '🧾 ضد اسپمر (CAS)'],
     scam: [s.scam, '🎣 ضد کلاهبرداری'], flood: [s.flood.on, '🌊 ضد فلود'], bad: [s.bad.on, '🤬 فیلتر فحش'], nsfw: [s.nsfw, '🔞 فیلتر مستهجن'],
-    chku: [ck.user, '🪪 یوزرنیم اجباری'], chkp: [ck.photo, '🖼 عکس پروفایل اجباری'],
-    wel: [s.welcome.on, '👋 خوش‌آمد'], night: [s.night.on, '🌙 حالت شب'], clean: [s.clean, '🧹 پاک کردن ورود/خروج'], unpinch: [s.unpinch, '📢 پین کانال'], wrap: [s.wrap, '🗓 خلاصه‌ی هفته (جمعه ۲۱)'],
-    daypic: [s.daypic, '🖼 خلاصه‌ی روز گروه (۲۲)'], banter: [s.banter, '😜 حالت کل‌کل (خودمونی و شوخی)'], endcard: [s.endcard, '🏁 کارت پایان بازی'], foot: [s.foot, '⚽ فوتبال زنده'], livecard: [s.livecard, '📺 نتیجه‌ی زنده در یک پیام'], poll: [s.poll, '🎯 پیش‌بینی روز'], precard: [s.precard, '🔮 کارت قبل از بازی'], sports: [s.sports, '🏀 NBA و ورزش‌های دیگر'],
-    quake: [s.quake, '🌍 خبر زلزله'], morning: [s.morning, '🌅 گزارش صبح هوا'], wxalert: [s.wxalert, '⚠️ هشدار خودکار هوا'], crowd: [s.crowd, '👥 گزارش هوای اعضا روی نقشه'] }
+    chku: [ck.user, '🪪 یوزرنیم اجباری'], chkp: [ck.photo, '🖼 عکس پروفایل'],
+    wel: [s.welcome.on, '👋 خوش‌آمد'], night: [s.night.on, '🌙 حالت شب'], clean: [s.clean, '🧹 حذف پیام ورود'], unpinch: [s.unpinch, '📢 پین کانال'], wrap: [s.wrap, '🗓 خلاصه‌ی هفته'],
+    daypic: [s.daypic, '🖼 خلاصه‌ی روز'], banter: [s.banter, '😜 حالت کل‌کل'], endcard: [s.endcard, '🏁 کارت پایان بازی'], foot: [s.foot, '⚽ فوتبال زنده'], livecard: [s.livecard, '📺 نتیجه در یک پیام'], poll: [s.poll, '🎯 پیش‌بینی روز'], precard: [s.precard, '🔮 کارت قبل از بازی'], sports: [s.sports, '🏀 ورزش‌های دیگر'],
+    quake: [s.quake, '🌍 خبر زلزله'], morning: [s.morning, '🌅 گزارش صبح هوا'], wxalert: [s.wxalert, '⚠️ هشدار هوا'], crowd: [s.crowd, '👥 گزارش هوای اعضا'] }
   const btn = k => B(on(T[k][0]) + ' ' + T[k][1], pre + 't:' + k)
   const two = ks => { const r = []; for (let i = 0; i < ks.length; i += 2) r.push(ks.slice(i, i + 2).map(btn)); return r }
   const nav = [B('🔙 برگشت', pre + 'pg:home'), B('✖️ بستن', pre + 'close', 'danger')]
