@@ -154,7 +154,7 @@ ${bar(530, 'برد ' + P.hn, P.m.ph, '#22c55e')}${bar(620, 'مساوی', P.m.pd,
 const say = (x, hn, an) => x[0] === x[1] ? `مساوی ${fa(x[0])}–${fa(x[1])}` : `${fa(Math.max(x[0], x[1]))}–${fa(Math.min(x[0], x[1]))} به سود ${x[0] > x[1] ? hn : an}`
 const FAR = { w: 'ب', d: 'م', l: 'ش' }
 const fLine = f => (f && f.length ? f.slice(-5).map(r => FAR[r]).join(' ') : '—')
-export async function predAnswer(env, chat, reply, w, cap, built) {
+export async function predAnswer(env, chat, reply, w, cap, built, tail = '') {
   const send = cap || (text => fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: reply, allow_sending_without_reply: true, link_preview_options: { is_disabled: true } }) }).catch(() => null))
   const qa = w[1], qb = w[2] || ''
   const P = built || await build(qa, qb).catch(e => ({ err: String(e && e.message || e) }))
@@ -179,8 +179,8 @@ export async function predAnswer(env, chat, reply, w, cap, built) {
     + `⚽ گل‌های مورد انتظار ${fa1(P.m.lh)} – ${fa1(P.m.la)} · بیش از ۲٫۵ گل ${pc(P.m.o25)} · گلزنی هر دو تیم ${pc(P.m.btts)}\n`
     + `📈 فرم ۵ بازی آخر (ب برد، م مساوی، ش شکست): ${esc(P.hn)} ${fLine(P.hf)} | ${esc(P.an)} ${fLine(P.af)}`
     + (P.lu ? `\n📋 ترکیب‌ها اعلام شده: ${esc(P.lu)}` : '')
-    + (note ? `\n\n🧠 ${esc(note)}` : '') + `\n\n<i>${PRED_WARN}</i>`
-  if (!cap && chat) { const ok = await sendTablePhoto(env, chat, text.length <= 1024 ? text : `🔮 <b>پیش‌بینی آماری: ${esc(P.hn)} – ${esc(P.an)}</b>\n\n<i>${PRED_WARN}</i>`, predSvg(P), reply).catch(() => false); if (ok) { if (text.length > 1024) await send(text); return { ok: true } } }
+    + (note ? `\n\n🧠 ${esc(note)}` : '') + `\n\n<i>${PRED_WARN}</i>` + tail
+  if (!cap && chat) { const ok = await sendTablePhoto(env, chat, text.length <= 1024 ? text : `🔮 <b>پیش‌بینی آماری: ${esc(P.hn)} – ${esc(P.an)}</b>\n\n<i>${PRED_WARN}</i>` + tail, predSvg(P), reply).catch(() => false); if (ok) { if (text.length > 1024) await send(text); return { ok: true } } }
   return send(text)
 }
 
