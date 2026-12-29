@@ -1,12 +1,15 @@
 # bot-host «probe»: what a web page sends to the server, summarised (status, size, classes, tables, data URLs, text)
 import sys, re, urllib.request, collections, html
-for u in sys.argv[1:]:
+GREP = [a[5:] for a in sys.argv[1:] if a.startswith('grep:')]  # «grep:<regex>»: print every match with 300 chars around it
+for u in [a for a in sys.argv[1:] if not a.startswith('grep:')]:
     print('===', u)
     try:
         r = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', 'Accept-Language': 'fa,en'}), timeout=25)
         b = r.read().decode('utf-8', 'replace'); print('HTTP', r.status, r.headers.get('content-type'), len(b))
     except Exception as e:
         print('ERR', e); continue
+    for g in GREP:
+        for m in list(re.finditer(g, b))[:40]: print('GREP', g, '::', re.sub(r'\s+', ' ', b[max(0, m.start() - 300):m.end() + 300]))
     try:  # a list of models (or anything with ids): every id, so the bot's model names can be checked
         import json as _j; _d = _j.loads(b); _l = _d.get('data') if isinstance(_d, dict) else _d
         if isinstance(_l, list) and _l and isinstance(_l[0], dict) and 'id' in _l[0]: print('IDS:', ' '.join(str(x.get('id')) for x in _l[:200]))
