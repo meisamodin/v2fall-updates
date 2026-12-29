@@ -429,10 +429,26 @@ export async function goalsCron(env) {
     if (cardTo.length && (m.state === 'in' || (m.done && old && !old.done))) {
       const txt = cardText(m, all, S, lgN, mn), h = txt.length + ':' + [...txt].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 0)
       for (const c of cardTo) {
-        const ck = 'goals:card:' + m.id + ':' + c, cur = JSON.parse(await fs.get(ck) || 'null'); if (cur && cur.h === h) continue
-        if (cur && cur.mid) { const r = await callP(env, call, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }); if (r && (r.ok || /not modified/i.test(r.description || ''))) { await fs.put(ck, JSON.stringify({ mid: cur.mid, h }), { expirationTtl: 2 * 86400 }); continue } }
-        const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
-        if (r && r.ok) await fs.put(ck, JSON.stringify({ mid: r.result.message_id, h }), { expirationTtl: 2 * 86400 })
+        // 29 Dec (owner: «پیام رو پین کنه که گم نشه، یا هر ۱۰ دقیقه یه پیام جدید»): the card is pinned silently (unpinned at
+        // the final whistle); where the bot may not pin, it is sent again at the bottom every 10 minutes and the old one deleted
+        const ck = 'goals:card:' + m.id + ':' + c, cur = JSON.parse(await fs.get(ck) || 'null')
+        const keep = x => fs.put(ck, JSON.stringify(x), { expirationTtl: 2 * 86400 })
+        const old10 = cur && cur.mid && !cur.pin && !m.done && Date.now() - (cur.at || 0) > 10 * 6e4
+        if (cur && cur.h === h && !old10) continue
+        if (cur && cur.mid && !old10) {
+          const r = await callP(env, call, 'editMessageText', { chat_id: c, message_id: cur.mid, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+          if (r && (r.ok || /not modified/i.test(r.description || ''))) {
+            if (m.done && cur.pin) await call(env, 'unpinChatMessage', { chat_id: c, message_id: cur.mid })
+            await keep(Object.assign({}, cur, { h, pin: m.done ? 0 : cur.pin })); continue
+          }
+        }
+        if (old10) await call(env, 'deleteMessage', { chat_id: c, message_id: cur.mid })
+        const r = await callP(env, call, 'sendMessage', { chat_id: c, text: txt, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, disable_notification: !!old10 })
+        if (r && r.ok) {
+          let pin = 0
+          if (!m.done && !(cur && cur.nopin)) { const p = await call(env, 'pinChatMessage', { chat_id: c, message_id: r.result.message_id, disable_notification: true }); pin = p && p.ok ? 1 : 0 }
+          await keep({ mid: r.result.message_id, h, pin, at: Date.now(), nopin: pin ? 0 : 1 })
+        }
       }
     }
     // 28 Dec: groups with «🏁 کارت پایان بازی» get the final whistle as a picture (score, scorers, red cards) — no clips
