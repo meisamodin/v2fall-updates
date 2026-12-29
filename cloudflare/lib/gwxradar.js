@@ -33,7 +33,7 @@ export async function sendWxRadar(env, chat, reply, want = 48) {
   let sc = ''; try { const S = await fetch('https://raw.githubusercontent.com/meisamodin/arvan-weather/v2fall-verify/summary.json?t=' + Math.floor(Date.now() / 36e5), { signal: AbortSignal.timeout(6000) }).then(r => r.ok ? r.json() : null); const m = S && S.models && S.models.mix; if (m && m.wet_obs >= 10 && m.pod != null) sc = `\n🎯 درستی ${FA(S.days)} روز گذشته (با گزارش فرودگاه‌ها): ${FA(Math.round(m.pod * 100))}٪ بارش‌های واقعی را از قبل نشان داد` + (m.far != null ? `، ${FA(Math.round((1 - m.far) * 100))}٪ بارش‌هایش واقعاً آمد` : '') } catch (e) {}
   const cap = `🌧️ <b>رادار پیش‌بینی V2Fall</b> · ${FA(hrs)} ساعت آینده${want < hrs ? ` (برای ${FA(want)} ساعتی که خواستی، از اول ویدیو)` : ''}\n` +
     `بارش هر قاب = میانگین ۳ ساعت قبل از ساعتی که بالای تصویر نوشته (به وقت تهران) · ❄️ برف جایی که هوا زیر صفر است · ⚡ فقط جایی که احتمال رعد و برق واقعاً بالاست\n` +
-    `<i>از اجرای ${when} مدل‌های ECMWF و GFS</i>${sc}\n📲 نسخه‌ی کامل و زنده در اپ اروان ودر`
+    `<i>از اجرای ${when} مدل‌های ECMWF، GFS، GEM و ICON</i>${sc}\n📲 نسخه‌ی کامل و زنده در اپ اروان ودر`
   const base = { chat_id: String(chat), caption: cap, parse_mode: 'HTML', disable_notification: true }
   if (reply) base.reply_parameters = { message_id: reply, allow_sending_without_reply: true }
   // the same video is uploaded once per model run, then sent by its Telegram id
