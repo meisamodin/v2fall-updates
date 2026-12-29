@@ -665,6 +665,13 @@ export async function ghCb(ctx, c) {
   if (d.startsWith('gq:')) { const x = d.split(':'); chat = +x[1]; pre = `gq:${chat}:`; d = 'gh:' + x.slice(2).join(':') } // a group managed from private (/mygroups)
   const p = d.split(':')
   const ans = (text, alert) => call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: text || '', show_alert: !!alert })
+  // 29 Dec (owner: «بات هیچ کاری نمی‌کنه» to porn spam with every filter on): a bot that is not an admin with the right to
+  // delete and ban gets no pictures from the group at all (Telegram's privacy) — say so when the security page is used
+  if (p[1] === 't' || (p[1] === 'p' && p[2] === 'sec')) try {
+    const me = String(env.TELEGRAM_BOT_TOKEN || '').split(':')[0], cm = me && await call(env, 'getChatMember', { chat_id: chat, user_id: +me })
+    const r = cm && cm.ok && cm.result
+    if (r && (r.status !== 'administrator' || !r.can_delete_messages || !r.can_restrict_members)) await call(env, 'sendMessage', { chat_id: here, text: r.status !== 'administrator' ? '⚠️ ربات در این گروه ادمین نیست، پس عکس‌ها و پیام‌های اعضا را اصلاً نمی‌بیند و هیچ فیلتری کار نمی‌کند. ربات را ادمین کن با اجازه‌ی «حذف پیام» و «بن کردن کاربر».' : `⚠️ ربات ادمین است ولی اجازه‌ی ${[!r.can_delete_messages && '«حذف پیام»', !r.can_restrict_members && '«بن کردن کاربر»'].filter(Boolean).join(' و ')} ندارد؛ بدون آن فیلترها کار نمی‌کنند.` })
+  } catch (e) {}
   if (p[1] === 'cp') { // the captcha
     if (+p[2] !== uid) { await ans('این سؤال مال عضو تازه است 🙂', true); return true }
     if (p[3] !== '1') { await ans('❌ نه! دوباره فکر کن.', true); return true }
