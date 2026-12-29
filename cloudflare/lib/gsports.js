@@ -31,7 +31,8 @@ export async function nbaText() {
       return `${/East/i.test(cf.name) ? 'شرق' : 'غرب'}: ` + en.map((e, i) => `${fa(i + 1)}. ${esc(nb(e.n))} (${fa(e.w)}-${fa(e.l)})`).join('، ') }).join('\n') } catch (e) {}
   return `🏀 <b>نتایج NBA دیشب</b>\n\n${rows.join('\n')}${st ? '\n\n🏆 <b>صدر کنفرانس‌ها</b>\n' + st : ''}`
 }
-const OTHER = /یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|هنرهای رزمی ترکیبی|مسابقات رزمی|کشتی|والیبال|فوتسال|بسکتبال|تکواندو|وزنه[‌ ]?برداری|جودو|کاراته|تنیس|هندبال|ووشو|بوکس|دوومیدانی|شنا|تیراندازی|دوچرخه|اسکی|المپیک|بازی‌های آسیایی|قهرمانی جهان|لیگ ملت‌ها/
+// 29 Dec (owner: «کشتی، RAF، وزنه‌برداری، همه چیز»): every sport but football
+const OTHER = /\bRAF\b|آر ?ای ?اف|ریل امریکن فری ?استایل|فری ?استایل|کشتی کج|WWE|فرنگی|یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|هنرهای رزمی ترکیبی|مسابقات رزمی|کشتی|والیبال|فوتسال|بسکتبال|تکواندو|وزنه[‌ ]?برداری|جودو|کاراته|تنیس|هندبال|ووشو|بوکس|دوومیدانی|شنا|تیراندازی|دوچرخه|اسکی|المپیک|بازی‌های آسیایی|قهرمانی جهان|لیگ ملت‌ها|فوتبال ساحلی|کبدی|اسکواش|بدمینتون|تنیس روی میز|پینگ ?پنگ|ژیمناستیک|قایقرانی|روئینگ|کانو|سوارکاری|شطرنج|فرمول ?(?:یک|۱|1)|\bF1\b|موتو ?جی ?پی|رالی|NFL|بیسبال|هاکی|گلف|اسنوکر|بیلیارد|دارت|سنگنوردی|کوهنوردی|پرورش اندام|بدنسازی|پاورلیفتینگ|کراس ?فیت|اسکیت|پاراالمپیک|جانبازان|ورزش‌های الکترونیک|eSports?/i
 // without the AI: one clean line per news item — its first real sentence, no «tap the names…» or «follow…» lines
 const CTA = /لمس|کلیک|ببینید|ببین|دنبال کن|عضو شو|عضو شوید|لینک|اینجا|👇|🔗|⬇️|join|کانال|صفحه‌ی ما|بیشتر بخوانید/i
 function tidy(news) {
@@ -42,8 +43,8 @@ function tidy(news) {
     let t = ls[0]; const cut = t.search(/[.!؟?](\s|$)/); if (cut > 40) t = t.slice(0, cut + 1)
     if (t.length > 170) t = t.slice(0, t.lastIndexOf(' ', 165)) + '…'
     const k = t.slice(0, 30); if (seen.has(k)) continue; seen.add(k)
-    const e = /والیبال/.test(t) ? '🏐' : /کشتی/.test(t) ? '🤼' : /فوتسال/.test(t) ? '⚽' : /بسکتبال/.test(t) ? '🏀' : /بوکس|یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|رزمی ترکیبی/i.test(t) ? '🥊' : /تکواندو|کاراته|جودو|ووشو/.test(t) ? '🥋' : /وزنه/.test(t) ? '🏋️' : /تنیس/.test(t) ? '🎾' : '🏅'
-    out.push(e + ' ' + t); if (out.length >= 6) break
+    const e = /والیبال/.test(t) ? '🏐' : /کشتی/.test(t) ? '🤼' : /فوتسال/.test(t) ? '⚽' : /بسکتبال/.test(t) ? '🏀' : /بوکس|یو ?اف ?سی|UFC|MMA|ام ?ام ?ای|رزمی ترکیبی/i.test(t) ? '🥊' : /\bRAF\b|آر ?ای ?اف|فری ?استایل|فرنگی/i.test(t) ? '🤼' : /شطرنج/.test(t) ? '♟️' : /فرمول|F1|موتو|رالی/i.test(t) ? '🏎' : /تنیس روی میز|پینگ/.test(t) ? '🏓' : /بدمینتون/.test(t) ? '🏸' : /تکواندو|کاراته|جودو|ووشو/.test(t) ? '🥋' : /وزنه/.test(t) ? '🏋️' : /تنیس/.test(t) ? '🎾' : '🏅'
+    out.push(e + ' ' + t); if (out.length >= 8) break
   }
   return out.join('\n')
 }
@@ -69,11 +70,11 @@ export async function ufcText() {
 }
 export async function otherText(env, fs) {
   const seen = JSON.parse(await fs.get('sp:seen') || '[]'), news = []
-  for (const ch of ['varzesh3']) { const L = await readChannel(ch).catch(() => []); for (const p of L.slice(-40)) { const t = String(p.text || ''); if (!OTHER.test(t) || seen.includes(ch + p.id)) continue; seen.push(ch + p.id); news.push(t.replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 600)) } }
+  for (const ch of ['varzesh3', 'rss:isna', 'rss:irna', 'rss:mehr', 'rss:khabaronline']) { const L = await readChannel(ch).catch(() => []); for (const p of L.slice(-40)) { const t = String(p.text || ''); if (!OTHER.test(t) || (ch.startsWith('rss:') && /فوتبال(?! ساحلی)|لیگ برتر|استقلال|پرسپولیس/.test(t)) || seen.includes(ch + p.id)) continue; seen.push(ch + p.id); news.push(t.replace(/@\w+|https?:\/\/\S+|t\.me\/\S+|#\S+/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 600)) } }
   await fs.put('sp:seen', JSON.stringify(seen.slice(-300)))
   if (!news.length) return ''
   let body = ''
-  try { const r = await runChain(env, 'You edit a Persian sports channel. Turn these news items about Iranian and world sports other than football (wrestling, volleyball, futsal, basketball, taekwondo, boxing, UFC/MMA…) into 4-8 short Persian bullet lines, each starting with a fitting emoji, the most important first, keeping every name, score and result exactly and fixing spelling. Never name a news agency, website, channel or @id. No opinion. Only the lines.', [{ role: 'user', content: news.slice(0, 14).join('\n---\n') }], { budget: 40000 })
+  try { const r = await runChain(env, 'You edit a Persian sports channel. Turn these news items about Iranian and world sports other than football (wrestling incl. RAF, weightlifting, volleyball, futsal, basketball, taekwondo, boxing, UFC/MMA, chess, F1 and every other sport but football) into 4-8 short Persian bullet lines, each starting with a fitting emoji, the most important first, keeping every name, score and result exactly and fixing spelling. Never name a news agency, website, channel or @id. No opinion. Only the lines.', [{ role: 'user', content: news.slice(0, 14).join('\n---\n') }], { budget: 40000 })
     body = String(r && r.answer || '').trim() } catch (e) {}
   if (!body) body = tidy(news)
   body = esc(body.replace(/\*\*/g, '')).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])
