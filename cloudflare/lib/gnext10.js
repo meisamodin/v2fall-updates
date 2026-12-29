@@ -130,6 +130,12 @@ export async function wxCityCron(env) {
       await fs.put(key, '1', { expirationTtl: 6 * 3600 })
       await call(env, 'sendMessage', { chat_id: c, text: text + '\n<i>پیش‌بینی چند ساعت آینده، نه قطعی</i>', parse_mode: 'HTML' })
     }
+    // 29 Dec (owner): with rain, snow or a storm on the way, the 12 h radar video follows the note (once per 6 h per group)
+    if (A.some(([k]) => k === 'storm' || k === 'snow' || k === 'rain')) for (const c of C.chats) {
+      const vk = 'n10:wxv:' + c; if (await fs.get(vk)) continue
+      await fs.put(vk, '1', { expirationTtl: 6 * 3600 })
+      try { const { sendWxRadar } = await import('./gwxradar.js'); await sendWxRadar(env, c, 0, 12) } catch (e) {}
+    }
   }
 }
 

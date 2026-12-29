@@ -321,7 +321,8 @@ export async function groupAnswer(env, { chat, user, who, text, replyText, media
   let wxFull = false
   { const m = /^🌤️ آب‌وهوای ([^\n]+)/.exec(String(replyText || '')); if (m && /کامل|بیشتر|جزئیات|مفصل|full|detail|more/i.test(q)) { q = 'آب و هوای ' + m[1].trim() + ' — گزارش کامل و مفصل'; wxFull = true; replyText = '' } }
   if (/کامل|مفصل|جزئیات|full report|detail/i.test(q)) wxFull = true
-  const qn = await aliasApply(env, chat, q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' '))
+  let qn = await aliasApply(env, chat, q.replace(NAME, ' ').replace(/@v2fallbot/gi, ' '))
+  qn = await myCityWx(env, chat, user, qn) // «هوای من»: a weather ask with no place uses the member's /city
   const about = (isAboutV2(qn + ' ' + seen) && !(deep && !/v2fall|vfall|وی ?(تو|۲|2) ?فال/i.test(q))) || (!!replyText && isAboutV2(qn)) || !!log || (!!seller && isAboutV2(qn + ' panel'))
   const tech = TECH.test(q + ' ' + seen.slice(0, 400)) && !log
   const opQ = opIn(q) || (STUCK.test(q) ? person.op : 0)
@@ -1156,6 +1157,17 @@ export async function marketFor(q) {
 export const WXCH = new Map() // question → a forecast chart picture (sent with the answer)
 const nrm = t => String(t || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u064b-\u065f]/g, '').replace(/آ/g, 'ا')
 let IRC = null
+// 29 Dec (owner): «هوای من» — a weather question naming no place («هوا چطوره؟», «هوای من», «فردا بارون میاد؟») uses the city the
+// member set with /city in this group (gcomm.js ucity), instead of Tehran
+export async function myCityWx(env, chat, user, q) {
+  try {
+    const t = String(q || '')
+    if (!/هوا|باران|بارون|برف|دما|سرده|گرمه|weather/i.test(t) || irCity(t) || /هوای (?!من|ما|اینجا|این ?جا|شهرم|شهر من)[^\s؟?]{2,}/.test(t)) return t
+    const uid = user && (user.id || user); if (!uid || !env.STATS || !env.STATS.prepare) return t
+    const r = await env.STATS.prepare('SELECT city FROM ucity WHERE chat = ? AND uid = ?').bind(+chat, +uid).first().catch(() => null)
+    return r && r.city ? t.replace(/هوای (?:من|ما|اینجا|این ?جا|شهرم|شهر من)/, '').trim() + ' هوای ' + r.city : t
+  } catch (e) { return q }
+}
 export function irCity(q) {
   if (!IRC) IRC = IR_CITIES.split(';').map(r => { const [name, en, prov, lat, lon] = r.split('|'); return { name, en, prov, lat: +lat, lon: +lon, k: nrm(name).replace(/\s+/g, '') } })
   const tok = nrm(q).replace(/[؟?!.,،:«»()"]/g, ' ').split(/\s+/).filter(Boolean)

@@ -85,6 +85,14 @@ export function daySvg(d) {
   return o + foot(H)
 }
 
+// 29 Dec: the group's week (Friday 21:00, gwrap.js) — the day card's look with the week's numbers and best predictor
+export function weekSvg(d) {
+  const b = d.best ? cut(String(d.best.n), 12) : '—'
+  return daySvg({ title: d.title, n: d.n, p: d.p, hour: null, top: d.top, topics: d.topics })
+    .replace('>روز گروه<', '>هفته‌ی گروه<').replace('>حرف‌های امروز<', '>حرف‌های این هفته<')
+    .replace(/>—<\/text>(<text[^>]*>)شلوغ‌ترین ساعت</, `>${esc(b)}</text>$1🏆 بهترین پیش‌بینی<`)
+}
+
 // ---- the group's day at 22:00 Tehran ----
 export async function dayPicCron(env) {
   const t = new Date(Date.now() + 3.5 * 36e5); if (t.getUTCHours() !== 22 || t.getUTCMinutes() > 20) return
