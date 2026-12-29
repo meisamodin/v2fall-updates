@@ -393,7 +393,8 @@ function f11Match(b, id) {
   const tmap = n => (TEAMS.find(x => x[2] === 'irn.1' && x[3].test(n)) || [])[1] || n
   const logos = [...sbx.matchAll(/teams\/logo\/(\d+)\.png/g)].map(x => 'https://static.footba11.net/images/teams/logo/' + x[1] + '.png')
   const live = status !== 6 && Date.now() >= t0 && Date.now() - t0 < 3 * 36e5
-  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)), hl: logos[0] || '', al: logos[1] || '', min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
+  return { id: 'f11:' + id, lg: 'irn.1', t: new Date(t0).toISOString(), h: tmap(tn[0]), a: tmap(tn[1]), hs, as, state: status === 6 ? 'post' : live ? 'in' : 'pre', done: status === 6, half: /پایان نیمه اول/.test(strip(b)) && !/پایان نیمه دوم/.test(strip(b)) && evs.every(e => !/^(4[6-9]|[5-9]\d)/.test(e.min)) && !(parseInt(clock) >= 46) && !(/\d/.test(clock) && Date.now() - t0 > 62 * 6e4), // 29 Dec: the second half running with no event yet was still «بین دو نیمه»
+ hl: logos[0] || '', al: logos[1] || '', min: Math.round((Date.now() - t0) / 6e4), clock: /\d/.test(clock) ? clock.replace(/[^\d+']/g, '') : '', evs: evs.reverse() }
 }
 // 29 Dec (owner: today's picture missed «استقلال – خیبر»): ESPN has no Iranian league fixtures, so today's games come
 // from the Iranian site — every match of the league page whose kick-off (kept in KV once read) is today in Tehran
