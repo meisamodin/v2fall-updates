@@ -43,3 +43,5 @@ try {
     try { console.log('  last msgs:', JSON.stringify(d.prepare('SELECT * FROM gmsg WHERE chat = ? ORDER BY rowid DESC LIMIT 3').all(Number(id)))) } catch (e) { console.log('  gmsg', e.message) }
   }
 } catch (e) { console.log('groups ERR', e.message) }
+// 30 Dec: what the AI answered on the last /fix (code proposals only, no secrets)
+try { const x = JSON.parse(g('fix:last') || 'null'); if (x) console.log('fix:last', new Date(x.at).toISOString(), x.files, '\n' + String(x.answer).slice(0, 4000)) } catch (e) { console.log('fix:last ERR', e.message) }
