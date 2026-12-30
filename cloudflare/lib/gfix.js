@@ -81,13 +81,19 @@ Answer JSON only: {"summary":"<2-3 short Persian lines: the cause and the fix, f
 Rules: at most ${MAXE} edits; "find" must be copied character for character from the code shown (it may be part of a long line — 40 to 400 characters is best, unique in the file); a NEW file: {"file":"<new path>","find":"","replace":"<whole file>"}; never remove safety checks, owner checks or filters; never add network calls to new hosts; no secrets in code. If you are not sure, return {"summary":"<why>","edits":[]}.`
   const user = 'PROBLEM: ' + ask + '\n\nRECENT ERRORS:\n' + errs.slice(0, 3000) + '\n\n' + files.map(f => `===== ${f} =====\n${excerpt(srcs[f].text, words)}`).join('\n\n')
   const msgs = [{ role: 'system', content: sys }, { role: 'user', content: user.slice(0, 70000) }]
-  let plan = null, edits = [], out = {}, bad = '', size = 0
+  let plan = null, edits = [], out = {}, bad = '', size = 0, why = ''
   for (let attempt = 0; attempt < 2; attempt++) { // a second try told why the first did not apply
     const r = await runChain(env, sys, msgs, { maxTokens: feat ? 8000 : 3000, tries: 8, budget: feat ? 40000 : 22000, step: 20000 }).catch(() => null)
     plan = null; try { plan = JSON.parse(String(r.answer).match(/\{[\s\S]*\}/)[0]) } catch (e) {}
     if (!plan) continue
     const isNew = e => e.find === '' && !srcs[e.file] && CUR.files.test(e.file) && !/\.\./.test(e.file)
-    edits = (plan.edits || []).filter(e => e && typeof e.find === 'string' && typeof e.replace === 'string' && e.find !== e.replace && ((files.includes(e.file) && e.find.length >= 10) || isNew(e))).slice(0, MAXE)
+    // 30 Dec: the AI's edits came back unusable twice with no word why — paths written another way, «search»/«old»
+    // instead of «find», an empty list. Normalise what can be, and remember why the rest were dropped
+    const raw = Array.isArray(plan.edits) ? plan.edits : Array.isArray(plan.changes) ? plan.changes : []
+    for (const e of raw) if (e) { if (typeof e.find !== 'string') e.find = e.search ?? e.old ?? e.from ?? e.original; if (typeof e.replace !== 'string') e.replace = e.new ?? e.to ?? e.replacement ?? e.with; e.file = String(e.file || e.path || (files.length === 1 ? files[0] : '')).replace(/^\.?\/+/, '').replace(/^[\w-]+\/[\w-]+\/(?:blob\/[\w-]+\/)?/, m => files.includes(String(e.file).slice(m.length)) ? '' : m) }
+    why = `${raw.length} تغییر برگشت` + (raw.length ? '؛ ' + raw.slice(0, 3).map(e => !e ? 'خالی' : !files.includes(e.file) && !(e.find === '' && CUR.files.test(e.file)) ? `فایل «${String(e.file).slice(0, 40)}» جزو فایل‌های خوانده‌شده نبود` : typeof e.find !== 'string' || typeof e.replace !== 'string' ? 'find/replace نداشت' : e.find.length < 10 && e.find !== '' ? 'find خیلی کوتاه بود' : e.find === e.replace ? 'find و replace یکی بود' : 'سالم').join('، ') : '')
+    await FS(env).put('fix:last', JSON.stringify({ at: Date.now(), files, answer: String(r && r.answer || '').slice(0, 20000) }), { expirationTtl: 3 * 86400 })
+    edits = raw.filter(e => e && typeof e.find === 'string' && typeof e.replace === 'string' && e.find !== e.replace && ((files.includes(e.file) && e.find.length >= 10) || isNew(e))).slice(0, MAXE)
     out = {}; bad = ''
     for (const e of edits) { if (isNew(e)) { out[e.file] = e.replace; continue } const cur = out[e.file] ?? srcs[e.file].text, n = cur.split(e.find).length - 1; if (n !== 1) { bad = `«find» در ${e.file} ${n} بار پیدا شد`; break } out[e.file] = cur.replace(e.find, e.replace) }
     size = edits.reduce((a, e) => a + e.find.length + e.replace.length, 0)
@@ -95,7 +101,7 @@ Rules: at most ${MAXE} edits; "find" must be copied character for character from
     msgs.push({ role: 'assistant', content: String(r && r.answer || '').slice(0, 6000) }, { role: 'user', content: bad ? `That edit did not apply: the "find" text of one edit was found ${bad.match(/(\d+) بار/) ? bad.match(/(\d+) بار/)[1] : 'not exactly'} times. Copy "find" character for character from the code shown, long enough to be unique. Answer the full JSON again.` : !edits.length ? 'No usable edit came back. Look at the code shown again and give the edits (JSON only).' : `Too big (${size} characters, the limit is ${MAXS}). Make it smaller.` })
   }
   if (!plan) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 هوش مصنوعی پیشنهاد درستی نداد؛ کمی بعد دوباره امتحان کن یا دقیق‌تر بنویس.' })
-  if (!edits.length || bad || size > MAXS) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد.' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
+  if (!edits.length || bad || size > MAXS) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد (' + why + '؛ فایل‌ها: ' + files.join('، ') + ').' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
   // branch + commit + pull request
   const base = await gh(env, '/git/ref/heads/' + CUR.base), br = 'botfix/' + Date.now().toString(36)
   await gh(env, '/git/refs', 'POST', { ref: 'refs/heads/' + br, sha: base.object.sha })
