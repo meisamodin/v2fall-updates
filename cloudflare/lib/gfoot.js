@@ -241,6 +241,9 @@ export async function footAnswer(env, chat, reply, w, cap) {
 // live match posts in a group: a team, a league, or all the big games — kick-off, every goal with its scorer and minute,
 // red cards, half-time and full-time. Text only: no goal clips (they belong to the broadcasters).
 const BIG = ['irn.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'afc.champions']
+// 30 Dec (owner: «پخش زنده ساپورت نکرد، لیگ امارات یا قطر بود»): the live score («L:big») also follows the Gulf leagues
+// where Iranians play, the Saudi league, Portugal, the Netherlands, Turkey and the cups — the daily list stays the big ones
+const LIVE_BIG = [...BIG, 'ksa.1', 'uae.1', 'qat.1', 'por.1', 'ned.1', 'tur.1', 'uefa.europa.conf', 'eng.fa', 'eng.league_cup', 'esp.copa_del_rey', 'ita.coppa_italia', 'ger.dfb_pokal', 'fra.coupe_de_france', 'afc.asian.cup', 'fifa.world', 'irn.cup']
 export async function goalsCmd(env, chat, arg, isAdm) {
   const fs = FS(env), k = 'goals:' + chat, cur = JSON.parse(await fs.get(k) || '[]')
   const on = !/(^|\s)(off|خاموش)(\s|$)/.test(arg), tm = TEAMS.find(x => x[3].test(arg)), lg = LEAGUES.find(l => l[2].test(arg)) || (/لیگ ?(برتر )?ایران|لیگ ?برتر$|خلیج ?فارس/.test(arg) ? ['irn.1', 'لیگ برتر ایران'] : null), all = /همه|all/i.test(arg)
@@ -490,8 +493,8 @@ async function goalsCron0(env) {
   // groups that want the live score as one edited message (gnext10.js, /panel «📺 نتیجه‌ی زنده در یک پیام»)
   const LC = new Set(JSON.parse(await fs.get('n10:livecard') || '[]').map(String))
   const subs = {}; for (const c of chats) for (const t of JSON.parse(await fs.get('goals:' + c) || '[]')) (subs[t] = subs[t] || []).push(c)
-  const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
-  const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
+  const lgs = [...new Set(Object.keys(subs).flatMap(t => t === 'L:big' ? LIVE_BIG : t.startsWith('L:') ? [t.slice(2)] : (x => x ? [x[2], 'uefa.champions', 'afc.champions'] : [])(TEAMS.find(y => y[1] === t))))]
+  const who = m => [...new Set(Object.keys(subs).filter(t => t === 'L:big' ? LIVE_BIG.includes(m.lg) : t.startsWith('L:') ? t.slice(2) === m.lg : same(m.h, t) || same(m.a, t)).flatMap(t => subs[t]))]
   const B0 = (await Promise.all(lgs.filter(l => l !== 'irn.1').map(l => board(l, new Date(), undefined, 25).then(r => r.map(m => ({ ...m, lg: m.lg || l })))))).flat()
   const ms = B0.filter(m => m.state !== 'pre')
   // 28 Dec: the starting elevens, once, as soon as ESPN has both (about an hour before kick-off)
