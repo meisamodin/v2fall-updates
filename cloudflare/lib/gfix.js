@@ -31,51 +31,75 @@ async function secretOf(token) { const h = new Uint8Array(await crypto.subtle.di
 export const hopVia = (env, origin) => async p => { await fetch((origin || 'https://dl.v2fall.com') + '/tg/fix', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job': await secretOf(env.TELEGRAM_BOT_TOKEN) }, body: JSON.stringify(p), signal: AbortSignal.timeout(8000) }) }
 const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(String(s).replace(/\n/g, '')), c => c.charCodeAt(0)))
 const b64e = s => { const b = new TextEncoder().encode(s); let x = ''; for (let i = 0; i < b.length; i += 0x8000) x += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(x) }
-// the parts of a big file that matter: lines with the words of the problem, with context around them
-function excerpt(src, words, max = 26000) {
+// the parts of a big file that matter (30 Dec: Arvan's index.html is minified — a single line can hold a whole
+// screen — so a line-based cut showed the AI nothing useful): windows of text around the words of the request,
+// the windows holding the most different words first, merged, up to max characters
+function excerpt(src, words, max = 30000) {
   if (src.length <= max) return src
-  const L = src.split('\n'), keep = new Set()
-  L.forEach((l, i) => { if (words.some(w => w.length > 3 && l.includes(w))) for (let k = Math.max(0, i - 25); k < Math.min(L.length, i + 25); k++) keep.add(k) })
-  let out = '', last = -2; for (const i of [...keep].sort((a, b) => a - b)) { if (i !== last + 1) out += `\n… (line ${i + 1}) …\n`; out += L[i] + '\n'; last = i; if (out.length > max) break }
-  return out || src.slice(0, max)
+  const W = [...new Set(words.filter(w => w.length > 2))].slice(0, 40), R = 1800, hits = []
+  for (const w of W) { let i = -1, n = 0; while ((i = src.indexOf(w, i + 1)) >= 0 && n++ < 60) hits.push(i) }
+  if (!hits.length) return src.slice(0, max)
+  const win = [...new Set(hits.map(h => Math.floor(h / 600)))].map(b => { const a = Math.max(0, b * 600 - R), e = Math.min(src.length, b * 600 + 600 + R), t = src.slice(a, e); return { a, e, sc: W.filter(w => t.includes(w)).length + (W.some(w => w.length > 8 && t.includes(w)) ? 2 : 0) } }).sort((x, y) => y.sc - x.sc)
+  const pick = []; let len = 0
+  for (const w of win) { if (pick.some(p => w.a < p.e && w.e > p.a)) continue; pick.push(w); len += w.e - w.a; if (len > max) break }
+  return pick.sort((x, y) => x.a - y.a).map(w => `\n… (char ${w.a}) …\n` + src.slice(w.a, w.e)).join('')
+}
+// what every change must respect, per project (owner's standing rules) and where things live — so the AI needs no
+// one to explain the project each time
+const GUIDE = {
+  b: `PROJECT MAP (bot): functions/tg.js routes every Telegram update (private chat, groups, callbacks) to lib/*.js modules. Data: FS(env) from lib/feed.js is the key-value store (get/put with expirationTtl); env.STATS is SQLite (prepare/bind/all). Telegram calls: each module has call(env, method, body). Group switches live in lib/ghelp.js (new switches OFF by default) and their labels in lib/gi18n.js (English); help texts in lib/helpcenter.js and lib/gguide.js — a new command must be added there. Timed work: lib/gtick.js (every minute). AI: runChain(env, system, messages, opts) from lib/llm.js. Football: lib/gfoot.js, predictions lib/gpredict.js, pictures lib/gcards.js (SVG). Channel feed: lib/feed.js. Weather: lib/groupbot.js, lib/gwxradar.js.
+RULES: all user-facing text Persian (Persian digits via fa()); reports go to admins and the owner; never identify faces; the creator is @meisam_odin; never name news sources in answers; the bot supports no club (use Esteghlal in examples); no goal clips; no insults or mockery of the Leader; no drug doses or how-to; owner (TELEGRAM_ADMIN_ID) and @The_ato (393387900) have no limits; never weaken spam, porn or owner checks.`,
+  a: `PROJECT MAP (Arvan Weather): index.html is the whole app — many <script id=xN> blocks, minified lines; UI text through T('فارسی','English'); settings object S saved by saveS(); data D (D.current, D.hourly, D.daily); storage LS.get/LS.set ('aw.' keys); charts through chart({n,step,h,series,xl}); the forecast tab renderFc(), the daily chart dChartCard(). EVERY user-visible change: bump const VERSION (x.y.z) and add a first entry to const NEWS={'<new version>':[T('fa','en')], ...}. tools.html = tools (prayer times, calendar, qibla). android/ = the Java shell (widgets WxWidget*.java, background WxJob.java). v2fall/*.py = the map maker (runs on GitHub Actions).
+RULES: Persian first, English through T(); two-part or three-part versions; no AGPL code; keep everything working offline-first; never mention other weather sites in the UI.`,
+  v: `PROJECT (V2Fall VPN app, branch next-app-28). RULES: never mention ArvanCloud; no Luri/Kurdish; two-part version numbers; no AGPL code; no Starlink, phone relays, PPTP or free public configs; each user-visible feature also on the site in 4 languages, guides in fa/en; check existing code before building — many features already exist.`
 }
 export async function fixStart(env, chat, ask, hop) {
   if (!env.GH_FIX_TOKEN) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 برای این کار یک کلید گیت‌هاب لازم است (یک‌بار):\n\ngithub.com › Settings › Developer settings › Fine-grained tokens › Generate\n• Repository access: فقط v2fall-updates\n• Permissions: Contents = Read and write، Pull requests = Read and write\n\nبعد در مخزن v2fall-updates › Settings › Secrets › Actions با اسم GH_FIX_TOKEN بگذارش (مقدارش را در چت نفرست).' })
-  ask = String(ask || '').trim(); if (ask.length < 6) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 بنویس چه چیزی خراب است، مثلاً:\n/fix پست روزانه‌ی هوا ساعت ۷ نیامد\n/fix دستور قیمت طلا جواب نمی‌دهد' })
+  ask = String(ask || '').trim(); if (ask.length < 6) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 بنویس چه چیزی خراب است یا چه قابلیتی بیاید، مثلاً:\n/fix پست روزانه‌ی هوا ساعت ۷ نیامد\n/fix قابلیت فلان را به ربات بیار\n/fix اروان: در «نمودار روزانه» …\n/fix اپ وی تو فال: …\n\nاسم بخش یا متنی که روی صفحه می‌بینی را داخل «» بنویس تا زودتر پیدا شود.' })
   const tk = targetOf(ask); use(tk)
   await call(env, 'sendMessage', { chat_id: chat, text: `🔧 دارم کد ${CUR.name} را می‌خوانم و دنبال علت می‌گردم… (تا ۲ دقیقه)` })
   // recent errors as evidence
   let errs = ''; try { const d = env.STATS; if (d && d.prepare) errs = ((await d.prepare('SELECT w, m FROM botlog WHERE t > ? ORDER BY t DESC LIMIT 8').bind(Date.now() - 864e5).all()).results || []).map(x => x.w + ': ' + String(x.m).slice(0, 300)).join('\n') } catch (e) {}
   const tree = (await gh(env, '/git/trees/' + CUR.base + '?recursive=1')).tree.filter(x => x.type === 'blob' && CUR.files.test(x.path) && (x.size || 0) < 2.5e6).map(x => x.path).slice(0, 900)
-  const pick = await runChain(env, 'Pick the source files most likely to contain the bug. Answer JSON only: {"files":["path",...]} with 1-3 paths from the list.', [{ role: 'user', content: 'PROBLEM: ' + ask + '\nRECENT ERRORS:\n' + errs.slice(0, 2500) + '\nFILES:\n' + tree.join('\n') }], { maxTokens: 200, tries: 10, budget: 14000 }).catch(() => null)
-  let files = []; try { files = JSON.parse(String(pick.answer).match(/\{[\s\S]*\}/)[0]).files.filter(f => tree.includes(f)).slice(0, 3) } catch (e) {}
+  const pick = await runChain(env, 'Pick the source files most likely to contain the bug or to need the change, and the exact strings to search for in them (function names, ids, Persian UI words as they would appear in code). Answer JSON only: {"files":["path",...],"terms":["..."]} with 1-3 paths from the list and up to 12 terms.\n' + (GUIDE[tk] || ''), [{ role: 'user', content: 'PROBLEM: ' + ask + '\nRECENT ERRORS:\n' + errs.slice(0, 2500) + '\nFILES:\n' + tree.join('\n') }], { maxTokens: 200, tries: 10, budget: 14000 }).catch(() => null)
+  let files = [], terms = []; try { const pj = JSON.parse(String(pick.answer).match(/\{[\s\S]*\}/)[0]); files = pj.files.filter(f => tree.includes(f)).slice(0, 3); terms = (pj.terms || []).filter(x => typeof x === 'string' && x.length > 2).slice(0, 12) } catch (e) {}
   if (!files.length) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 نتوانستم بفهمم کدام بخش کد مربوط است؛ دقیق‌تر بنویس (اسم دستور یا بخش).' })
   // the words to look for in big files: code names, and Persian words too (the apps' texts are Persian)
-  const words = (ask + ' ' + errs).match(/[A-Za-z_][A-Za-z0-9_]{3,}|[\u0600-\u06FF\u200c]{3,}/g) || []
-  await FS(env).put('fix:ctx:' + chat, JSON.stringify({ ask, errs: errs.slice(0, 3000), files, words: words.slice(0, 40), tk }), { expirationTtl: 3600 })
+  const words = [...terms, ...(ask.match(/«([^»]{3,40})»/g) || []).map(x => x.slice(1, -1)), ...((ask + ' ' + errs).match(/[A-Za-z_][A-Za-z0-9_]{3,}|[\u0600-\u06FF\u200c]{3,}/g) || [])]
+  await FS(env).put('fix:ctx:' + chat, JSON.stringify({ ask, errs: errs.slice(0, 3000), files, words: words.slice(0, 50), tk, feat: /بیار|اضافه کن|بساز|قابلیت|امکان|ویژگی|اضافه شود|feature|\badd\b/i.test(ask) ? 1 : 0 }), { expirationTtl: 3600 })
   if (hop) return hop({ stage: 2, chat })
   return fixPlan(env, chat)
 }
 export async function fixPlan(env, chat, hop) {
   const cx = JSON.parse(await FS(env).get('fix:ctx:' + chat) || 'null'); if (!cx) return
-  const { ask, errs, files, words } = cx; use(cx.tk || 'b')
+  const { ask, errs, files, words, feat } = cx; use(cx.tk || 'b')
+  const MAXE = feat ? 10 : 4, MAXS = feat ? 40000 : 12000
   const srcs = {}; for (const f of files) { const j = await gh(env, '/contents/' + f + '?ref=' + CUR.base); srcs[f] = { sha: j.sha, text: b64d(j.content) } }
-  const sys = `You fix a bug or make a small change the owner asked for in ${CUR.what}. Make the SMALLEST safe change.
+  const sys = `${feat ? `You add the feature the owner asked for to ${CUR.what} — complete and working, wired into the places it must appear (commands, help texts, switches, version notes), in the project's style.` : `You fix a bug or make a small change the owner asked for in ${CUR.what}. Make the SMALLEST safe change.`}
+${GUIDE[cx.tk || 'b'] || ''}
 Answer JSON only: {"summary":"<2-3 short Persian lines: the cause and the fix, for a non-programmer>","edits":[{"file":"<path>","find":"<exact text that appears ONCE in that file>","replace":"<new text>"}]}
-Rules: at most 4 edits; "find" must be copied exactly from the file (a few whole lines); never remove safety checks, owner checks or filters; never add network calls to new hosts; no secrets in code. If you are not sure, return {"summary":"<why>","edits":[]}.`
+Rules: at most ${MAXE} edits; "find" must be copied character for character from the code shown (it may be part of a long line — 40 to 400 characters is best, unique in the file); a NEW file: {"file":"<new path>","find":"","replace":"<whole file>"}; never remove safety checks, owner checks or filters; never add network calls to new hosts; no secrets in code. If you are not sure, return {"summary":"<why>","edits":[]}.`
   const user = 'PROBLEM: ' + ask + '\n\nRECENT ERRORS:\n' + errs.slice(0, 3000) + '\n\n' + files.map(f => `===== ${f} =====\n${excerpt(srcs[f].text, words)}`).join('\n\n')
-  const r = await runChain(env, sys, [{ role: 'system', content: sys }, { role: 'user', content: user.slice(0, 60000) }], { maxTokens: 3000, tries: 8, budget: 22000, step: 20000 }).catch(() => null)
-  let plan = null; try { plan = JSON.parse(String(r.answer).match(/\{[\s\S]*\}/)[0]) } catch (e) {}
+  const msgs = [{ role: 'system', content: sys }, { role: 'user', content: user.slice(0, 70000) }]
+  let plan = null, edits = [], out = {}, bad = '', size = 0
+  for (let attempt = 0; attempt < 2; attempt++) { // a second try told why the first did not apply
+    const r = await runChain(env, sys, msgs, { maxTokens: feat ? 8000 : 3000, tries: 8, budget: feat ? 40000 : 22000, step: 20000 }).catch(() => null)
+    plan = null; try { plan = JSON.parse(String(r.answer).match(/\{[\s\S]*\}/)[0]) } catch (e) {}
+    if (!plan) continue
+    const isNew = e => e.find === '' && !srcs[e.file] && CUR.files.test(e.file) && !/\.\./.test(e.file)
+    edits = (plan.edits || []).filter(e => e && typeof e.find === 'string' && typeof e.replace === 'string' && e.find !== e.replace && ((files.includes(e.file) && e.find.length >= 10) || isNew(e))).slice(0, MAXE)
+    out = {}; bad = ''
+    for (const e of edits) { if (isNew(e)) { out[e.file] = e.replace; continue } const cur = out[e.file] ?? srcs[e.file].text, n = cur.split(e.find).length - 1; if (n !== 1) { bad = `«find» در ${e.file} ${n} بار پیدا شد`; break } out[e.file] = cur.replace(e.find, e.replace) }
+    size = edits.reduce((a, e) => a + e.find.length + e.replace.length, 0)
+    if (edits.length && !bad && size <= MAXS) break
+    msgs.push({ role: 'assistant', content: String(r && r.answer || '').slice(0, 6000) }, { role: 'user', content: bad ? `That edit did not apply: the "find" text of one edit was found ${bad.match(/(\d+) بار/) ? bad.match(/(\d+) بار/)[1] : 'not exactly'} times. Copy "find" character for character from the code shown, long enough to be unique. Answer the full JSON again.` : !edits.length ? 'No usable edit came back. Look at the code shown again and give the edits (JSON only).' : `Too big (${size} characters, the limit is ${MAXS}). Make it smaller.` })
+  }
   if (!plan) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 هوش مصنوعی پیشنهاد درستی نداد؛ کمی بعد دوباره امتحان کن یا دقیق‌تر بنویس.' })
-  const edits = (plan.edits || []).filter(e => e && files.includes(e.file) && typeof e.find === 'string' && typeof e.replace === 'string' && e.find.length >= 10 && e.find !== e.replace).slice(0, 4)
-  const out = {}; let bad = ''
-  for (const e of edits) { const cur = out[e.file] ?? srcs[e.file].text, n = cur.split(e.find).length - 1; if (n !== 1) { bad = `«find» در ${e.file} ${n} بار پیدا شد`; break } out[e.file] = cur.replace(e.find, e.replace) }
-  const size = edits.reduce((a, e) => a + e.find.length + e.replace.length, 0)
-  if (!edits.length || bad || size > 12000) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد.' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
+  if (!edits.length || bad || size > MAXS) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد.' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
   // branch + commit + pull request
   const base = await gh(env, '/git/ref/heads/' + CUR.base), br = 'botfix/' + Date.now().toString(36)
   await gh(env, '/git/refs', 'POST', { ref: 'refs/heads/' + br, sha: base.object.sha })
-  for (const [f, text] of Object.entries(out)) await gh(env, '/contents/' + f, 'PUT', { message: 'bot fix: ' + ask.slice(0, 60), content: b64e(text), sha: srcs[f].sha, branch: br, committer: { name: 'odin', email: 'odin@users.noreply.github.com' } })
+  for (const [f, text] of Object.entries(out)) await gh(env, '/contents/' + f, 'PUT', { message: (feat ? 'bot feature: ' : 'bot fix: ') + ask.slice(0, 60), content: b64e(text), ...(srcs[f] ? { sha: srcs[f].sha } : {}), branch: br, committer: { name: 'odin', email: 'odin@users.noreply.github.com' } })
   const pr = await gh(env, '/pulls', 'POST', { title: '🔧 ' + ask.slice(0, 80), head: br, base: CUR.base, body: 'پیشنهاد اصلاح ربات (از /fix صاحب ربات)\n\n' + String(plan.summary || '') + '\n\nفقط با تأیید صاحب ربات ادغام می‌شود.' })
   const diff = edits.map(e => `📄 ${e.file.replace('cloudflare/', '')}\n− ${e.find.trim().split('\n').slice(0, 4).join('\n− ').slice(0, 300)}\n+ ${e.replace.trim().split('\n').slice(0, 4).join('\n+ ').slice(0, 300)}`).join('\n\n')
   await FS(env).put('fix:pr:' + (cx.tk || 'b') + pr.number, JSON.stringify({ sha: pr.head.sha, br }), { expirationTtl: 7 * 86400 })
