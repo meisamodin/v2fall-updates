@@ -527,7 +527,7 @@ export async function feedCb(env, c) {
     await call(env, 'answerCallbackQuery', { callback_query_id: c.id, text: '⏳' })
     const clean = (OWN(f.from) ? f.t : stripVpn(f.t)).replace(/https?:\/\/\S+|t\.me\/\S+|@\w{4,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
     const text = a === 'f' ? (await rewrite(env, { label: '', name: f.from, hand: 1 }, { text: f.t }) || '') : clean
-    if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ منتشر نشد: تبلیغ، سیاسی یا بی‌محتوا تشخیص داده شد. برای انتشار همین متن «📋» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
+    if (!text) { await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: '⛔️ هوش مصنوعی بازنویسی‌اش نکرد — قانون‌های کانال اجازه نمی‌دهند (محتوای جنسی یا +۱۸، تبلیغ، سیاست علیه نظام، یا خبری در آن نبود). اگر خودت می‌خواهی منتشر شود، «📋 همین متن» را بزن.', reply_markup: { inline_keyboard: [[{ text: '📋 همین متن', callback_data: 'fd:r:' + k }]] } }); return true }
     const r = await publish(env, cfg, text, f.ph)
     await FS(env).delete('feedf:' + k)
     await call(env, 'editMessageText', { chat_id: c.message.chat.id, message_id: c.message.message_id, text: r && r.ok ? '✅ در کانال منتشر شد:\n\n' + text.slice(0, 3500) : '❗️ نشد؛ ربات در کانال ادمین است؟' })
@@ -554,10 +554,22 @@ export async function feedCb(env, c) {
 
 // the owner forwards any post (also from private channels he is in): rewrite it and publish, or publish it as it is
 export async function feedForward(env, m) {
+  // 30 Dec: an album comes as one message per picture and only one has the text — the others were answered with the
+  // bot's help line and the post went out with one picture. Now every picture of the album joins the same post.
+  const one = m.photo ? { t: 'photo', u: m.photo[m.photo.length - 1].file_id } : m.video ? { t: 'video', u: m.video.file_id } : m.animation ? { t: 'animation', u: m.animation.file_id } : null
+  if (m.forward_origin && m.media_group_id && one) {
+    const gk = 'feedg:' + m.media_group_id, G = JSON.parse(await FS(env).get(gk) || '{"ph":[]}')
+    if (!G.ph.some(x => x.u === one.u)) G.ph.push(one)
+    await FS(env).put(gk, JSON.stringify(G), { expirationTtl: 3600 })
+    if (G.k) { const f = JSON.parse(await FS(env).get('feedf:' + G.k) || 'null'); if (f) { f.ph = G.ph.slice(0, 10); await FS(env).put('feedf:' + G.k, JSON.stringify(f), { expirationTtl: 86400 }) } }
+    if (!(m.text || m.caption)) return true
+  }
   if (!m.forward_origin || !(m.text || m.caption)) return false
   const c = await cfgGet(env)
   if (!c.to) return false
-  const k = Math.random().toString(36).slice(2, 12), ph = m.photo ? m.photo[m.photo.length - 1].file_id : m.video ? [{ t: 'video', u: m.video.file_id }] : m.animation ? [{ t: 'animation', u: m.animation.file_id }] : ''
+  const k = Math.random().toString(36).slice(2, 12)
+  let ph = m.photo ? m.photo[m.photo.length - 1].file_id : m.video ? [{ t: 'video', u: m.video.file_id }] : m.animation ? [{ t: 'animation', u: m.animation.file_id }] : ''
+  if (m.media_group_id) { const gk = 'feedg:' + m.media_group_id, G = JSON.parse(await FS(env).get(gk) || '{"ph":[]}'); G.k = k; if (one && !G.ph.some(x => x.u === one.u)) G.ph.unshift(one); await FS(env).put(gk, JSON.stringify(G), { expirationTtl: 3600 }); if (G.ph.length > 1) ph = G.ph.slice(0, 10) }
   const o = m.forward_origin, from = (o.chat && o.chat.username) || (o.sender_chat && o.sender_chat.username) || ''
   await FS(env).put('feedf:' + k, JSON.stringify({ t: String(m.text || m.caption).slice(0, 3000), ph, from }), { expirationTtl: 86400 })
   const ad = AD.test(m.text || m.caption || ''), sx = SEX.test(m.text || m.caption || ''), cp = COPY.test(m.text || m.caption || ''), pol = POL.test(m.text || m.caption || ''), vpn = !OWN(from) && VPN.test(m.text || m.caption || '')
