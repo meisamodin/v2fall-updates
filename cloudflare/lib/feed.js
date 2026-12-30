@@ -412,7 +412,7 @@ export async function feedCron(env) {
   const T0 = Date.now(), dbg = o => FS(env).put('dbg:feed', JSON.stringify(Object.assign({ at: new Date().toISOString(), ms: Date.now() - T0, mode: c.mode, quiet: c.quiet, gap: c.gap, rate: c.rate, on: c.on, src: (c.src || []).length }, o)), { expirationTtl: 3 * 86400 }).catch(() => {})
   
   // one run at a time (27 Dec: the timer and the self-heal rerun both posted the same news): an atomic D1 lock for 4 minutes
-  if (!(await runLock(env))) { await dbg({ skip: 'another run' }).catch(() => {}); return }
+  if (!(await runLock(env))) return // (the skip no longer overwrites the last real run's note)
   if (c.digest && c.to) await digest(env, c).catch(() => {})
   if (c.week !== false && c.to) await weekReport(env, c).catch(() => {})
   if (c.on && c.to) await queueTick(env, c).catch(() => {})

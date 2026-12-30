@@ -47,3 +47,4 @@ try {
 try { const x = JSON.parse(g('fix:last') || 'null'); if (x) console.log('fix:last', new Date(x.at).toISOString(), x.files, '\n' + String(x.answer).slice(0, 4000)) } catch (e) { console.log('fix:last ERR', e.message) }
 console.log('dbg:feed', g('dbg:feed'), 'cron:last', g('cron:last'), 'now', Date.now())
 try { console.log('feedlock', JSON.stringify(d.prepare("SELECT * FROM feedkv WHERE k LIKE 'lock%' OR k LIKE '%lock%'").all().slice(0, 5))) } catch (e) { console.log('lock ERR', e.message) }
+console.log('dbg:feedday', g('dbg:feedday'))
