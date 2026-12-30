@@ -101,6 +101,17 @@ jobs:
           ssh bot 'mkdir -p /opt/v2fall-bot'
           scp -q app.tgz env.json bothost/setup.sh bot:/opt/v2fall-bot/ && rm -f env.json
           ssh bot "BOT_DOMAIN='$DOM' bash /opt/v2fall-bot/setup.sh"
+      - name: Can /fix reach every project? (status codes only, never the key)
+        if: steps.ok.outputs.go == '1' && env.ACTION == 'deploy'
+        continue-on-error: true
+        env:
+          T: ${{ secrets.GH_FIX_TOKEN }}
+        run: |
+          for r in v2fall-updates arvan-weather v2fall; do
+            c=$(curl -s -o /tmp/r.json -w '%{http_code}' -H "Authorization: Bearer $T" https://api.github.com/repos/meisamodin/$r)
+            p=$(python3 -c 'import json;d=json.load(open("/tmp/r.json"));p=d.get("permissions") or {};print("push" if p.get("push") else "read-only")' 2>/dev/null)
+            echo "fix token → $r: HTTP $c $p"
+          done
       - name: Migrate the data from Cloudflare
         if: steps.ok.outputs.go == '1' && (env.ACTION == 'migrate' || env.ACTION == 'kv')
         run: |
