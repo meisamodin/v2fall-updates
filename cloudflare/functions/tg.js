@@ -15,7 +15,7 @@ import { n7Word, tonight, radarSubCmd, inviteTop } from '../lib/gnext7.js';
 import { fixWord, fixAdd, inviteCard } from '../lib/gnext8.js';
 import { hushWord, hushDo, isHushed } from '../lib/ghush.js';
 import { wizardAsk, wizardCb } from '../lib/gwizard.js';
-import { RESPECTED, noLimitSet } from '../lib/groupbot.js';
+import { RESPECTED, noLimitSet, vipLoad, vipCmd } from '../lib/groupbot.js';
 import { muteWord, muteDo, isMuted, noteUse, muteCb } from '../lib/gumute.js';
 import { aliasLearn, aliasCmd } from '../lib/galias.js';
 import { irCity, weatherFor, pricesFor } from '../lib/groupbot.js';
@@ -433,6 +433,8 @@ export async function onRequestPost(ctx) {
   let u; try { u = await request.json(); } catch (e) { return new Response('ok'); }
   ctx.waitUntil(selfTick(ctx).catch(() => {})) // the 5-minute timers also run from the bot's own traffic (GitHub's cron is often late)
   const admin = String(env.TELEGRAM_ADMIN_ID || ''), kv = env.CODES;
+  await vipLoad(env).catch(() => {}) // the owner's /vip list (30 Dec)
+  { const pu = u.message && u.message.chat && u.message.chat.type === 'private' && u.message.from; if (pu && pu.username && !globalThis.__un) globalThis.__un = new Map(); if (pu && pu.username && globalThis.__un.get(pu.id) !== pu.username) { globalThis.__un.set(pu.id, pu.username); kv.put('uname:' + pu.username.toLowerCase(), String(pu.id), { expirationTtl: 180 * 86400 }).catch(() => {}) } }
   { // the owner's silence switch (ghush.js): checked before anything else, so a silenced group gets nothing at all
     const hm = u.message || u.edited_message, hc = hm ? hm.chat : u.callback_query && u.callback_query.message && u.callback_query.message.chat
     const hf = hm ? hm.from : u.callback_query && u.callback_query.from
@@ -1074,6 +1076,7 @@ export async function onRequestPost(ctx) {
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       let qt = String(m.text || ''); const qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
+      if (qc === 'vip' && m.chat.type === 'private' && String(m.from.id) === admin) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: await vipCmd(env, qt.replace(/^\/\w+(@\w+)?/, '')) }); return new Response('ok') }
       // /fix with a screenshot (the caption of the picture, or a reply to one): the picture is read and added to the request
       if (m.from && String(m.from.id) === String(env.TELEGRAM_ADMIN_ID) && m.chat.type === 'private' && ((m.photo && /^\/fix\b/i.test(m.caption || '')) || (/^\/fix\b/i.test(qt) && m.reply_to_message && m.reply_to_message.photo))) {
         const ph = m.photo || m.reply_to_message.photo, ask0 = String(m.photo ? m.caption : qt).replace(/^\/\w+(@\w+)?/, '').trim()

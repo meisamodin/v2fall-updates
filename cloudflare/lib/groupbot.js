@@ -460,6 +460,29 @@ export const setJobs = v => { useJobs = v }
 // every group and in private; nobody can make the bot insult or mock him
 // 28 Dec (owner: «به این شخص هم هیچ‌جا توهین نمی‌کنی و مثل خودم احترامش را نگه می‌داری»): people the owner asked to be respected like him
 export const RESPECTED = [{ id: 393387900, u: '@The_ato' }]
+// 30 Dec (owner: «با آیدی یا آیدی عددی، شخص رو وی‌آی‌پی کنه»): people the owner adds with /vip join this list — no
+// limits on the bot and the same respect as @The_ato. Kept in the store (vip:all), read again at most once a minute.
+const RESPECTED0 = RESPECTED.map(x => String(x.id)); let VIPT = 0
+export async function vipLoad(env) {
+  if (Date.now() - VIPT < 60e3) return; VIPT = Date.now()
+  let L = []; try { L = JSON.parse(await env.CODES.get('vip:all') || '[]') } catch (e) {}
+  for (let i = RESPECTED.length - 1; i >= 0; i--) if (!RESPECTED0.includes(String(RESPECTED[i].id))) RESPECTED.splice(i, 1)
+  for (const x of L) if (x && x.id && !RESPECTED.some(y => String(y.id) === String(x.id))) RESPECTED.push({ id: +x.id, u: x.u || String(x.id) })
+}
+export async function vipCmd(env, arg) {
+  let L = []; try { L = JSON.parse(await env.CODES.get('vip:all') || '[]') } catch (e) {}
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  const list = () => '⭐ <b>وی‌آی‌پی‌ها</b> (بدون محدودیت، با همان احترام @The_ato):\n' + ['• @The_ato <code>393387900</code> (ثابت)', ...L.map(x => `• ${esc(x.u || '')} <code>${x.id}</code>`)].join('\n') + '\n\nافزودن یا برداشتن: <code>/vip @username</code> یا <code>/vip 123456789</code>'
+  arg = String(arg || '').trim(); if (!arg) return list()
+  let id = /^\d{5,15}$/.test(arg) ? arg : '', u = arg.startsWith('@') ? arg : ''
+  if (!id && u) { id = await env.CODES.get('uname:' + u.slice(1).toLowerCase()) || ''; if (!id) return `🔍 ${esc(u)} را هنوز ندیده‌ام (باید حداقل یک بار در یکی از گروه‌ها پیام داده باشد یا به ربات پیام بدهد). آیدی عددی‌اش را بفرست: <code>/vip 123456789</code>` }
+  if (!id) return '❓ آیدی را این‌طور بفرست: <code>/vip @username</code> یا <code>/vip 123456789</code>'
+  if (RESPECTED0.includes(id)) return 'این فرد همیشه وی‌آی‌پی است.'
+  const i = L.findIndex(x => String(x.id) === id)
+  if (i >= 0) { const x = L.splice(i, 1)[0]; await env.CODES.put('vip:all', JSON.stringify(L)); VIPT = 0; await vipLoad(env); return `➖ ${esc(x.u || id)} از وی‌آی‌پی‌ها برداشته شد.\n\n` + list() }
+  L.push({ id: +id, u: u || id, at: Date.now() }); await env.CODES.put('vip:all', JSON.stringify(L.slice(-100))); VIPT = 0; await vipLoad(env)
+  return `✅ ${esc(u || id)} وی‌آی‌پی شد: بدون محدودیت و با احترام.\n\n` + list()
+}
 // 28 Dec (owner: «خودمونی حرف بزنه و اگه کسی گفت به بقیه فحش بده، در حد ساده بده»): a group's «😜 کل‌کل» mode, off by default.
 // Casual street Persian and playful roasts on request — light slang only, never real swear words or anything about family,
 // ethnicity, religion, looks or sex; never the owner or the people respected like him; stop when the target is not enjoying it.

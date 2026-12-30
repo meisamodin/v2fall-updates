@@ -321,6 +321,7 @@ async function seenDb(env) {
 export async function seenIn(env, chat, u) {
   if (!u || !u.id || u.is_bot) return
   const key = new Request(`https://mem.v2fall.internal/seen/${chat}/${u.id}/${tday()}`)
+  try { if (u.username && !(await caches.default.match(key))) await env.CODES.put('uname:' + u.username.toLowerCase(), String(u.id), { expirationTtl: 180 * 86400 }) } catch (e) {} // /vip @username (30 Dec)
   try { if (await caches.default.match(key)) return } catch (e) {}
   const d = await seenDb(env)
   if (d) await d.prepare('INSERT INTO seen (chat, uid, n, t) VALUES (?, ?, ?, ?) ON CONFLICT (chat, uid) DO UPDATE SET t = excluded.t, n = excluded.n').bind(chat, u.id, nm(u), now()).run().catch(() => {})
