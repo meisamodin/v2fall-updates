@@ -44,7 +44,7 @@ import { roadWord, roadPoints, roadText } from '../lib/groad.js';
 import { schoolWord, schoolText } from '../lib/gschool.js';
 import { n10Word, n10Cmd, scamScan } from '../lib/gnext10.js';
 import { v2mapCmd } from '../lib/gv2map.js';
-import { fixStart, fixCb, hopVia, fixMenu, fixDeskCb, isFixReply } from '../lib/gfix.js';
+import { fixStart, fixCb, hopVia, fixMenu, fixDeskCb, isFixReply, shotText } from '../lib/gfix.js';
 import { toolCmd, toolCb, TOOL_CMDS, TOOL_WORD } from '../lib/gtools.js';
 import { inlineGames, inlineGameCb } from '../lib/ginline.js';
 import { clubCmd, clubCb, clubMsg, clubMember, CLUB_CMDS } from '../lib/gclub.js';
@@ -1074,6 +1074,12 @@ export async function onRequestPost(ctx) {
     const m = u.message; if (!m || !m.chat || m.chat.type !== 'private') return new Response('ok');
     { // quiz questions from people (games.js): /addq, the designers' table, and the 5-line question after the wizard
       let qt = String(m.text || ''); const qc = (qt.match(/^\/([a-z]+)/i) || [])[1];
+      // /fix with a screenshot (the caption of the picture, or a reply to one): the picture is read and added to the request
+      if (m.from && String(m.from.id) === String(env.TELEGRAM_ADMIN_ID) && m.chat.type === 'private' && ((m.photo && /^\/fix\b/i.test(m.caption || '')) || (/^\/fix\b/i.test(qt) && m.reply_to_message && m.reply_to_message.photo))) {
+        const ph = m.photo || m.reply_to_message.photo, ask0 = String(m.photo ? m.caption : qt).replace(/^\/\w+(@\w+)?/, '').trim()
+        ctx.waitUntil((async () => { await tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🖼 دارم عکس را می‌خوانم…' }); const shot = await shotText(env, ph); await fixStart(env, m.chat.id, (ask0 || 'مشکلی که در این عکس دیده می‌شود را درست کن') + (shot ? '\n\nWHAT THE SCREENSHOT SHOWS (read by a vision model):\n' + shot : ''), hopVia(env, new URL(request.url).origin)) })().catch(e => tg(env, 'sendMessage', { chat_id: m.chat.id, text: '🔧 نشد: ' + String(e.message || e).slice(0, 200) })))
+        return new Response('ok')
+      }
       if (await anonPrivate(gctx, m)) return new Response('ok'); // the anonymous link: /start nl_…, the message, the answers (ganon.js)
       if (await commPrivate(gctx, m)) return new Response('ok');
       if (await bizPrivate(gctx, m)) return new Response('ok');

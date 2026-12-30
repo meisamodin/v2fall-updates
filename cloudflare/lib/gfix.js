@@ -193,3 +193,17 @@ export async function fixDeskCb(env, c) {
   } catch (e) { await ans('خطا: ' + String(e.message || e).slice(0, 150), true) }
   return true
 }
+
+// 30 Dec (owner: «ارورها یا چیزهایی که می‌گم رو از روی اسکرینم دقیق بخونه، مثل وقتی برای تو می‌فرستم»): a screenshot
+// sent with «/fix …» as its caption (or «/fix …» as a reply to a screenshot) is read by the vision models first — every
+// error and text on it word for word, and what looks wrong — and that goes into the request
+export async function shotText(env, photos) {
+  try {
+    const ph = photos[photos.length - 1]
+    const f = await call(env, 'getFile', { file_id: ph.file_id }); if (!f || !f.ok) return ''
+    const r = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.result.file_path}`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) return ''
+    const { seeImage } = await import('./groupbot.js')
+    const a = await seeImage(env, new Uint8Array(await r.arrayBuffer()), 'This is a screenshot from a phone, sent by the developer to explain a bug or a change. 1) Copy word for word every error message, warning, number and text that matters on it (keep Persian as Persian). 2) Say which app or screen it is (Telegram bot chat, a weather app screen, a chart…) and which part looks wrong or is pointed at, in 2-3 short lines. Plain text, no guessing about people.', true)
+    return String(a || '').trim().slice(0, 2500)
+  } catch (e) { return '' }
+}
