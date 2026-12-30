@@ -49,7 +49,7 @@ function excerpt(src, words, max = 30000) {
 const GUIDE = {
   b: `PROJECT MAP (bot): functions/tg.js routes every Telegram update (private chat, groups, callbacks) to lib/*.js modules. Data: FS(env) from lib/feed.js is the key-value store (get/put with expirationTtl); env.STATS is SQLite (prepare/bind/all). Telegram calls: each module has call(env, method, body). Group switches live in lib/ghelp.js (new switches OFF by default) and their labels in lib/gi18n.js (English); help texts in lib/helpcenter.js and lib/gguide.js — a new command must be added there. Timed work: lib/gtick.js (every minute). AI: runChain(env, system, messages, opts) from lib/llm.js. Football: lib/gfoot.js, predictions lib/gpredict.js, pictures lib/gcards.js (SVG). Channel feed: lib/feed.js. Weather: lib/groupbot.js, lib/gwxradar.js.
 RULES: all user-facing text Persian (Persian digits via fa()); reports go to admins and the owner; never identify faces; the creator is @meisam_odin; never name news sources in answers; the bot supports no club (use Esteghlal in examples); no goal clips; no insults or mockery of the Leader; no drug doses or how-to; owner (TELEGRAM_ADMIN_ID) and @The_ato (393387900) have no limits; never weaken spam, porn or owner checks.`,
-  a: `PROJECT MAP (Arvan Weather): index.html is the whole app — many <script id=xN> blocks, minified lines; UI text through T('فارسی','English'); settings object S saved by saveS(); data D (D.current, D.hourly, D.daily); storage LS.get/LS.set ('aw.' keys); charts through chart({n,step,h,series,xl}); the forecast tab renderFc(), the daily chart dChartCard(). EVERY user-visible change: bump const VERSION (x.y.z) and add a first entry to const NEWS={'<new version>':[T('fa','en')], ...}. tools.html = tools (prayer times, calendar, qibla). android/ = the Java shell (widgets WxWidget*.java, background WxJob.java). v2fall/*.py = the map maker (runs on GitHub Actions).
+  a: `PROJECT MAP (Arvan Weather): index.html is the whole app — many <script id=xN> blocks, minified lines; UI text through T('فارسی','English'); settings object S saved by saveS(); data D (D.current, D.hourly, D.daily); storage LS.get/LS.set ('aw.' keys); charts through chart({n,step,h,series,xl}); the forecast tab renderFc(), the daily chart dChartCard(). Do NOT touch const VERSION or const NEWS — the bot raises the version and writes the update note itself after your edits. tools.html = tools (prayer times, calendar, qibla). android/ = the Java shell (widgets WxWidget*.java, background WxJob.java). v2fall/*.py = the map maker (runs on GitHub Actions).
 RULES: Persian first, English through T(); two-part or three-part versions; no AGPL code; keep everything working offline-first; never mention other weather sites in the UI.`,
   v: `PROJECT (V2Fall VPN app, branch next-app-28). RULES: never mention ArvanCloud; no Luri/Kurdish; two-part version numbers; no AGPL code; no Starlink, phone relays, PPTP or free public configs; each user-visible feature also on the site in 4 languages, guides in fa/en; check existing code before building — many features already exist.`
 }
@@ -61,7 +61,7 @@ export async function fixStart(env, chat, ask, hop) {
   // recent errors as evidence
   let errs = ''; try { const d = env.STATS; if (d && d.prepare) errs = ((await d.prepare('SELECT w, m FROM botlog WHERE t > ? ORDER BY t DESC LIMIT 8').bind(Date.now() - 864e5).all()).results || []).map(x => x.w + ': ' + String(x.m).slice(0, 300)).join('\n') } catch (e) {}
   const tree = (await gh(env, '/git/trees/' + CUR.base + '?recursive=1')).tree.filter(x => x.type === 'blob' && CUR.files.test(x.path) && (x.size || 0) < 2.5e6).map(x => x.path).slice(0, 900)
-  const pick = await runChain(env, 'Pick the source files most likely to contain the bug or to need the change, and the exact strings to search for in them (function names, ids, Persian UI words as they would appear in code). Answer JSON only: {"files":["path",...],"terms":["..."]} with 1-3 paths from the list and up to 12 terms.\n' + (GUIDE[tk] || ''), [{ role: 'user', content: 'PROBLEM: ' + ask + '\nRECENT ERRORS:\n' + errs.slice(0, 2500) + '\nFILES:\n' + tree.join('\n') }], { maxTokens: 200, tries: 10, budget: 14000 }).catch(() => null)
+  const pick = await runChain(env, 'Pick the source files most likely to contain the bug or to need the change, and the exact strings to search for in them (function names, ids, Persian UI words as they would appear in code). Answer JSON only: {"files":["path",...],"terms":["..."]} with 1-3 paths from the list and up to 12 terms.\n' + (GUIDE[tk] || ''), [{ role: 'user', content: 'PROBLEM: ' + ask + '\nRECENT ERRORS:\n' + errs.slice(0, 2500) + '\nFILES:\n' + tree.join('\n') }], { maxTokens: 300, tries: 10, budget: 20000, role: 'code' }).catch(() => null)
   let files = [], terms = []; try { const pj = JSON.parse(String(pick.answer).match(/\{[\s\S]*\}/)[0]); files = pj.files.filter(f => tree.includes(f)).slice(0, 3); terms = (pj.terms || []).filter(x => typeof x === 'string' && x.length > 2).slice(0, 12) } catch (e) {}
   if (!files.length) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 نتوانستم بفهمم کدام بخش کد مربوط است؛ دقیق‌تر بنویس (اسم دستور یا بخش).' })
   // the words to look for in big files: code names, and Persian words too (the apps' texts are Persian)
@@ -83,7 +83,7 @@ Rules: at most ${MAXE} edits; "find" must be copied character for character from
   const msgs = [{ role: 'system', content: sys }, { role: 'user', content: user.slice(0, 70000) }]
   let plan = null, edits = [], out = {}, bad = '', size = 0, why = ''
   for (let attempt = 0; attempt < 2; attempt++) { // a second try told why the first did not apply
-    const r = await runChain(env, sys, msgs, { maxTokens: feat ? 8000 : 3000, tries: 8, budget: feat ? 40000 : 22000, step: 20000 }).catch(() => null)
+    const r = await runChain(env, sys, msgs, { maxTokens: feat ? 8000 : 4000, tries: 8, budget: feat ? 60000 : 40000, step: 30000, role: 'code' }).catch(() => null)
     plan = null; try { plan = JSON.parse(String(r.answer).match(/\{[\s\S]*\}/)[0]) } catch (e) {}
     if (!plan) continue
     const isNew = e => e.find === '' && !srcs[e.file] && CUR.files.test(e.file) && !/\.\./.test(e.file)
@@ -102,6 +102,12 @@ Rules: at most ${MAXE} edits; "find" must be copied character for character from
   }
   if (!plan) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 هوش مصنوعی پیشنهاد درستی نداد؛ کمی بعد دوباره امتحان کن یا دقیق‌تر بنویس.' })
   if (!edits.length || bad || size > MAXS) return call(env, 'sendMessage', { chat_id: chat, text: '🔧 ' + String(plan.summary || '').slice(0, 600) + '\n\n' + (bad ? '⚠️ پیشنهاد قابل اعمال نبود (' + bad + ').' : !edits.length ? 'تغییری پیشنهاد نشد (' + why + '؛ فایل‌ها: ' + files.join('، ') + ').' : '⚠️ تغییر خیلی بزرگ بود؛ امن نیست.') })
+  // Arvan Weather: the version goes up one step and the update note is the summary (the AI is told not to)
+  if (CUR === TARGETS.a && out['index.html']) {
+    const vm = /const VERSION='(\d+)\.(\d+)\.(\d+)';/.exec(out['index.html'])
+    if (vm) { const nv = `${vm[1]}.${vm[2]}.${+vm[3] + 1}`, note = String(plan.summary || ask).replace(/\s+/g, ' ').slice(0, 220).replace(/\\/g, '').replace(/'/g, '’')
+      out['index.html'] = out['index.html'].replace(vm[0], `const VERSION='${nv}';`).replace(/const NEWS=\{/, `const NEWS={'${nv}':[T('🔧 ${note}','🔧 Fix: ${note.replace(/[^\x20-\x7e]/g, '').trim() || 'improvements'}')],`) }
+  }
   // branch + commit + pull request
   const base = await gh(env, '/git/ref/heads/' + CUR.base), br = 'botfix/' + Date.now().toString(36)
   await gh(env, '/git/refs', 'POST', { ref: 'refs/heads/' + br, sha: base.object.sha })

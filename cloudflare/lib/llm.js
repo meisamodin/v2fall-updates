@@ -203,7 +203,8 @@ async function stateSave() { try { const c = {}; for (const [m, t] of COOL) if (
 // kind of job starts with its own providers and only falls back on the others
 // 28 Dec: people's questions lead with Gemini keys 1–5, the feed with keys 6–9 (its own providers were out of credit and it
 // emptied the people's quota); either falls through to the rest when its own are spent
-const ROLES = { chat: /^(GEMINI_KEY[2-5]?|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(GEMINI_KEY(?:[6-9]|1[0-9])|CEREBRAS_KEY|SAMBANOVA_KEY|NVIDIA_KEY|SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY(?:[2-9]|1[0-9])|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY(?:[3-9]|1[0-9])|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
+const ROLES = { code: /^GEMINI_KEY\d*$/, // /fix (30 Dec): Gemini first — the only free models here that take a long piece of code whole
+  chat: /^(GEMINI_KEY[2-5]?|GROQ_KEY|MISTRAL_KEY|GITHUB_MODELS_KEY)$/, feed: /^(GEMINI_KEY(?:[6-9]|1[0-9])|CEREBRAS_KEY|SAMBANOVA_KEY|NVIDIA_KEY|SILICONFLOW_KEY|MISTRAL_KEY|OPENROUTER_KEY|ZAI_KEY)$/, live: /^(GROQ_KEY|GEMINI_KEY(?:[2-9]|1[0-9])|GITHUB_MODELS_KEY)$/, bg: /^(GEMINI_KEY(?:[3-9]|1[0-9])|SILICONFLOW_KEY|ZAI_KEY|OPENROUTER_KEY)$/ }
 export async function runChain(env, sys, messages, { budget = 75000, json = false, maxTokens = MAX_TOKENS, step = 14000, tries = 99, whole = false, role = '' } = {}) {
   // only Gemini takes `sys` on its own: every other model gets it as the first message (without it they answered
   // the raw post like a chat, e.g. «سلام! به نظر می‌رسد…» went out in the channel)
