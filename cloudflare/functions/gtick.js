@@ -75,7 +75,7 @@ export async function onRequestPost(ctx) {
     const lk = new Request('https://mem.v2fall.internal/cronlock/' + Math.floor(Date.now() / 55e3)) // one run a minute, whoever calls
     if (await caches.default.match(lk)) return new Response('ok')
     await caches.default.put(lk, new Response('1', { headers: { 'Cache-Control': 'max-age=120' } }))
-    await track(env, 'proCron', () => proCron({ env, waitUntil: p => ctx.waitUntil(p) })).catch(e => oops(env, 'proCron', e))
+    await track(env, 'proCron', () => proCron({ env, waitUntil: p => ctx.waitUntil(p) })).catch(e => oops(env, 'proCron', e)); await hop('feed'); await hop('more')
     ctx.waitUntil(track(env, 'vocabCron', () => vocabCron(env)).catch(e => oops(env, 'vocabCron', e)))
     ctx.waitUntil(track(env, 'leagueCron', () => leagueCron(env)).catch(e => oops(env, 'leagueCron', e)))
     ctx.waitUntil(hop('feed'))
