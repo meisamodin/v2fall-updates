@@ -465,7 +465,7 @@ async function liveTable(m) {
     // 29 Dec: the Iranian site's table already counts a game while it is played (Tractor showed 34 = 31 + this win, and
     // adding the win again put them first) — so for Iran the table is taken as it is, only ESPN's gets the live result
     const live = m.lg !== 'irn.1'
-    const hs = live ? +m.hs || 0 : 0, as = live ? +m.as || 0 : 0, add = !live ? {} : { [H.name]: [hs > as ? 3 : hs === as ? 1 : 0, hs - as], [A.name]: [as > hs ? 3 : hs === as ? 1 : 0, as - hs] }
+    const hs = live ? parseInt(m.hs, 10) || 0 : 0, as = live ? parseInt(m.as, 10) || 0 : 0, add = !live ? {} : { [H.name]: [hs > as ? 3 : hs === as ? 1 : 0, hs - as], [A.name]: [as > hs ? 3 : as === hs ? 1 : 0, as - hs] }
     const T = R.map(r => ({ n: r.name, p: (+r.pts || 0) + (add[r.name] ? add[r.name][0] : 0), d: (+r.gd || 0) + (add[r.name] ? add[r.name][1] : 0), was: +r.rank })).sort((a, b) => b.p - a.p || b.d - a.d)
     const at = n => T.findIndex(x => x.n === n) + 1, mv = (n, w) => { const k = at(n); return !live ? '' : k < w ? ' ⬆️' : k > w ? ' ⬇️' : '' }
     return `\n📊 با همین نتیجه: ${esc(nm(m.h))} ${fa(at(H.name))}م (${fa(T[at(H.name) - 1].p)} امتیاز)${mv(H.name, +H.rank)} · ${esc(nm(m.a))} ${fa(at(A.name))}م (${fa(T[at(A.name) - 1].p)} امتیاز)${mv(A.name, +A.rank)}`
