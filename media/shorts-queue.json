@@ -23,7 +23,8 @@
   "V2Fall-short-botteam.mp4",
   "V2Fall-short-botsmart.mp4",
   "V2Fall-short-botprice.mp4",
-  "V2Fall-short-botmake.mp4"
+  "V2Fall-short-botmake.mp4",
+  "V2Fall-short-botgames2.mp4"
  ],
  "items": [
   {
@@ -1210,5 +1211,5 @@
   }
  ],
  "every_days": 1,
- "last_date": "2026-12-31"
+ "last_date": "2027-01-01"
 }
